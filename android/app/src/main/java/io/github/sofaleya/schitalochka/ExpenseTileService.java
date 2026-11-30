@@ -14,7 +14,7 @@ import android.service.quicksettings.TileService;
  */
 public class ExpenseTileService extends TileService {
     static final String TILE_QUERY = "new=e&focus=1";
-    static final int TILE_ICON_RES = R.drawable.ic_qs_expense;
+    static final int TILE_ICON_RES = R.drawable.ic_qs_fluff;
 
     @Override
     public void onTileAdded() {

@@ -86,7 +86,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # Релиз для RuStore/установки поверх — только с main, чтобы тестовые сборки с веток не затирали apk.
       - name: Выложить в Releases
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk
@@ -98,7 +100,7 @@ jobs:
           files: schitalochka.apk
 
   rustore-screenshots:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

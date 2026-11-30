@@ -14,10 +14,19 @@ import android.service.quicksettings.TileService;
  */
 public class ExpenseTileService extends TileService {
     static final String TILE_QUERY = "new=e&focus=1";
-    static final int TILE_ICON_RES = R.drawable.ic_tile_new_expense;
+    static final int TILE_ICON_RES = R.drawable.ic_qs_new_expense;
+
+    @Override
+    public void onTileAdded() {
+        applyTileIcon();
+    }
 
     @Override
     public void onStartListening() {
+        applyTileIcon();
+    }
+
+    private void applyTileIcon() {
         Tile tile = getQsTile();
         if (tile == null) return;
         tile.setLabel(getString(R.string.tile_new_expense));

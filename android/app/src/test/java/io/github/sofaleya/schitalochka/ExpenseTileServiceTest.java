@@ -26,7 +26,7 @@ public class ExpenseTileServiceTest {
     public void tileIconDrawableExists() {
         Drawable d = RuntimeEnvironment.getApplication()
                 .getResources()
-                .getDrawable(R.drawable.ic_tile_new_expense, null);
+                .getDrawable(R.drawable.ic_qs_new_expense, null);
         assertNotNull(d);
     }
 

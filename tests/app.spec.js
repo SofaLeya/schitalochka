@@ -1163,25 +1163,19 @@ test('окно записи: одна кнопка «+ ещё сумма» - в 
   expect(errs).toEqual([]);
 });
 
-test('разбор QR-кода чека и уведомлений банка', async ({ page }) => {
+test('разбор QR-кода чека; разбор банковских уведомлений удалён', async ({ page }) => {
   const errs = [];
   await start(page, errs);
   const r = await page.evaluate(() => ({
     q1: window.qrParse('t=20261120T1907&s=369.00&fn=7380440700000000&i=12345&fp=1234567890&n=1'),
     q2: window.qrParse('t=20261118T101500&s=1500.50&n=2'),
     q3: window.qrParse('просто текст'),
-    b1: window.bankParse('Покупка 369 ₽ в ПЯТЁРОЧКА. Баланс 15 279 ₽'),
-    b2: window.bankParse('Зачисление 57 420,00 ₽ от ООО Рога. Доступно 70 000 ₽'),
-    b3: window.bankParse('Ваш код для входа 1234'),
-    b4: window.bankParse('Возврат 300 ₽ ОЗОН'),
+    bankParse: typeof window.bankParse,
   }));
   expect(r.q1).toEqual({ amt: 369, date: '2026-11-20', refund: false });
   expect(r.q2).toEqual({ amt: 1500.5, date: '2026-11-18', refund: true });
   expect(r.q3).toBeNull();
-  expect(r.b1).toMatchObject({ amt: 369, type: 'e', note: 'ПЯТЁРОЧКА' });
-  expect(r.b2).toMatchObject({ amt: 57420, type: 'i' });
-  expect(r.b3).toBeNull();
-  expect(r.b4).toMatchObject({ amt: 300, type: 'i', refund: true });
+  expect(r.bankParse).toBe('undefined');
   expect(errs).toEqual([]);
 });
 

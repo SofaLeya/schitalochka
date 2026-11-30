@@ -27,8 +27,6 @@ import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
-import org.json.JSONObject;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.concurrent.Executor;
@@ -39,12 +37,9 @@ public class MainActivity extends Activity {
     private static final String HOST = "sofaleya.github.io";
     private static final int FILE_REQ = 41;
     static final String EXTRA_FOCUS_AMT = "focus_amt";
-    static final String EXTRA_BANK_OFFER = "bank_offer_id";
-    static final String EXTRA_BANK_MODE = "bank_offer_mode";
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
-    private String pendingJs;
 
     // Подменяет navigator.share и скачивание blob-файлов: в WebView их нет,
     // поэтому копии и выгрузки уходят в обычное меню «Поделиться» Android.
@@ -66,7 +61,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        BankListener.purgeWhenDisabled(this);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#14111C"));
@@ -111,7 +105,6 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(BRIDGE_JS, null);
-                flushPendingJs();
             }
         });
 
@@ -153,40 +146,20 @@ public class MainActivity extends Activity {
     }
 
     private void handleLaunchIntent(Intent intent, Bundle savedInstanceState) {
-        String offerId = intent != null ? intent.getStringExtra(EXTRA_BANK_OFFER) : null;
-        if (offerId == null && intent != null) offerId = intent.getStringExtra(BankOfferNotifier.EXTRA_ID);
-        String mode = intent != null ? intent.getStringExtra(EXTRA_BANK_MODE) : null;
-        if (mode == null && intent != null) mode = intent.getStringExtra(BankOfferNotifier.EXTRA_MODE);
         boolean focus = intent != null && intent.getBooleanExtra(EXTRA_FOCUS_AMT, false);
         String start = startFrom(intent);
 
-        if (offerId != null && !offerId.isEmpty()) {
-            queueBankOffer(offerId, mode == null ? "edit" : mode);
-            start = START_URL;
-        } else if (focus && start == null) {
+        if (focus && start == null) {
             start = START_URL + "?new=e&focus=1";
         } else if (focus && start != null && !start.contains("focus=")) {
             start = start + (start.contains("?") ? "&" : "?") + "focus=1";
         }
 
-        if (savedInstanceState != null && start == null && offerId == null) {
+        if (savedInstanceState != null && start == null) {
             web.restoreState(savedInstanceState);
         } else {
             web.loadUrl(start != null ? start : START_URL);
         }
-    }
-
-    private void queueBankOffer(String id, String mode) {
-        pendingJs = "(function(){try{if(window.__schBankOffer)window.__schBankOffer("
-                + JSONObject.quote(id) + "," + JSONObject.quote(mode == null ? "edit" : mode)
-                + ")}catch(e){}})();";
-    }
-
-    private void flushPendingJs() {
-        if (pendingJs == null || web == null) return;
-        String js = pendingJs;
-        pendingJs = null;
-        web.evaluateJavascript(js, null);
     }
 
     // ярлык с главного экрана приходит как ссылка на сайт с ?new=e / ?new=i / ?ns=1
@@ -202,15 +175,6 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        String offerId = intent != null ? intent.getStringExtra(BankOfferNotifier.EXTRA_ID) : null;
-        if (offerId == null && intent != null) offerId = intent.getStringExtra(EXTRA_BANK_OFFER);
-        if (offerId != null && !offerId.isEmpty()) {
-            String mode = intent.getStringExtra(BankOfferNotifier.EXTRA_MODE);
-            if (mode == null) mode = intent.getStringExtra(EXTRA_BANK_MODE);
-            queueBankOffer(offerId, mode == null ? "edit" : mode);
-            flushPendingJs();
-            return;
-        }
         String u = startFrom(intent);
         boolean focus = intent != null && intent.getBooleanExtra(EXTRA_FOCUS_AMT, false);
         if (u != null && web != null) {
@@ -274,11 +238,6 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         android.webkit.CookieManager.getInstance().flush();
-    }
-
-    private boolean listenerEnabled() {
-        String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        return l != null && l.contains(getPackageName());
     }
 
     private class Bridge {
@@ -349,75 +308,6 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception ignored) {
             }
-        }
-
-        @JavascriptInterface
-        public boolean bankSuggestOn() {
-            return BankPrefs.suggestOn(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public void bankSuggestSet(boolean on) {
-            BankPrefs.setSuggestOn(MainActivity.this, on);
-            if (on) {
-                runOnUiThread(() -> {
-                    askNotifications();
-                    if (!listenerEnabled()) {
-                        try {
-                            startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
-                        } catch (ActivityNotFoundException e) {
-                            Toast.makeText(MainActivity.this,
-                                "Открой Настройки → Уведомления → Доступ к уведомлениям → считалОчка",
-                                Toast.LENGTH_LONG).show();
-                        }
-                    }
-                });
-            }
-        }
-
-        @JavascriptInterface
-        public boolean bankOn() {
-            return BankPrefs.suggestOn(MainActivity.this) && listenerEnabled();
-        }
-
-        @JavascriptInterface
-        public void bankSettings() {
-            if (!BankPrefs.suggestOn(MainActivity.this)) return;
-            runOnUiThread(() -> {
-                try {
-                    startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
-                } catch (ActivityNotFoundException e) {
-                    Toast.makeText(MainActivity.this, "Открой Настройки → Уведомления → Доступ к уведомлениям", Toast.LENGTH_LONG).show();
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public String bankDiagnostics() {
-            return "[]";
-        }
-
-        @JavascriptInterface
-        public void bankDiagnosticsClear() {
-            BankListener.clearDiagnostics(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public String bankTake() {
-            return BankListener.take(MainActivity.this);
-        }
-
-        /** Забрать предложение по id (из уведомления) и открыть форму в JS. */
-        @JavascriptInterface
-        public String bankOfferTake(String id) {
-            JSONObject o = BankOffers.take(MainActivity.this, id);
-            if (o != null) BankOfferNotifier.cancel(MainActivity.this, id);
-            return o == null ? "" : o.toString();
-        }
-
-        @JavascriptInterface
-        public void bankOfferSkip(String id) {
-            BankOffers.skip(MainActivity.this, id);
         }
 
         @JavascriptInterface

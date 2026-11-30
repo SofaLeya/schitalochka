@@ -2,10 +2,13 @@ package io.github.sofaleya.schitalochka;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.StatusBarManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -26,12 +29,14 @@ import androidx.core.content.FileProvider;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.concurrent.Executor;
 
 public class MainActivity extends Activity {
 
-    private static final String START_URL = "https://sofaleya.github.io/schitalochka/";
+    static final String START_URL = "https://sofaleya.github.io/schitalochka/";
     private static final String HOST = "sofaleya.github.io";
     private static final int FILE_REQ = 41;
+    static final String EXTRA_FOCUS_AMT = "focus_amt";
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -56,7 +61,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        BankListener.purgeWhenDisabled(this);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#14111C"));
@@ -65,7 +69,6 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
-        // Android 15 рисует под статус-баром и клавиатурой — отодвигаем содержимое
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int l, t, r, b;
             if (Build.VERSION.SDK_INT >= 30) {
@@ -94,8 +97,6 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
-                // вход через Яндекс проходим внутри приложения: иначе ответ Яндекса вернётся
-                // в другое приложение/Chrome, и токен сохранится не здесь
                 if (HOST.equals(u.getHost()) || isYandex(u.getHost())) return false;
                 openExternal(u);
                 return true;
@@ -141,7 +142,19 @@ public class MainActivity extends Activity {
             }
         });
 
-        String start = startFrom(getIntent());
+        handleLaunchIntent(getIntent(), savedInstanceState);
+    }
+
+    private void handleLaunchIntent(Intent intent, Bundle savedInstanceState) {
+        boolean focus = intent != null && intent.getBooleanExtra(EXTRA_FOCUS_AMT, false);
+        String start = startFrom(intent);
+
+        if (focus && start == null) {
+            start = START_URL + "?new=e&focus=1";
+        } else if (focus && start != null && !start.contains("focus=")) {
+            start = start + (start.contains("?") ? "&" : "?") + "focus=1";
+        }
+
         if (savedInstanceState != null && start == null) {
             web.restoreState(savedInstanceState);
         } else {
@@ -161,15 +174,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
         String u = startFrom(intent);
-        if (u != null && web != null) web.loadUrl(u);
+        boolean focus = intent != null && intent.getBooleanExtra(EXTRA_FOCUS_AMT, false);
+        if (u != null && web != null) {
+            if (focus && !u.contains("focus=")) u = u + (u.contains("?") ? "&" : "?") + "focus=1";
+            web.loadUrl(u);
+        } else if (focus && web != null) {
+            web.loadUrl(START_URL + "?new=e&focus=1");
+        }
     }
 
     private static boolean isYandex(String h) {
         return h != null && h.matches("(.+\\.)?(yandex\\.(ru|com|by|kz|uz|net)|ya\\.ru)");
     }
 
-    // если в accept есть расширения (.json), не ограничиваем по MIME — иначе файл может не выбраться
     private static int countAccept(String[] types) {
         int n = 0;
         for (String t : types) for (String p : t.split(",")) if (!p.trim().isEmpty()) n++;
@@ -246,7 +265,6 @@ public class MainActivity extends Activity {
             }
         }
 
-        // on: включено ли, h/m: время, done: дата (гггг-мм-дд), за которую траты уже записаны (тогда не напоминать)
         @JavascriptInterface
         public void setReminder(boolean on, int h, int m, String done) {
             Reminder.prefs(MainActivity.this).edit()
@@ -255,7 +273,6 @@ public class MainActivity extends Activity {
             Reminder.schedule(MainActivity.this);
         }
 
-        // номер сборки: по нему приложение понимает, что вышла новая версия apk
         @JavascriptInterface
         public int versionCode() {
             try {
@@ -266,7 +283,6 @@ public class MainActivity extends Activity {
             }
         }
 
-        // Android 13+ спрашивает разрешение на уведомления; true, если оно уже есть
         @JavascriptInterface
         public boolean askNotifications() {
             if (Build.VERSION.SDK_INT < 33) return true;
@@ -281,7 +297,6 @@ public class MainActivity extends Activity {
             return checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
         }
 
-        // цвет статус-бара и навигации под тему приложения (приходит со страницы, например #140a2c)
         @JavascriptInterface
         public void setBars(String hex) {
             try {
@@ -295,39 +310,35 @@ public class MainActivity extends Activity {
             }
         }
 
-        // траты из уведомлений банка
         @JavascriptInterface
-        public boolean bankOn() {
-            if (!BankListener.IMPORT_ENABLED) return false;
-            String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-            return l != null && l.contains(getPackageName());
+        public boolean tileAddSupported() {
+            return Build.VERSION.SDK_INT >= 33;
         }
 
         @JavascriptInterface
-        public void bankSettings() {
-            if (!BankListener.IMPORT_ENABLED) return;
+        public void tileRequestAdd() {
             runOnUiThread(() -> {
-                try {
-                    startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
-                } catch (ActivityNotFoundException e) {
-                    Toast.makeText(MainActivity.this, "Открой Настройки → Уведомления → Доступ к уведомлениям", Toast.LENGTH_LONG).show();
+                if (Build.VERSION.SDK_INT >= 33) {
+                    try {
+                        StatusBarManager sb = getSystemService(StatusBarManager.class);
+                        if (sb == null) throw new IllegalStateException("no status bar");
+                        ComponentName cn = new ComponentName(MainActivity.this, ExpenseTileService.class);
+                        Icon icon = Icon.createWithResource(MainActivity.this, R.mipmap.ic_launcher);
+                        Executor ex = runnable -> runOnUiThread(runnable);
+                        sb.requestAddTileService(cn, getString(R.string.tile_new_expense), icon, ex, result -> {
+                            if (result != null && result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) {
+                                Toast.makeText(MainActivity.this, "Плитка добавлена", Toast.LENGTH_SHORT).show();
+                            } else if (result != null && result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
+                                Toast.makeText(MainActivity.this, "Плитка уже в шторке", Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                        return;
+                    } catch (Exception ignored) {}
                 }
+                Toast.makeText(MainActivity.this,
+                    "Открой шторку → редактировать плитки → найди «Новая трата»",
+                    Toast.LENGTH_LONG).show();
             });
-        }
-
-        @JavascriptInterface
-        public String bankDiagnostics() {
-            return BankListener.diagnostics(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public void bankDiagnosticsClear() {
-            BankListener.clearDiagnostics(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public String bankTake() {
-            return BankListener.take(MainActivity.this);
         }
 
         @JavascriptInterface

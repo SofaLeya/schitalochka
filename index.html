@@ -1738,7 +1738,7 @@ function nextLifePayoutDate(ev,after){
    а прошлые траты этой категории в этот день недели из темпа убираются, чтобы не посчитать дважды. */
 var FCWD=['воскресеньям','понедельникам','вторникам','средам','четвергам','пятницам','субботам'];
 function fcHero(h){return bankCardWrap(h.replace(/<\/div>$/,'<button type="button" class="fcb" data-a="fcOpen">🔮 Предсказание</button>'+owedChip()+'</div>'))+spNote()+perNote()}
-function bankCardWrap(h){return h+bankCard()}
+function bankCardWrap(h){return h}
 function fcRound(v){var step=lc(100);return money(step>0?Math.round(v/step)*step:v)}
 function fcResultText(v){var step=lc(100);if(v===0||(step>0&&Math.abs(v)<step/2))return 'примерно в ноль';return (v>=0?'останется ~':'не хватит ~')+fcRound(Math.abs(v))}
 function fcFold(title,count,body,open){
@@ -5802,58 +5802,16 @@ function curSheet(){
    '<div class="btns stickb"><button type="button" class="btn ghost" data-a="close">Закрыть</button>'+(fx.length?'<button type="button" class="btn" data-a="curSave">Сохранить</button>':'')+'</div>');
 }
 
-/* ---------- траты из уведомлений банка (только apk на Android, доступ включается вручную) ---------- */
-function bankImportEnabled(){return false} // временно отключено
-function bankHas(){if(!bankImportEnabled())return false;try{return typeof AndroidApp!=='undefined'&&typeof AndroidApp.bankOn==='function'}catch(e){return false}}
-function bankOnNow(){try{return bankHas()&&!!AndroidApp.bankOn()}catch(e){return false}}
-/* Белый список приложений банков: берём уведомления только по packageName, не по одному тексту. */
-var BANK_PKG_EXACT={'ru.sberbankmobile':1,'ru.sberbank_sbbol':1,'com.idamob.tinkoff.android':1,'ru.alfabank.mobile.android':1,'ru.vtb24.mobilebanking.android':1,'ru.otpbank.mobile':1,'ru.gazprombank.android.mobilebank.app':1,'ru.raiffeisennews':1,'com.openbank':1,'ru.letobank.Prometheus':1,'ru.sovcomcard.halva.v1':1,'ru.mkb.mobile':1,'ru.bankuralsib.mb.android':1,'ru.bspb':1,'ru.akbars.mobile':1,'ru.mts.money':1,'ru.unicredit.android':1,'com.yandex.bank':1,'ru.yoo.money':1,'ru.rshb.dbo':1,'ru.bcs.bcsbank':1,'ru.finambank.app':1,'ru.psbank':1,'ru.rosbank.android':1,'ru.ozon.fintech.finance':1,'ru.tochka.bank':1,'ru.modulbank.mobile':1};
-var BANK_PKG_PREFIX=['ru.sberbank','ru.alfabank.','ru.tinkoff.','com.idamob.tinkoff','ru.vtb','ru.gazprombank.','ru.otpbank.','ru.raiffeisen','ru.psbank','ru.rosbank.','ru.rshb.','ru.sovcombank','ru.sovcomcard.','ru.yoo.money','ru.yoomoney','com.yandex.bank','ru.ozon.fintech','ru.wb.','ru.tochka.','ru.modulbank','ru.ftc.faktura.','com.isimplelab.ibank.','com.bifit.mobile.citizen.'];
-function bankPkgOk(pkg){pkg=String(pkg||'');if(!pkg)return false;if(BANK_PKG_EXACT[pkg])return true;for(var i=0;i<BANK_PKG_PREFIX.length;i++)if(pkg.indexOf(BANK_PKG_PREFIX[i])===0)return true;return false}
-function bankParse(t){t=String(t||'').replace(/[\u00a0\u202f]/g,' ');
-  var op=t.replace(/\s+/g,' ');
-  if(/(?:^|[^а-яёa-z0-9_])(?:код (?:для|подтверждения)|код из смс|отклон[её]н[ао]?|не (?:выполнен[ао]?|прош[её]л|прошла|удалось)|недостаточно средств|лимит на перевод)(?![а-яёa-z0-9_])/i.test(op))return null;
-  var balance=/(^|[^а-яёa-z0-9_])(?:баланс|доступно|остаток|balans|dostupno|ostatok)(?![а-яёa-z0-9_])/i.exec(op);
-  if(balance)op=op.slice(0,balance.index+balance[1].length);
-  var m=/([+−-]?)(\d[\d ]*(?:[.,]\d{1,2})?) *(?:₽|(?:руб(?:лей|ля|ль)?|RU[BR])(?![а-яёa-z0-9_])|р\.)/i.exec(op);
-  if(!m)return null;var amt=parseFloat(m[2].replace(/ /g,'').replace(',','.'));if(!(amt>0))return null;
-  var kind=/(?:^|[^а-яёa-z0-9_])(?:(зачисл|поступ|пополн|возврат|вернули|кэшбэк|(?:zachislenie|postuplenie|popolnenie|vozvrat|cashback)(?![а-яёa-z0-9_])|(?:входящий|vhodyashchiy|vkhodyashchiy) (?:перевод|perevod)(?![а-яёa-z0-9_]))|покупк|оплат|списан|снятие|плат[её]ж|(?:pokupka|oplata|spisanie|snyatie|platezh)(?![а-яёa-z0-9_])|(?:исходящий|ishodyashchiy|iskhodyashchiy) (?:перевод|perevod)(?![а-яёa-z0-9_]))/i.exec(op);
-  var transfer=/(?:^|[^а-яёa-z0-9_])(?:перевод|perevod)(?![а-яёa-z0-9_])/i.exec(op);
-  if(!kind&&!transfer)return null;
-  var refund=/(?:^|[^а-яёa-z0-9_])(?:возврат|вернули|vozvrat(?![а-яёa-z0-9_]))/i.test(op);
-  var inc=refund||!!(kind&&kind[1]);
-  if(!kind&&transfer){
-    // «Перевод от …» и «Перевод 570 RUR от …» указывают на отправителя.
-    var from=/^ *(?:от|ot)(?![а-яёa-z0-9_])/i;
-    inc=m[1]==='+'||(!m[1]&&(from.test(op.slice(transfer.index+transfer[0].length))||
-      (transfer.index<m.index&&from.test(op.slice(m.index+m[0].length)))));
-  }
-  var nm=/(?:покупка|оплата)[^,.\n]*?(?:в|у)\s+([^,.\n;]{2,40})/i.exec(t)||/₽[,.]?\s+([A-ZА-ЯЁ0-9][^,.\n;]{2,40})/.exec(t);
-  return {amt:Math.round(amt*100)/100,type:inc?'i':'e',refund:refund,note:nm?nm[1].replace(/\s*(баланс|доступно|остаток).*$/i,'').trim():''}}
-/* Очередь Android → карточка: только известные банки + разбор текста. */
-function bankIngest(l){S.bankQ=S.bankQ||[];var add=0;(l||[]).forEach(function(o){
-  if(!bankPkgOk(o&&o.pkg))return;
-  var p=bankParse((o.title||'')+' '+(o.text||''));if(!p)return;var dt=iso(new Date(+o.t||Date.now()));
-  if(S.bankQ.some(function(x){return x.amt===p.amt&&x.date===dt&&x.raw===String(o.text||'').slice(0,140)}))return;
-  S.bankQ.push({id:'bq'+Date.now()+Math.random().toString(36).slice(2,6),amt:p.amt,type:p.type,refund:p.refund,note:p.note,date:dt,raw:String(o.text||'').slice(0,140),from:String(o.title||'').slice(0,40),pkg:String(o.pkg||'')});add++});
-  if(add)S.bankQ=S.bankQ.slice(-40);return add}
-try{window.bankParse=bankParse;window.bankPkgOk=bankPkgOk;window.bankIngest=bankIngest}catch(e){}
-function bankPull(){if(!bankHas())return;var raw='[]';try{raw=AndroidApp.bankTake()||'[]'}catch(e){return}var l=[];try{l=JSON.parse(raw)}catch(e){}if(!l.length)return;
-  if(bankIngest(l)){save();render()}}
-function bankCard(){if(!bankImportEnabled())return '';var l=S.bankQ||[];if(!l.length)return '';
-  return '<div class="card"><h2>🔔 Из уведомлений банка · '+l.length+'</h2><div class="list">'+l.slice(-6).reverse().map(function(x){return '<div class="row" style="padding-block:6px"><div class="grow"><div class="t">'+esc(x.note||x.from||'Операция')+'</div><div class="s">'+dlabel(x.date)+' · '+esc(x.raw.slice(0,60))+'</div></div><span class="amt" style="color:var('+(x.type==='i'?'--in':'--out')+')">'+(x.type==='i'?'+':'−')+money(x.amt)+'</span></div><div style="display:flex;gap:8px;justify-content:flex-end;margin:-2px 0 8px"><button class="btn sm" data-a="bankAdd" data-id="'+x.id+'">Записать</button><button class="btn sm ghost" data-a="bankDel" data-id="'+x.id+'">Не надо</button></div>'}).join('')+'</div>'+(l.length>1?'<button class="fine" data-a="bankClear" style="text-decoration:underline;background:none;border:0;cursor:pointer">убрать все</button>':'')+'</div>'}
-function bankDiagHtml(){
-  if(typeof AndroidApp==='undefined'||typeof AndroidApp.bankDiagnostics!=='function')return '<p class="fine">Диагностика появится после установки новой версии Android APK. Обновление сайта не обновляет обработчик уведомлений в установленном APK.</p>';
-  var l=[];try{l=JSON.parse(AndroidApp.bankDiagnostics()||'[]')}catch(e){}
-  return '<details><summary>🛠 Диагностика уведомлений ('+l.length+')</summary><div class="f" style="gap:8px;padding-top:8px">'+
-    '<p class="fine" style="margin:0">Последние 20 уведомлений, проверенных обработчиком Android. Данные хранятся только на телефоне. Если список пуст, уведомления до обработчика не дошли или новая версия ещё не установлена.</p>'+
-    (l.length?l.slice().reverse().map(function(x){return '<div class="card" style="padding:10px"><b>'+esc(x.status||'')+'</b><div class="fine">'+esc(x.pkg||'')+' · '+esc(new Date(+x.t||Date.now()).toLocaleString('ru-RU'))+'</div><div class="fine">'+esc((x.title||'')+' '+(x.text||'')).slice(0,220)+'</div></div>'}).join(''):'<p class="fine">Пока нет событий</p>')+
-    '<div class="btns"><button type="button" class="btn sm ghost" data-a="bankDiagRefresh">Обновить</button><button type="button" class="btn sm ghost" data-a="bankDiagClear">Очистить диагностику</button></div></div></details>'
+/* ---------- быстрый ввод на Android: плитка в шторке (без перехвата уведомлений) ---------- */
+function tileBridge(){try{return typeof AndroidApp!=='undefined'&&typeof AndroidApp.tileRequestAdd==='function'}catch(e){return false}}
+function bankCard(){return ''}
+function androidQuickHtml(){
+  if(!tileBridge())return '';
+  return '<p class="fine" style="margin:0">Плитка в шторке быстрых настроек открывает форму новой траты с фокусом на сумме. Доступ к уведомлениям банка не нужен и не запрашивается.</p>'+
+   '<div class="srow" style="margin-top:10px"><div class="grow"><b>Плитка «Новая трата»</b><span class="ss">в шторке Android</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="tileAdd">Добавить в шторку</button></div>'+
+   '<p class="fine" style="margin:0">На поддерживаемых версиях Android откроется системный запрос. Иначе: шторка → изменить → найди «Новая трата».</p>'
 }
-function bankSetHtml(){var on=bankOnNow();
-  return '<p class="fine" style="margin:0">В Android-приложении считалОчка замечает уведомления <b>приложений банков</b> о покупках и зачислениях (по идентификатору приложения, не по любому тексту с «₽»). Когда откроешь приложение, она предложит проверить и добавить операцию. Без подтверждения ничего не записывается. Данные остаются на телефоне.</p><p class="fine" style="margin:0">Как включить: настройки Android → Приложения → Специальный доступ → Доступ к уведомлениям → считалОчка. Если появится выбор приложений, разреши свои банки. На iPhone и в браузерной версии функция недоступна.</p>'+
-   (on?'<p style="margin:0">✅ Доступ включён</p><button type="button" class="btn ghost sm" data-a="bankSet">Выключить в настройках Android</button>':'<button type="button" class="btn" data-a="bankSet">Включить доступ к уведомлениям</button><p class="fine" style="margin:0">Откроются настройки Android: найди там «считалОчка» и включи.</p>')+bankDiagHtml()}
-document.addEventListener('visibilitychange',function(){if(!document.hidden)bankPull()});setTimeout(bankPull,1500);
+try{window.tileBridge=tileBridge;window.androidQuickHtml=androidQuickHtml;window.bankCard=bankCard}catch(e){}
 
 /* загрузка производственного календаря на новый год: isdayoff.ru (строка 0/1 на каждый день), запасной - xmlcalendar на GitHub */
 function calYears(){var o={};Object.keys(RUCAL).forEach(function(y){o[y]='встроен'});Object.keys(S.rucal||{}).forEach(function(y){o[y]='загружен'});return o}
@@ -5941,7 +5899,7 @@ function settingsSheet(){
       '<div style="display:flex;align-items:center;gap:12px"><span class="fine" style="flex:1">Есть ещё автокопии в браузере и копии в Телеграм - нажми на звёздочку.</span><button type="button" class="ibtn" style="width:40px;height:40px;border-color:var(--accent);color:var(--accent);font:700 30px/1 Arial,sans-serif;padding-top:10px" data-a="tip" data-v="bk" aria-expanded="false" aria-label="Ещё способы">*</button></div>'+
       tipBox('bk','<div class="f" style="gap:10px">'+det('Автокопии в браузере','<p class="fine" style="margin:0">Снимок раз в день (10 дней) и перед каждым восстановлением. Если что-то пропало - верни нужный день.</p>'+snapHtml())+
         det('Ещё способ: копии в Телеграм'+(tgOn?' ✅':''),'<div class="tgbk-box">'+(window.TGBK?TGBK.panel():'<p class="fine">Не загрузилось. Открой приложение с интернетом.</p>')+'</div>')+'</div>'),ydOn()?cloudName()+' подключён':(S.lastBackup?'последний файл '+dlabel(S.lastBackup):'копий ещё нет'))+
-    (bankHas()?det('🔔 Траты из уведомлений банка',bankSetHtml(),bankOnNow()?'включено':'только в приложении для Android'):'')+
+    (tileBridge()?det('📱 Быстрый ввод на Android',androidQuickHtml(),'плитка «Новая трата»'):'')+
     det('📥 Загрузить данные',
       det('Траты из таблицы','<p class="fine" style="margin:0">Своя таблица Excel (.xlsx, .xls) или CSV: нужны хотя бы дата и сумма. Покажу, что получилось, и дам всё проверить перед добавлением.</p><input id="s_xl" type="file" accept=".xlsx,.xls,.csv,.txt"><p class="fine" id="s_xlmsg" hidden></p>')+
       det('Выписка из банка','<p class="fine" style="margin:0">PDF из приложения банка: Альфа, Сбер, ВТБ, ОТП, Т-Банк. Можно несколько файлов. Перед добавлением покажу всё на проверку.</p><input id="s_bk" type="file" accept="application/pdf,.pdf" multiple><p class="fine" id="s_bkmsg" hidden></p>')+
@@ -6110,12 +6068,7 @@ document.addEventListener('click',function(ev){
     S.periods=(S.periods||[]).concat([{id:'pe'+Date.now(),kind:pk2,from:pf,to:pt}]);save();render();settingsSheet();toast('Отмечено')}
   else if(a==='perDel'){S.periods=(S.periods||[]).filter(function(p){return p.id!==id});save();render();settingsSheet()}
   else if(a==='calLoad'){sh.cal=1;toast('Загружаю…');calLoad(+v)}
-  else if(a==='bankSet'){try{AndroidApp.bankSettings()}catch(e){}}
-  else if(a==='bankDiagRefresh'){settingsSheet()}
-  else if(a==='bankDiagClear'){try{AndroidApp.bankDiagnosticsClear()}catch(e){}settingsSheet()}
-  else if(a==='bankDel'){S.bankQ=(S.bankQ||[]).filter(function(x){return x.id!==id});save();render()}
-  else if(a==='bankClear'){S.bankQ=[];save();render()}
-  else if(a==='bankAdd'){var bx=(S.bankQ||[]).filter(function(x){return x.id===id})[0];if(bx){var bd=newDraft(bx.type);bd.amt=String(bx.amt).replace('.',',');bd.note=bx.note||'';bd.date=bx.date<=T?bx.date:T;bd.bankId=bx.id;if(bx.type==='i'&&bx.refund)bd.cat='refund';sh={id:null,d:bd};entrySheet()}}
+  else if(a==='tileAdd'){try{AndroidApp.tileRequestAdd()}catch(e){toast('Нужна новая версия приложения',true)}}
   else if(a==='amtMore'){var dm=readEntry();dm.amtMore=!dm.amtMore;entrySheet()}
   else if(a==='amtPlus'){var dmx=sh&&sh.d;if(dmx&&v==='f_amt')dmx.amtMore=false;var amb=document.querySelector('.amtmore');if(amb&&v==='f_amt')amb.remove();var ai=document.getElementById(v);if(ai){var av=ai.value.trim();if(av&&!/\+$/.test(av))ai.value=av+'+';ai.focus();try{ai.setSelectionRange(ai.value.length,ai.value.length)}catch(e){}partsLive();fundingLive()}}
   else if(a==='qcat'){var dc=readEntry();dc.cat=v;dc.manual=true;dc.auto=false;if(dc.type==='e'){dc.cls=NEEDC[v]?'need':'mind'}entrySheet()}
@@ -7181,11 +7134,13 @@ snapTake('day');
 try{if(window.TGBK)TGBK.init({app:'schitalochka',title:'считалОчка',accent:'#6a45e8',file:function(d){return 'schitalochka-'+d+'.json'},data:function(){return S.demo||!realCount()?'':JSON.stringify(S)}})}catch(e){}
 if(!S.onb&&(realCount()>0||S.accounts.length>1||S.pet)){S.onb=1;saveLocal()}
 bigApply();render();try{onbMaybe()}catch(e){}try{rtFetch()}catch(e){}try{remSync()}catch(e){}try{if(remApk()&&remGet().on&&!AndroidApp.notificationsAllowed())AndroidApp.askNotifications()}catch(e){}try{apkCheck()}catch(e){}
-(function(){var q='',ns='';try{var up=new URLSearchParams(location.search);q=up.get('new')||'';ns=up.get('ns')||''}catch(e){}
+(function(){var q='',ns='',focus='';try{var up=new URLSearchParams(location.search);q=up.get('new')||'';ns=up.get('ns')||'';focus=up.get('focus')||''}catch(e){}
   if(ns){try{history.replaceState(null,'',location.pathname)}catch(e){}var pd1=petDay();if(S.entries.some(function(x){return !x.demo&&x.type==='e'&&x.date===pd1})){setTimeout(function(){toast('Сегодня уже есть траты',true)},300);return}
     S.noSpend=S.noSpend||[];if(S.noSpend.indexOf(pd1)<0)S.noSpend.push(pd1);save();render();setTimeout(function(){toast('Отмечено: день без трат ⭐')},300);return}
   if(q){try{history.replaceState(null,'',location.pathname)}catch(e){}
-    if(!S.onb){S.onb=1;saveLocal()}var dr=newDraft(q==='i'?'i':'e');if(q==='i')dr.acc=defAcc();sh={id:null,d:dr};entrySheet();return}})();
+    if(!S.onb){S.onb=1;saveLocal()}var dr=newDraft(q==='i'?'i':'e');if(q==='i')dr.acc=defAcc();sh={id:null,d:dr};entrySheet();
+    if(focus&&q!=='i'){setTimeout(function(){var a=document.getElementById('f_amt');if(!a)return;a.focus();try{a.select()}catch(e){}try{if(a.showPicker)a.showPicker()}catch(e){}},120)}
+    return}})();
 })();
 /* Новая версия на сайте: GitHub при выкладке вписывает номер сборки в BUILD и в version.txt.
    Если на сайте номер другой - показываем плашку «Есть обновление» с одной кнопкой. */

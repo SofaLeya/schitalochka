@@ -42,4 +42,10 @@ public class ExpenseTileServiceTest {
         assertNotNull(tile.getIcon());
         assertEquals(Tile.STATE_INACTIVE, tile.getState());
     }
+
+    @Test
+    public void buildTileIconBitmapWorks() {
+        ExpenseTileService svc = Robolectric.setupService(ExpenseTileService.class);
+        assertNotNull(svc.buildTileIconBitmap());
+    }
 }

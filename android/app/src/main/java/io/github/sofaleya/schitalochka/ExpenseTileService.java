@@ -2,6 +2,7 @@ package io.github.sofaleya.schitalochka;
 
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.service.quicksettings.Tile;
@@ -13,12 +14,14 @@ import android.service.quicksettings.TileService;
  */
 public class ExpenseTileService extends TileService {
     static final String TILE_QUERY = "new=e&focus=1";
+    static final int TILE_ICON_RES = R.drawable.ic_tile_new_expense;
 
     @Override
     public void onStartListening() {
         Tile tile = getQsTile();
         if (tile == null) return;
         tile.setLabel(getString(R.string.tile_new_expense));
+        tile.setIcon(Icon.createWithResource(this, TILE_ICON_RES));
         tile.setState(Tile.STATE_INACTIVE);
         tile.updateTile();
     }

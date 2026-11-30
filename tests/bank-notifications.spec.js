@@ -11,8 +11,9 @@ async function probe(page, scenario){
  return page.evaluate(()=>window.__bankProbe());
 }
 
-test('bankPkgOk: known bank apps allowed',async({page})=>{
+test('bankPkgOk: known bank apps and Mir Pay allowed',async({page})=>{
  const r=await probe(page,()=>({
+  mir:bankPkgOk('ru.nspk.mirpay'),
   sber:bankPkgOk('ru.sberbankmobile'),
   sberBiz:bankPkgOk('ru.sberbank_sbbol'),
   tbank:bankPkgOk('com.idamob.tinkoff.android'),
@@ -46,7 +47,6 @@ test('bankPkgOk: non-bank apps rejected (AI, messengers, mail)',async({page})=>{
   discord:bankPkgOk('com.discord'),
   system:bankPkgOk('com.android.systemui'),
   chrome:bankPkgOk('com.android.chrome'),
-  // текст «как у банка», но package не банк
   fakeBankName:bankPkgOk('com.example.mybanking')
  }));
  for(const [k,v] of Object.entries(r))expect(v,{message:k}).toBe(false);
@@ -62,7 +62,6 @@ test('AI-style notification text is not ingested without bank package',async({pa
   const bankAdded=bankIngest([{pkg:'ru.sberbankmobile',title:'СберБанк',text:'Зачисление 4 000 ₽ от ООО Рога. Баланс 12 000 ₽',t:Date.now()}]);
   return {parsedType:parsed&&parsed.type,parsedAmt:parsed&&parsed.amt,added,qAfter,bankAdded,qFinal:S.bankQ.length,lastPkg:S.bankQ[0]&&S.bankQ[0].pkg};
  });
- // текст сам по себе похож на доход — но без банковского package не попадает в очередь
  expect(r.parsedType).toBe('i');
  expect(r.parsedAmt).toBe(4000);
  expect(r.added).toBe(0);
@@ -72,20 +71,22 @@ test('AI-style notification text is not ingested without bank package',async({pa
  expect(r.lastPkg).toBe('ru.sberbankmobile');
 });
 
-test('bankIngest keeps existing bank purchase/refund parsing',async({page})=>{
+test('bankIngest keeps existing bank purchase/refund parsing and Mir Pay',async({page})=>{
  const r=await probe(page,()=>{
   T='2026-11-25';S.demo=false;S.bankQ=[];
   bankIngest([
    {pkg:'ru.sberbankmobile',title:'СберБанк Онлайн',text:'Покупка 369 ₽ в ПЯТЁРОЧКА. Баланс 15 279 ₽',t:Date.parse('2026-11-25T12:00:00')},
    {pkg:'com.idamob.tinkoff.android',title:'Т-Банк',text:'Возврат 300 ₽ ОЗОН',t:Date.parse('2026-11-25T13:00:00')},
+   {pkg:'ru.nspk.mirpay',title:'Mir Pay',text:'Оплата 850 ₽ · Пятёрочка',t:Date.parse('2026-11-25T13:30:00')},
    {pkg:'org.telegram.messenger',title:'Telegram',text:'Покупка 999 ₽ в Магазин',t:Date.parse('2026-11-25T14:00:00')},
    {pkg:'ru.alfabank.mobile.android',title:'Альфа-Банк',text:'Ваш код для входа 1234',t:Date.parse('2026-11-25T15:00:00')}
   ]);
   return S.bankQ.map(x=>({amt:x.amt,type:x.type,refund:!!x.refund,pkg:x.pkg,note:x.note}));
  });
- expect(r).toHaveLength(2);
+ expect(r).toHaveLength(3);
  expect(r[0]).toMatchObject({amt:369,type:'e',pkg:'ru.sberbankmobile',note:'ПЯТЁРОЧКА'});
  expect(r[1]).toMatchObject({amt:300,type:'i',refund:true,pkg:'com.idamob.tinkoff.android'});
+ expect(r[2]).toMatchObject({amt:850,type:'e',pkg:'ru.nspk.mirpay'});
 });
 
 test('bankParse unchanged for classic bank SMS-like texts',async({page})=>{
@@ -146,13 +147,33 @@ test('bankIngest suggests the Alfa expense once and rejects similar non-transact
  expect(r.queue).toEqual([expect.objectContaining({amt:570,type:'e',pkg:'ru.alfabank.mobile.android'})]);
 });
 
-test('paused bank import hides existing suggestions and never drains native queue',async({page})=>{
+test('disabled bank suggestions hide card and never drain native queue',async({page})=>{
  const r=await probe(page,()=>{
   let takes=0;
-  window.AndroidApp={bankOn:()=>true,bankTake:()=>{takes++;return '[]'}};
+  window.AndroidApp={
+   bankSuggestOn:()=>false,
+   bankOn:()=>true,
+   bankTake:()=>{takes++;return '[]'}
+  };
   S.bankQ=[{id:'old',amt:100,type:'e',raw:'old',date:'2026-11-25'}];
   bankPull();
-  return {enabled:bankHas(),card:bankCard(),takes};
+  return {enabled:bankImportEnabled(),has:bankHas(),card:bankCard(),takes};
  });
- expect(r).toEqual({enabled:false,card:'',takes:0});
+ expect(r).toEqual({enabled:false,has:true,card:'',takes:0});
+});
+
+test('tile deep link opens expense form and focuses amount',async({page})=>{
+ await page.route(u=>!/^(localhost|127\.0\.0\.1)$/.test(u.hostname),r=>r.abort());
+ await page.goto('/index.html?new=e&focus=1');
+ await expect(page.locator('#f_amt')).toBeVisible();
+ await expect(page.locator('#f_amt')).toBeFocused();
+});
+
+test('bankOpenOffer prefills expense without saving',async({page})=>{
+ const r=await probe(page,()=>{
+  T='2026-11-25';S.demo=false;S.entries=[];
+  bankOpenOffer({id:'bo1',amt:850,type:'e',note:'Пятёрочка',date:'2026-11-25'},'edit');
+  return {open:!!(sh&&sh.d),amt:sh&&sh.d&&sh.d.amt,note:sh&&sh.d&&sh.d.note,saved:S.entries.length};
+ });
+ expect(r).toMatchObject({open:true,amt:'850',note:'Пятёрочка',saved:0});
 });

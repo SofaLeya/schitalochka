@@ -2,10 +2,13 @@ package io.github.sofaleya.schitalochka;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.StatusBarManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,17 +27,24 @@ import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.concurrent.Executor;
 
 public class MainActivity extends Activity {
 
-    private static final String START_URL = "https://sofaleya.github.io/schitalochka/";
+    static final String START_URL = "https://sofaleya.github.io/schitalochka/";
     private static final String HOST = "sofaleya.github.io";
     private static final int FILE_REQ = 41;
+    static final String EXTRA_FOCUS_AMT = "focus_amt";
+    static final String EXTRA_BANK_OFFER = "bank_offer_id";
+    static final String EXTRA_BANK_MODE = "bank_offer_mode";
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    private String pendingJs;
 
     // Подменяет navigator.share и скачивание blob-файлов: в WebView их нет,
     // поэтому копии и выгрузки уходят в обычное меню «Поделиться» Android.
@@ -65,7 +75,6 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
-        // Android 15 рисует под статус-баром и клавиатурой — отодвигаем содержимое
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int l, t, r, b;
             if (Build.VERSION.SDK_INT >= 30) {
@@ -94,8 +103,6 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
-                // вход через Яндекс проходим внутри приложения: иначе ответ Яндекса вернётся
-                // в другое приложение/Chrome, и токен сохранится не здесь
                 if (HOST.equals(u.getHost()) || isYandex(u.getHost())) return false;
                 openExternal(u);
                 return true;
@@ -104,6 +111,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(BRIDGE_JS, null);
+                flushPendingJs();
             }
         });
 
@@ -141,12 +149,44 @@ public class MainActivity extends Activity {
             }
         });
 
-        String start = startFrom(getIntent());
-        if (savedInstanceState != null && start == null) {
+        handleLaunchIntent(getIntent(), savedInstanceState);
+    }
+
+    private void handleLaunchIntent(Intent intent, Bundle savedInstanceState) {
+        String offerId = intent != null ? intent.getStringExtra(EXTRA_BANK_OFFER) : null;
+        if (offerId == null && intent != null) offerId = intent.getStringExtra(BankOfferNotifier.EXTRA_ID);
+        String mode = intent != null ? intent.getStringExtra(EXTRA_BANK_MODE) : null;
+        if (mode == null && intent != null) mode = intent.getStringExtra(BankOfferNotifier.EXTRA_MODE);
+        boolean focus = intent != null && intent.getBooleanExtra(EXTRA_FOCUS_AMT, false);
+        String start = startFrom(intent);
+
+        if (offerId != null && !offerId.isEmpty()) {
+            queueBankOffer(offerId, mode == null ? "edit" : mode);
+            start = START_URL;
+        } else if (focus && start == null) {
+            start = START_URL + "?new=e&focus=1";
+        } else if (focus && start != null && !start.contains("focus=")) {
+            start = start + (start.contains("?") ? "&" : "?") + "focus=1";
+        }
+
+        if (savedInstanceState != null && start == null && offerId == null) {
             web.restoreState(savedInstanceState);
         } else {
             web.loadUrl(start != null ? start : START_URL);
         }
+    }
+
+    private void queueBankOffer(String id, String mode) {
+        pendingJs = "(function(){try{if(window.__schBankOffer)window.__schBankOffer("
+                + JSONObject.quote(id) + "," + JSONObject.quote(mode == null ? "edit" : mode)
+                + ")}catch(e){}})();";
+    }
+
+    private void flushPendingJs() {
+        if (pendingJs == null || web == null) return;
+        String js = pendingJs;
+        pendingJs = null;
+        web.evaluateJavascript(js, null);
     }
 
     // ярлык с главного экрана приходит как ссылка на сайт с ?new=e / ?new=i / ?ns=1
@@ -161,15 +201,30 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
+        String offerId = intent != null ? intent.getStringExtra(BankOfferNotifier.EXTRA_ID) : null;
+        if (offerId == null && intent != null) offerId = intent.getStringExtra(EXTRA_BANK_OFFER);
+        if (offerId != null && !offerId.isEmpty()) {
+            String mode = intent.getStringExtra(BankOfferNotifier.EXTRA_MODE);
+            if (mode == null) mode = intent.getStringExtra(EXTRA_BANK_MODE);
+            queueBankOffer(offerId, mode == null ? "edit" : mode);
+            flushPendingJs();
+            return;
+        }
         String u = startFrom(intent);
-        if (u != null && web != null) web.loadUrl(u);
+        boolean focus = intent != null && intent.getBooleanExtra(EXTRA_FOCUS_AMT, false);
+        if (u != null && web != null) {
+            if (focus && !u.contains("focus=")) u = u + (u.contains("?") ? "&" : "?") + "focus=1";
+            web.loadUrl(u);
+        } else if (focus && web != null) {
+            web.loadUrl(START_URL + "?new=e&focus=1");
+        }
     }
 
     private static boolean isYandex(String h) {
         return h != null && h.matches("(.+\\.)?(yandex\\.(ru|com|by|kz|uz|net)|ya\\.ru)");
     }
 
-    // если в accept есть расширения (.json), не ограничиваем по MIME — иначе файл может не выбраться
     private static int countAccept(String[] types) {
         int n = 0;
         for (String t : types) for (String p : t.split(",")) if (!p.trim().isEmpty()) n++;
@@ -221,6 +276,11 @@ public class MainActivity extends Activity {
         android.webkit.CookieManager.getInstance().flush();
     }
 
+    private boolean listenerEnabled() {
+        String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return l != null && l.contains(getPackageName());
+    }
+
     private class Bridge {
         @JavascriptInterface
         public void shareFile(String name, String mime, String base64, String title) {
@@ -246,7 +306,6 @@ public class MainActivity extends Activity {
             }
         }
 
-        // on: включено ли, h/m: время, done: дата (гггг-мм-дд), за которую траты уже записаны (тогда не напоминать)
         @JavascriptInterface
         public void setReminder(boolean on, int h, int m, String done) {
             Reminder.prefs(MainActivity.this).edit()
@@ -255,7 +314,6 @@ public class MainActivity extends Activity {
             Reminder.schedule(MainActivity.this);
         }
 
-        // номер сборки: по нему приложение понимает, что вышла новая версия apk
         @JavascriptInterface
         public int versionCode() {
             try {
@@ -266,7 +324,6 @@ public class MainActivity extends Activity {
             }
         }
 
-        // Android 13+ спрашивает разрешение на уведомления; true, если оно уже есть
         @JavascriptInterface
         public boolean askNotifications() {
             if (Build.VERSION.SDK_INT < 33) return true;
@@ -281,7 +338,6 @@ public class MainActivity extends Activity {
             return checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
         }
 
-        // цвет статус-бара и навигации под тему приложения (приходит со страницы, например #140a2c)
         @JavascriptInterface
         public void setBars(String hex) {
             try {
@@ -295,17 +351,38 @@ public class MainActivity extends Activity {
             }
         }
 
-        // траты из уведомлений банка
+        @JavascriptInterface
+        public boolean bankSuggestOn() {
+            return BankPrefs.suggestOn(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void bankSuggestSet(boolean on) {
+            BankPrefs.setSuggestOn(MainActivity.this, on);
+            if (on) {
+                runOnUiThread(() -> {
+                    askNotifications();
+                    if (!listenerEnabled()) {
+                        try {
+                            startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
+                        } catch (ActivityNotFoundException e) {
+                            Toast.makeText(MainActivity.this,
+                                "Открой Настройки → Уведомления → Доступ к уведомлениям → считалОчка",
+                                Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+            }
+        }
+
         @JavascriptInterface
         public boolean bankOn() {
-            if (!BankListener.IMPORT_ENABLED) return false;
-            String l = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-            return l != null && l.contains(getPackageName());
+            return BankPrefs.suggestOn(MainActivity.this) && listenerEnabled();
         }
 
         @JavascriptInterface
         public void bankSettings() {
-            if (!BankListener.IMPORT_ENABLED) return;
+            if (!BankPrefs.suggestOn(MainActivity.this)) return;
             runOnUiThread(() -> {
                 try {
                     startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
@@ -317,7 +394,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String bankDiagnostics() {
-            return BankListener.diagnostics(MainActivity.this);
+            return "[]";
         }
 
         @JavascriptInterface
@@ -328,6 +405,50 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String bankTake() {
             return BankListener.take(MainActivity.this);
+        }
+
+        /** Забрать предложение по id (из уведомления) и открыть форму в JS. */
+        @JavascriptInterface
+        public String bankOfferTake(String id) {
+            JSONObject o = BankOffers.take(MainActivity.this, id);
+            if (o != null) BankOfferNotifier.cancel(MainActivity.this, id);
+            return o == null ? "" : o.toString();
+        }
+
+        @JavascriptInterface
+        public void bankOfferSkip(String id) {
+            BankOffers.skip(MainActivity.this, id);
+        }
+
+        @JavascriptInterface
+        public boolean tileAddSupported() {
+            return Build.VERSION.SDK_INT >= 33;
+        }
+
+        @JavascriptInterface
+        public void tileRequestAdd() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    try {
+                        StatusBarManager sb = getSystemService(StatusBarManager.class);
+                        if (sb == null) throw new IllegalStateException("no status bar");
+                        ComponentName cn = new ComponentName(MainActivity.this, ExpenseTileService.class);
+                        Icon icon = Icon.createWithResource(MainActivity.this, R.mipmap.ic_launcher);
+                        Executor ex = runnable -> runOnUiThread(runnable);
+                        sb.requestAddTileService(cn, getString(R.string.tile_new_expense), icon, ex, result -> {
+                            if (result != null && result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) {
+                                Toast.makeText(MainActivity.this, "Плитка добавлена", Toast.LENGTH_SHORT).show();
+                            } else if (result != null && result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
+                                Toast.makeText(MainActivity.this, "Плитка уже в шторке", Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                        return;
+                    } catch (Exception ignored) {}
+                }
+                Toast.makeText(MainActivity.this,
+                    "Открой шторку → редактировать плитки → найди «Новая трата»",
+                    Toast.LENGTH_LONG).show();
+            });
         }
 
         @JavascriptInterface

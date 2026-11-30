@@ -24,10 +24,14 @@ public class ExpenseTileServiceTest {
 
     @Test
     public void tileIconDrawableExists() {
-        Drawable d = RuntimeEnvironment.getApplication()
+        Drawable wrap = RuntimeEnvironment.getApplication()
                 .getResources()
-                .getDrawable(R.drawable.ic_qs_new_expense, null);
-        assertNotNull(d);
+                .getDrawable(R.drawable.ic_qs_expense, null);
+        Drawable art = RuntimeEnvironment.getApplication()
+                .getResources()
+                .getDrawable(R.drawable.ic_qs_expense_art, null);
+        assertNotNull(wrap);
+        assertNotNull(art);
     }
 
     @Test
@@ -41,5 +45,12 @@ public class ExpenseTileServiceTest {
                 tile.getLabel().toString());
         assertNotNull(tile.getIcon());
         assertEquals(Tile.STATE_INACTIVE, tile.getState());
+    }
+
+    @Test
+    public void buildTileIconReturnsBitmapIcon() {
+        ExpenseTileService svc = Robolectric.setupService(ExpenseTileService.class);
+        assertNotNull(svc.buildTileIcon());
+        assertEquals(1.35f, ExpenseTileService.TILE_ICON_BITMAP_SCALE, 0.001f);
     }
 }

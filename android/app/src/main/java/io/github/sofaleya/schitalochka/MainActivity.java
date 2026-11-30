@@ -323,7 +323,7 @@ public class MainActivity extends Activity {
                         StatusBarManager sb = getSystemService(StatusBarManager.class);
                         if (sb == null) throw new IllegalStateException("no status bar");
                         ComponentName cn = new ComponentName(MainActivity.this, ExpenseTileService.class);
-                        Icon icon = Icon.createWithResource(MainActivity.this, R.mipmap.ic_launcher);
+                        Icon icon = Icon.createWithResource(MainActivity.this, R.drawable.ic_tile_new_expense);
                         Executor ex = runnable -> runOnUiThread(runnable);
                         sb.requestAddTileService(cn, getString(R.string.tile_new_expense), icon, ex, result -> {
                             if (result != null && result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED) {

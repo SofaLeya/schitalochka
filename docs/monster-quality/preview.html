@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quality — галерея приёмки 12 монстриков</title>
+<style>
+  html,body{margin:0;height:100%;background:#10161d;color:#e8eef4;font:15px/1.45 system-ui,sans-serif}
+  #boot{padding:24px;color:#8b9aab}
+  .err{color:#f07178}
+  iframe{border:0;width:100%;height:100%;display:block}
+</style>
+</head>
+<body>
+<div id="boot">Загрузка движка приложения…</div>
+<iframe id="eng" title="quality preview engine" hidden></iframe>
+<script>
+/**
+ * Галерея монтируется ВНУТРИ iframe с index.html, чтобы работали
+ * petReact / monster / pet3d / CSS blink / pointer — как в приложении.
+ * Редизайн PR #61 и концепт-листы новых видов — вне скоупа.
+ */
+const ALL = [
+  {id:'fluff', name:'Мохнатик'},
+  {id:'puff', name:'Пушистик'},
+  {id:'slime', name:'Слизень'},
+  {id:'rat', name:'Крыска'},
+  {id:'mouse', name:'Мышка'},
+  {id:'frog', name:'Лягушонок'},
+  {id:'duck', name:'Утёнок'},
+  {id:'cat', name:'Котик'},
+  {id:'skel', name:'Скелетон'},
+  {id:'skelf', name:'Скелетиха'},
+  {id:'straw', name:'Пугало'},
+  {id:'cher', name:'Херувим'}
+];
+
+const boot = document.getElementById('boot');
+const iframe = document.getElementById('eng');
+
+const PREVIEW_CSS = `
+#mqroot{position:fixed;inset:0;overflow:auto;z-index:99999;background:#10161d;color:#e8eef4;font:15px/1.45 system-ui,sans-serif;padding:18px 18px 48px}
+#mqroot *{box-sizing:border-box}
+#mqroot h1{margin:0 0 6px;font-size:1.25rem}
+#mqroot .meta{color:#8b9aab;max-width:88ch;margin:0 0 8px}
+#mqroot .warn{color:#f0c674;font-size:13px;margin:0 0 16px}
+#mqroot .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;align-items:center}
+#mqroot .toolbar label{font-size:13px;color:#8b9aab}
+#mqroot .toolbar select{appearance:none;border:1px solid #2c3846;background:#1a222c;color:#e8eef4;border-radius:8px;padding:7px 10px;font:inherit}
+#mqroot .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));max-width:1400px}
+#mqroot .card{background:#1a222c;border:1px solid #2c3846;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+#mqroot .card h2{margin:0;font-size:1.05rem}
+#mqroot .ids{color:#8b9aab;font-size:12px}
+#mqroot .stage-wrap{display:grid;grid-template-columns:1fr 96px;gap:8px;align-items:stretch}
+#mqroot .stage{position:relative;min-height:200px;background:#0a0e13;border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#mqroot .mstage{position:relative;width:170px;height:170px}
+#mqroot .mbox{width:170px;height:170px;position:relative;cursor:pointer;touch-action:manipulation}
+#mqroot .mbox svg,#mqroot .mbox .fl2{display:block;width:100%;height:100%;overflow:visible}
+#mqroot .col{display:flex;flex-direction:column;gap:4px}
+#mqroot .col label{font-size:10px;color:#8b9aab;text-transform:uppercase;letter-spacing:.04em}
+#mqroot .col img{width:96px;height:96px;object-fit:contain;border-radius:10px;background:#0a0e13;border:1px solid #2c3846}
+#mqroot .btns{display:flex;flex-wrap:wrap;gap:6px}
+#mqroot button{appearance:none;border:1px solid #2c3846;background:#12181f;color:#e8eef4;border-radius:8px;padding:6px 10px;font:inherit;cursor:pointer}
+#mqroot button:hover,#mqroot button.on{border-color:#5eb1ff;background:#1a2836}
+#mqroot .hint{font-size:11px;color:#8b9aab}
+#mqroot .baselines{max-width:1400px;margin:22px 0 0}
+#mqroot .baselines h2{margin:0 0 10px;font-size:1.1rem}
+#mqroot .base-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+#mqroot .base-card{background:#1a222c;border:1px solid #2c3846;border-radius:12px;padding:10px}
+#mqroot .base-card h3{margin:0 0 8px;font-size:13px}
+#mqroot .shots{display:flex;flex-wrap:wrap;gap:6px}
+#mqroot .shots figure{margin:0;width:64px}
+#mqroot .shots img{width:64px;height:64px;object-fit:contain;background:#0a0e13;border-radius:6px;border:1px solid #2c3846}
+#mqroot .shots figcaption{font-size:9px;color:#8b9aab;text-align:center;margin-top:2px}
+@media (max-width:700px){
+  #mqroot .stage-wrap{grid-template-columns:1fr}
+}
+`;
+
+async function load(){
+  const res = await fetch('/index.html', {cache:'no-store'});
+  if(!res.ok) throw new Error('Не удалось загрузить /index.html');
+  let html = await res.text();
+  const marker = '})();\n/* Новая версия на сайте:';
+  if(!html.includes(marker)) throw new Error('probe marker missing');
+
+  const probe = `
+window.__mq = (function(){
+  function setKind(kind){ S.pet = Object.assign({}, S.pet||{}, {kind:kind, name:(S.pet&&S.pet.name)||'', accK:kind}); }
+  function lookFrom(accHead, accFace){
+    var acc=[];
+    if(accHead) acc.push({id:accHead,x:0,y:0,s:1,r:0});
+    if(accFace) acc.push({id:accFace,x:0,y:0,s:1,r:0});
+    return {acc:acc, hue:0, auto:false};
+  }
+  function paint(box, kind, mood, accHead, accFace){
+    setKind(kind);
+    box.dataset.m = mood;
+    box.dataset.mood = mood;
+    box.dataset.kind = kind;
+    var look = lookFrom(accHead||'', accFace||'');
+    S.pet.acc = look.acc.slice();
+    box.innerHTML = monster(mood, +box.dataset.px||160, kind, +box.dataset.l||0, '', look);
+  }
+  function force(box, cls, hug){
+    if(box._rx) return;
+    setKind(box.dataset.kind);
+    if(cls === 'auto'){ petReact(box, !!hug); return; }
+    var st0 = box.closest('.mstage'), sl = box.querySelector('svg.lying'), now = Date.now(), dur = 1150, fl = [];
+    window._tapT = (window._tapT||[]).filter(function(t){ return now-t < 5000; });
+    window._tapT.push(now);
+    if(sl && cls !== 'rx10'){ cls = 'rx1'; fl = [[['Zz','Хр-р...','Ещё 5 минуточек...','М-м?'][Math.floor(Math.random()*4)],'w']]; }
+    else if(cls === 'rx9'){ dur = 1350; fl = [['♥',''],['♥','l',150],['♥','r',300],['Обнимашки!','w',200]]; }
+    else if(cls === 'rx2'){ fl = [['♥',''],['♥','l',150]]; }
+    else if(cls === 'rx10'){ fl = [['Оп!','w',350],['Та-да!','w',1150],['✦','s l',1200],['✦','s r',1250]]; dur = 1550; }
+    else if(cls === 'rx4'){ fl = [['Ой-ой','w']]; }
+    else { fl = [[PET_SND[petKind()]||'Ой!','w']]; }
+    box._rx = 1; box.classList.add(cls);
+    var old = null, px0 = +box.dataset.px||96, lv0 = +box.dataset.l||0;
+    if(cls === 'rx10'){ try{ old = box.innerHTML; box.innerHTML = pet3d(px0, lv0); }catch(e){ if(old!=null) box.innerHTML = old; old = null; } }
+    else if(!sl && box.dataset.m && box.dataset.m !== 'joy'){ try{ old = box.innerHTML; box.innerHTML = monster('joy', px0, null, lv0, ''); }catch(e){ old = null; } }
+    fl.forEach(function(f){ petFloat(st0, f[0], f[1], f[2]); });
+    setTimeout(function(){ box.classList.remove(cls); if(old!=null && box.isConnected) box.innerHTML = old; box._rx = 0; }, dur);
+  }
+  function restartBlink(box){
+    var g = box.querySelectorAll('g.bl, g.pkc, g.pko');
+    for(var i=0;i<g.length;i++){ var el=g[i], a=el.getAttribute('style')||''; el.style.animation='none'; void el.offsetWidth; el.setAttribute('style', a); }
+  }
+  return { setKind:setKind, paint:paint, force:force, petReact:petReact, restartBlink:restartBlink, petKind:petKind, HEADS:HEADS, FACES:FACES };
+})();
+window.__mqMount = function(ALL){
+  var app = document.getElementById('app'); if(app) app.style.display = 'none';
+  var ov = document.getElementById('ov'); if(ov) ov.style.display = 'none';
+  var st = document.createElement('style'); st.id='mqcss'; st.textContent = ${JSON.stringify(PREVIEW_CSS)}; document.head.appendChild(st);
+  var root = document.createElement('div'); root.id = 'mqroot';
+  root.innerHTML = '<h1>Галерея приёмки — 12 существующих монстриков</h1>'+
+    '<p class="meta">Живой SVG из <code>index.html</code>: тап = <code>petReact</code>, сальтуха = <code>rx10 → pet3d</code>, сон / прыжок / обнимашки / моргание — как в приложении. Справа на карточке — baseline-снимок И0.</p>'+
+    '<p class="warn">Подготовка quality: приложение не менялось. Редизайн PR #61 и новые персонажи — вне скоупа.</p>'+
+    '<div class="toolbar">'+
+      '<label>Голова <select id="mqHead"><option value="">—</option></select></label>'+
+      '<label>Очки <select id="mqFace"><option value="">—</option></select></label>'+
+      '<button type="button" id="mqAccApply">Надеть на всех</button>'+
+      '<button type="button" id="mqAccClear">Снять</button>'+
+    '</div>'+
+    '<div class="grid" id="mqgrid"></div>'+
+    '<div class="baselines"><h2>Baseline И0 (статичные PNG)</h2><div class="base-grid" id="mqbase"></div></div>';
+  document.body.appendChild(root);
+
+  var headSel = document.getElementById('mqHead');
+  var faceSel = document.getElementById('mqFace');
+  (HEADS||[]).forEach(function(h){
+    if(!h.id || h.id==='none') return;
+    var o=document.createElement('option'); o.value=h.id; o.textContent=h.name||h.id; headSel.appendChild(o);
+  });
+  (FACES||[]).forEach(function(f){
+    if(!f.id) return;
+    var o=document.createElement('option'); o.value=f.id; o.textContent=f.name||f.id; faceSel.appendChild(o);
+  });
+
+  var moods = [['happy','Idle'],['joy','Радость'],['calm','Спокойно'],['think','Интерес'],['worried','Тревога'],['sad','Грусть'],['hungry','Сон']];
+  var grid = document.getElementById('mqgrid');
+  var base = document.getElementById('mqbase');
+  var boxes = [];
+
+  function curAcc(){ return [headSel.value||'', faceSel.value||'']; }
+
+  ALL.forEach(function(m){
+    var card = document.createElement('article'); card.className = 'card';
+    card.innerHTML = '<h2>'+m.name+'</h2><div class="ids">id: <code>'+m.id+'</code></div>'+
+      '<div class="stage-wrap">'+
+        '<div class="stage"><div class="mstage"><div class="mbox" data-kind="'+m.id+'" data-mood="happy" data-m="happy" data-px="160" data-l="0" title="Тап = petReact"></div></div></div>'+
+        '<div class="col"><label>И0</label><img alt="baseline" src="/docs/monster-i0/current/'+m.id+'.png"></div>'+
+      '</div>'+
+      '<div class="btns moods"></div>'+
+      '<div class="btns acts">'+
+        '<button type="button" data-act="blink">Моргание</button>'+
+        '<button type="button" data-act="hop">Прыжок</button>'+
+        '<button type="button" data-act="flip">Сальтуха</button>'+
+        '<button type="button" data-act="dizzy">Голова кружится</button>'+
+        '<button type="button" data-act="sleep">Сон</button>'+
+        '<button type="button" data-act="tap">Тап</button>'+
+        '<button type="button" data-act="hug">Обнимашки</button>'+
+      '</div>'+
+      '<div class="hint">Idle моргает через CSS <code>.bl</code>. Сальтуха = ветка rx10 → pet3d.</div>';
+    var moodsEl = card.querySelector('.moods');
+    moods.forEach(function(pair){
+      var b = document.createElement('button'); b.type='button'; b.textContent=pair[1]; b.dataset.mood=pair[0];
+      if(pair[0]==='happy') b.classList.add('on');
+      moodsEl.appendChild(b);
+    });
+    grid.appendChild(card);
+    var box = card.querySelector('.mbox');
+    boxes.push(box);
+    var acc = curAcc();
+    window.__mq.paint(box, m.id, 'happy', acc[0], acc[1]);
+
+    card.querySelectorAll('.moods button').forEach(function(b){
+      b.onclick = function(){
+        card.querySelectorAll('.moods button').forEach(function(x){ x.classList.remove('on'); });
+        b.classList.add('on');
+        var a = curAcc();
+        window.__mq.paint(box, m.id, b.dataset.mood, a[0], a[1]);
+      };
+    });
+    card.querySelectorAll('.acts button').forEach(function(b){
+      b.onclick = function(){
+        var act = b.dataset.act;
+        var a = curAcc();
+        if(act==='sleep'){
+          card.querySelectorAll('.moods button').forEach(function(x){ x.classList.toggle('on', x.dataset.mood==='hungry'); });
+          window.__mq.paint(box, m.id, 'hungry', a[0], a[1]); return;
+        }
+        if(act==='blink'){
+          if(box.dataset.m==='hungry' || box.dataset.m==='joy'){
+            card.querySelectorAll('.moods button').forEach(function(x){ x.classList.toggle('on', x.dataset.mood==='happy'); });
+            window.__mq.paint(box, m.id, 'happy', a[0], a[1]);
+          }
+          window.__mq.restartBlink(box); return;
+        }
+        if(act==='hop'){ window.__mq.force(box, 'rx2'); return; }
+        if(act==='flip'){ window.__mq.force(box, 'rx10'); return; }
+        if(act==='dizzy'){ window.__mq.force(box, 'rx4'); return; }
+        if(act==='tap'){ window.__mq.force(box, 'auto', false); return; }
+        if(act==='hug'){ window.__mq.force(box, 'rx9', true); return; }
+      };
+    });
+    box.addEventListener('click', function(){
+      if(window._hugAt && Date.now()-window._hugAt < 600) return;
+      window.__mq.setKind(m.id);
+      window.__mq.force(box, 'auto', false);
+    });
+
+    var bc = document.createElement('div'); bc.className='base-card';
+    bc.innerHTML = '<h3>'+m.name+' <code>'+m.id+'</code></h3><div class="shots"></div>';
+    var shots = bc.querySelector('.shots');
+    [['','def'],['_calm','calm'],['_happy','happy'],['_hungry','hungry'],['_joy','joy']].forEach(function(pair){
+      var fig=document.createElement('figure');
+      fig.innerHTML = '<img alt="'+pair[1]+'" src="/docs/monster-i0/current/'+m.id+pair[0]+'.png"><figcaption>'+pair[1]+'</figcaption>';
+      shots.appendChild(fig);
+    });
+    base.appendChild(bc);
+  });
+
+  function repaintAll(){
+    var a = curAcc();
+    boxes.forEach(function(box){
+      window.__mq.paint(box, box.dataset.kind, box.dataset.m||'happy', a[0], a[1]);
+    });
+  }
+  document.getElementById('mqAccApply').onclick = repaintAll;
+  document.getElementById('mqAccClear').onclick = function(){
+    headSel.value=''; faceSel.value=''; repaintAll();
+  };
+  headSel.onchange = repaintAll;
+  faceSel.onchange = repaintAll;
+};
+`;
+
+  html = html.replace(marker, probe + marker);
+  await new Promise((resolve, reject) => {
+    iframe.onload = () => resolve();
+    iframe.onerror = () => reject(new Error('iframe failed'));
+    iframe.srcdoc = html;
+  });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000) {
+    try {
+      if (iframe.contentWindow && iframe.contentWindow.__mq && iframe.contentWindow.__mqMount) break;
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 40));
+  }
+  const w = iframe.contentWindow;
+  if (!(w && w.__mq && w.__mqMount)) throw new Error('Движок превью не поднялся');
+  w.__mqMount(ALL);
+  boot.hidden = true;
+  iframe.hidden = false;
+}
+
+load().catch(e => {
+  boot.innerHTML = '<p class="err">'+e.message+'</p><p>Из корня репозитория:<br><code>python3 -m http.server 8765 --bind 127.0.0.1</code><br>затем <code>http://127.0.0.1:8765/docs/monster-quality/preview.html</code></p>';
+});
+</script>
+</body>
+</html>

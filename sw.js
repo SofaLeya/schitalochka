@@ -11,12 +11,7 @@ const files = [
   'assets/forecast-icons/cards.png', 'assets/forecast-icons/basket.png',
   'assets/forecast-icons/pouch.png', 'assets/forecast-icons/crystals.png'
 ];
-const resources = new Map(files.map(file => {
-  const url = new URL(file, scope);
-  const resource = url.href;
-  url.searchParams.set('sch-build', BUILD);
-  return [resource, url.href];
-}));
+const resources = new Set(files.map(file => new URL(file, scope).href));
 const cleanup = new URL('.shell-cleanup', scope);
 const isOldCache = key => key === 'sch-v1' || (key.startsWith(cachePrefix) && key !== cacheName);
 
@@ -24,11 +19,17 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const old = (await caches.keys()).filter(isOldCache);
     const cache = await caches.open(cacheName);
-    await cache.addAll(Array.from(resources.values(), url => new Request(url, { cache: 'reload' })));
-    const html = await (await cache.match(resources.get(entry.href))).text();
-    if (!html.includes(`<meta name="app-build" content="${BUILD}">`)) {
-      throw new Error('The app shell and service worker have different builds');
-    }
+    const responses = await Promise.all(Array.from(resources, async resource => {
+      const url = new URL(resource);
+      url.searchParams.set('sch-build', BUILD);
+      const response = await fetch(url, { cache: 'reload' });
+      if (!response.ok) throw new Error(`Could not cache ${url.pathname}`);
+      if (resource === entry.href && !(await response.clone().text()).includes(`<meta name="app-build" content="${BUILD}">`)) {
+        throw new Error('The app shell and service worker have different builds');
+      }
+      return [resource, response];
+    }));
+    await Promise.all(responses.map(([resource, response]) => cache.put(resource, response)));
     await cache.put(cleanup, new Response(JSON.stringify(old)));
     // Первая установка активируется сама. В открытом приложении ждём согласия на обновление.
   })());
@@ -57,8 +58,8 @@ self.addEventListener('fetch', event => {
       url.pathname === new URL('version.txt', scope).pathname) return;
 
   const appEntry = request.mode === 'navigate' && (url.pathname === scope.pathname || url.pathname === entry.pathname);
-  const resource = resources.get(appEntry ? entry.href : url.href);
-  if (!resource) return;
+  const resource = appEntry ? entry.href : url.href;
+  if (!resources.has(resource)) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
     return await cache.match(resource) || fetch(request);

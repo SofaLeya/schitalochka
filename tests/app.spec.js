@@ -176,13 +176,23 @@ test('монстрик через пару дней спрашивает имя,
 test('подсказки: монстрик говорит про мелочи, "Не интересно" выключает', async ({ page }) => {
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
+  // середина месяца: иначе 1-го числа в текущем календарном месяце нет прошлых дней для порога tip «small»
+  await page.clock.setFixedTime(new Date(2026, 11, 15, 12, 0));
   await start(page);
-  // 3 недели мелких трат по 200 ₽, в этом месяце 12 штук; сегодня записей нет; 12:00 - день подсказок выбираем перебором
+  // 3 недели мелких трат по 200 ₽, в этом месяце ≥12 штук; сегодня записей нет
   await page.evaluate(() => {
     const d = JSON.parse(localStorage.getItem('podkopka-v1'));
     const t = new Date(); const iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+    const curYM = iso(t).slice(0, 7);
     d.entries = d.entries.filter(e => e.date !== iso(t));
-    for (let i = 1; i <= 25; i++) { const x = new Date(t); x.setDate(t.getDate() - i); d.entries.push({ id: 'k' + i, type: 'e', amt: 200, cat: 'cafe', note: 'Кофе', date: iso(x), acc: '' }); }
+    // явный сид текущего месяца (дни 1..14) + хвост в прошлом для ≥14 дней истории и anti-sub плотности
+    for (let day = 1; day <= 14; day++) {
+      d.entries.push({ id: 'km' + day, type: 'e', amt: 200, cat: 'cafe', note: 'Кофе', date: curYM + '-' + String(day).padStart(2, '0'), acc: '' });
+    }
+    for (let i = 15; i <= 25; i++) {
+      const x = new Date(t); x.setDate(t.getDate() - i);
+      d.entries.push({ id: 'k' + i, type: 'e', amt: 200, cat: 'cafe', note: 'Кофе', date: iso(x), acc: '' });
+    }
     d.unameAsked = 1; localStorage.setItem('podkopka-v1', JSON.stringify(d));
   });
   await page.reload();

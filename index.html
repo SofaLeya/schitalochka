@@ -875,9 +875,8 @@ function rateOf(c){return rateInfo(c).v}
 function rateTxt(c){var v=rateOf(c),b=baseCur(),q=1;if(v<0.1){q=100;v*=100}var d=v<1?4:v<100?2:0;return q+' '+sym(c)+' = '+(Math.round(v*Math.pow(10,d))/Math.pow(10,d)).toLocaleString('ru-RU').replace(/[\s\u202f]/g,' ')+' '+sym(b)}
 /* Перенос своих курсов при смене основной валюты: 1c = r·oldB, 1neu = neuR·oldB → 1c = (r/neuR)·neu. */
 function rebaseMrates(oldB,neu){
-  var oldM=S.mrate||{},out={},neuR=0;
-  if(oldM[neu]>0)neuR=+oldM[neu];
-  else neuR=rateOf(neu);
+  /* Только свои курсы (S.mrate). Не поднимать rough/net в «пользовательский» mrate. */
+  var oldM=S.mrate||{},out={},neuR=+oldM[neu];
   if(!(neuR>0))return {};
   out[oldB]=Math.round(1/neuR*1e8)/1e8;
   Object.keys(oldM).forEach(function(c){
@@ -1181,27 +1180,31 @@ function applyPlan(o){if(isIncomeUpdate(o))return applyIncomeUpdate(o);snapTake(
   save();closeSheet();if(!S.simple){tab='plan'}render();
   toast('План загружен: доходов '+S.incomes.length+', платежей '+S.recur.length+', правил раскладки '+S.rules.length+(o.debts?', долгов '+o.debts.length:''));
 }
-function migrateRateInBase(o,c,base){
+function migrateOwnRateInBase(o,c,base){
+  /* Только явный свой курс из снимка. Rough/1:1 не считаем достоверным для истории. */
   if(!c||c===base)return 1;
-  var m=o.mrate&&+o.mrate[c];if(m>0)return m;
-  var rough=(CUR[c]?CUR[c][2]:0)/(CUR[base]?CUR[base][2]:1);
-  return rough>0?rough:0;
+  var m=o.mrate&&+o.mrate[c];
+  return m>0?m:0;
 }
 function repairFundingParts(e,o){
   if(!e||!Array.isArray(e.funding))return;
   var base=(o.cur&&CUR[o.cur])?o.cur:((o.accounts||[]).filter(function(a){return a.type==='main'})[0]||{}).cur;
   if(!base||!CUR[base])base=Object.keys(CUR)[0];
-  var accs=o.accounts||[];
+  var accs=o.accounts||[],uncertain=0;
   e.funding.forEach(function(p){
     if(!p||!p.acc)return;
     var a=accs.filter(function(x){return x.id===p.acc})[0];
     var cur=(p.cur&&CUR[p.cur])?p.cur:(a&&a.cur&&CUR[a.cur]?a.cur:base);
     p.cur=cur;
-    if(!(+p.nat>0)&&+p.amt>0){
-      var r=migrateRateInBase(o,cur,base);
-      p.nat=r>0?Math.round((+p.amt)/r*100)/100:+p.amt;
-    }
+    if(+p.nat>0)return;
+    if(!(+p.amt>0))return;
+    if(cur===base){p.nat=+p.amt;return}
+    var own=migrateOwnRateInBase(o,cur,base);
+    if(own>0){p.nat=Math.round((+p.amt)/own*100)/100;p.natSrc='own';return}
+    /* Нет своего курса: сохраняем amt/cur, не записываем rough в nat как «факт». */
+    p.fxUncertain=1;uncertain=1;delete p.nat;delete p.natSrc;
   });
+  if(uncertain)e.fxFundingUncertain=1;
 }
 function migrate(o){
   if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];
@@ -1242,7 +1245,10 @@ function validFunding(x){
   var seen=new Set(),total=0;
   return x.funding.every(function(p){
     if(!p||typeof p.acc!=='string'||!p.acc||seen.has(p.acc)||!Object.prototype.hasOwnProperty.call(CUR,p.cur)||
-       !Number.isFinite(p.amt)||p.amt<=0||!Number.isFinite(p.nat)||p.nat<=0)return false;
+       !Number.isFinite(p.amt)||p.amt<=0)return false;
+    var trusted=Number.isFinite(p.nat)&&p.nat>0;
+    /* Неполное восстановление: amt есть, nat ещё не зафиксирован — funding сохраняем. */
+    if(!trusted&&!p.fxUncertain)return false;
     seen.add(p.acc);total+=Math.round(p.amt*100);return true;
   })&&x.acc===x.funding[0].acc&&total===Math.round(x.amt*100);
 }
@@ -1273,8 +1279,8 @@ function natOf(x,a){ // сумма записи в валюте счёта a
   if(x.funding){
     var p=a&&fundingPart(x,a.id);if(!p)return 0;
     var cur=accCur(a);
-    /* nat в валюте счёта; cur может отсутствовать у старых данных — тогда nat уже в валюте счёта. */
-    if(p.nat>0&&(!p.cur||p.cur===cur))return +p.nat;
+    /* Залоченный nat — только без fxUncertain. Иначе оценка по текущему курсу (сверка остатка). */
+    if(p.nat>0&&!p.fxUncertain&&(!p.cur||p.cur===cur))return +p.nat;
     var r=rateOf(cur);return r>0?(+p.amt||0)/r:0;
   }
   if(!isFx(a))return x.amt;
@@ -1968,16 +1974,16 @@ function fcCalc(){
   var nd=fcEnd();if(!nd)return null;
   var P=fcPace(true),kn=P.kn,pl=P.pl,huge=P.huge,hugeS=P.hugeS;
   // due и inc вместе: иначе раскладка до зарплаты съедает накопленное, а поступление не компенсирует
-  var due=0,inc=0;if(!S.simple&&(S.incomes||[]).length){try{
+  var due=0,inc=0,fxGap=0;if(!S.simple&&(S.incomes||[]).length){try{
     var pd=perDay();
-    if(pd.nextIn===nd){due=pd.due;inc=pd.inc||0}
+    if(pd.nextIn===nd){due=pd.due;inc=pd.inc||0;if(pd.fxGap)fxGap=1}
     else{var ev=plannedItems(T,sourceForecastDays()),nextPay={},nextYm={};
       ev.forEach(function(e){if(e.kind==='in'&&e.date===nd){if(e.payDay!=null)nextPay[+e.payDay]=1;if(e.ym)nextYm[e.ym]=1}});
-      var cf=cashUntil(ev,nd,nextPay,nextYm,{});due=cf.due;inc=cf.inc}
+      var cf=cashUntil(ev,nd,nextPay,nextYm,{});due=cf.due;inc=cf.inc;if(cf.fxGap)fxGap=1}
   }catch(e){}}
   var dl=Math.max(0,diffDays(T,nd)-1),pc=0,prow=pl.map(function(q){var n=0;for(var j=1;j<=dl;j++)if(addDays(parse(T),j).getDay()===+q.wd)n++;var c=n*q.amt*(q.half?0.5:1);pc+=c;return {q:q,n:n,c:c}});
-  var pending=fcPendingRefunds(),avail=balance()-due+inc+pending,pace=P.pace,paceB=P.paceB,incs=fcIncList(nd);
-  return {nd:nd,dl:dl,kn:kn,avail:avail,due:due,inc:inc,incs:incs,pending:pending,pace:pace,paceB:paceB,usualPace:P.usualPace,withLargePace:P.withLargePace,usualLeft:avail-P.usualPace*dl-pc,withLargeLeft:avail-P.withLargePace*dl-pc,largeMin:P.largeMin,left:avail-pace*dl-pc,leftB:avail-paceB*dl-pc,pc:pc,prow:prow,hugeS:hugeS,huge:huge}}
+  var pending=fcPendingRefunds(),avail=fxGap?0:balance()-due+inc+pending,pace=P.pace,paceB=P.paceB,incs=fcIncList(nd);
+  return {nd:nd,dl:dl,kn:kn,avail:avail,due:due,inc:inc,incs:incs,pending:pending,pace:pace,paceB:paceB,usualPace:P.usualPace,withLargePace:P.withLargePace,usualLeft:fxGap?0:avail-P.usualPace*dl-pc,withLargeLeft:fxGap?0:avail-P.withLargePace*dl-pc,largeMin:P.largeMin,left:fxGap?0:avail-pace*dl-pc,leftB:fxGap?0:avail-paceB*dl-pc,pc:pc,prow:prow,hugeS:hugeS,huge:huge,fxGap:fxGap}}
 function fcPlansHtml(prow,irr){
   var form=sh.fcForm,editing=form?prow.find(function(o){return o.q.id===sh.fcEdit}):null;
   var q=editing?editing.q:{cat:'prod',amt:'',wd:1,half:false};
@@ -2239,15 +2245,16 @@ function waitingPayoutRule(e){
 function cashUntil(ev,beforeDate,excludePay,excludeYm,opts){
   opts=opts&&typeof opts==='object'?opts:{};
   var inclTodayOut=!!opts.inclTodayOut,incOnToday=!!opts.incOnToday;
-  var due=0,inc=0;
+  var due=0,inc=0,fxGap=0;
   ev.forEach(function(e){
     if(inclTodayOut?e.date>beforeDate:e.date>=beforeDate)return;
     if(e.rule&&e.payDay!=null&&excludePay&&excludePay[+e.payDay]&&(!e.ym||!excludeYm||excludeYm[e.ym]))return;
+    if(e.fxGap)fxGap=1;
     if(e.kind==='out'&&(e.rule||!offMain(e))&&!waitingPayoutRule(e))due+=+e.amt||0;
     else if(e.kind==='in'&&(incOnToday?e.date>=T:e.date>T))inc+=+e.amt||0;
   });
   due+=allSaveExtraDue(ev,inclTodayOut?iso(addDays(parse(beforeDate),1)):beforeDate,excludePay,excludeYm);
-  return {due:due,inc:inc};
+  return {due:due,inc:inc,fxGap:fxGap};
 }
 function perDay(){
   // До ближайшего поступления, после которого остаются деньги на жизнь.
@@ -2263,6 +2270,7 @@ function perDay(){
   var days=Math.max(1,diffDays(T,nextIn));
   // Сегодняшние траты на жизнь возвращаем в сумму - иначе сегодня считается дважды.
   var tsp=Math.max(0,cashPlanSpent(T,T));
+  if(cf.fxGap)return {val:0,days:days,nextIn:nextIn,due:cf.due,inc:cf.inc,waitingToday:nextIn===T,fxGap:1};
   return {val:(balance()+tsp-cf.due+cf.inc)/days,days:days,nextIn:nextIn,due:cf.due,inc:cf.inc,waitingToday:nextIn===T};
 }
 
@@ -2324,10 +2332,19 @@ function planInfo(){if(PI_ON){if(!PI_C)PI_C=planInfo0();return PI_C}return planI
 function irregInc(){var cur=T.slice(0,7),mn=null;for(var k=1;k<=3;k++){var m=nextYM(cur,-k),l=S.entries.filter(function(x){return !x.demo&&x.date.slice(0,7)===m});if(l.length<5)continue;
   var v=l.reduce(function(a,x){return a+(x.type==='i'&&!x.skip&&x.cat!=='refund'?x.amt:0)},0);if(mn===null||v<mn)mn=v}return mn||0}
 function pctSum(){return (S.pct||[]).reduce(function(a,r){return a+(accById(r.acc)?+r.pct||0:0)},0)}
-function planInfo0(){var p0=planInfo1();if(!S.irreg||p0.src==='manual')return p0;var ii=spOn()?spMonthly():irregInc();if(!(ii>0))return p0;
+function planInfo0(){
+  var p0=planInfo1();
+  if(!S.irreg||p0.src==='manual')return p0;
+  /* Нерегулярный / «Сам себе»: не терять fxGap из полного плана — иначе missing bill → fixed=0 раздувает день. */
+  if(p0.fxGap||(p0.c&&p0.c.fxGap)){
+    var cg=p0.c?Object.assign({},p0.c,{fxGap:1}):{fxGap:1};
+    return {v:0,src:spOn()?'self':'irreg',c:cg,fxGap:1,cycle:p0.cycle||null};
+  }
+  var ii=spOn()?spMonthly():irregInc();if(!(ii>0))return p0;
   if(spOn()){ii=spMonthly()}
   var c={inc:ii,fixed:0,save:0,irr:rareMonthly()};if(p0.src==='full'){c.fixed=p0.c.fixed;c.save=p0.c.save;c.irr=p0.c.irr}else if(S.planCalc){c.fixed=+S.planCalc.fixed||0;c.save=+S.planCalc.save||0;c.irr=S.planCalc.irr!=null&&S.planCalc.irr!==''?+S.planCalc.irr||0:rareMonthly()}
-  if(!spOn())c.save+=ii*pctSum()/100;return {v:planCalcVal(c),src:spOn()?'self':'irreg',c:c}}
+  if(!spOn())c.save+=ii*pctSum()/100;return {v:planCalcVal(c),src:spOn()?'self':'irreg',c:c}
+}
 // Кассовая реконструкция: только реальные движения по картам на жизнь.
 // Возврат уменьшает spent, только если относится к расходу, который сам входит в spent (не rid/rare).
 function cashLifeAmount(x){
@@ -2384,6 +2401,7 @@ function cycleDayPlan(){
   var spent=cashPlanSpent(start,T);
   var days=Math.max(1,diffDays(start,next));
   var rareReserve=Math.max(0,rareMonthly()*days/30.4-cycleRarePaid(start,T));
+  if(cf.fxGap)return {v:0,start:start,next:next,days:days,free:0,due:due,inc:inc,spent:spent,rare:rareReserve,fxGap:1};
   var free=balance()+spent+inc-due-rareReserve;
   return {v:Math.max(0,free/days),start:start,next:next,days:days,free:free,due:due,inc:inc,spent:spent,rare:rareReserve};
 }

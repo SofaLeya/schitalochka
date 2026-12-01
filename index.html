@@ -873,6 +873,20 @@ function rateInfo(c){ // сколько основной валюты за 1 е�
 }
 function rateOf(c){return rateInfo(c).v}
 function rateTxt(c){var v=rateOf(c),b=baseCur(),q=1;if(v<0.1){q=100;v*=100}var d=v<1?4:v<100?2:0;return q+' '+sym(c)+' = '+(Math.round(v*Math.pow(10,d))/Math.pow(10,d)).toLocaleString('ru-RU').replace(/[\s\u202f]/g,' ')+' '+sym(b)}
+/* Перенос своих курсов при смене основной валюты: 1c = r·oldB, 1neu = neuR·oldB → 1c = (r/neuR)·neu. */
+function rebaseMrates(oldB,neu){
+  var oldM=S.mrate||{},out={},neuR=0;
+  if(oldM[neu]>0)neuR=+oldM[neu];
+  else neuR=rateOf(neu);
+  if(!(neuR>0))return {};
+  out[oldB]=Math.round(1/neuR*1e8)/1e8;
+  Object.keys(oldM).forEach(function(c){
+    if(c===neu||c===oldB)return;
+    var r=+oldM[c];if(!(r>0))return;
+    out[c]=Math.round(r/neuR*1e8)/1e8;
+  });
+  return out;
+}
 /* Обязательный платёж: amt хранится в валюте платежа (r.cur); без cur — как раньше, в основной. */
 function recurCur(r){return (r&&r.cur&&CUR[r.cur])?r.cur:baseCur()}
 function recurNative(r){return +((r&&r.amt)||0)}
@@ -1167,13 +1181,35 @@ function applyPlan(o){if(isIncomeUpdate(o))return applyIncomeUpdate(o);snapTake(
   save();closeSheet();if(!S.simple){tab='plan'}render();
   toast('План загружен: доходов '+S.incomes.length+', платежей '+S.recur.length+', правил раскладки '+S.rules.length+(o.debts?', долгов '+o.debts.length:''));
 }
+function migrateRateInBase(o,c,base){
+  if(!c||c===base)return 1;
+  var m=o.mrate&&+o.mrate[c];if(m>0)return m;
+  var rough=(CUR[c]?CUR[c][2]:0)/(CUR[base]?CUR[base][2]:1);
+  return rough>0?rough:0;
+}
+function repairFundingParts(e,o){
+  if(!e||!Array.isArray(e.funding))return;
+  var base=(o.cur&&CUR[o.cur])?o.cur:((o.accounts||[]).filter(function(a){return a.type==='main'})[0]||{}).cur;
+  if(!base||!CUR[base])base=Object.keys(CUR)[0];
+  var accs=o.accounts||[];
+  e.funding.forEach(function(p){
+    if(!p||!p.acc)return;
+    var a=accs.filter(function(x){return x.id===p.acc})[0];
+    var cur=(p.cur&&CUR[p.cur])?p.cur:(a&&a.cur&&CUR[a.cur]?a.cur:base);
+    p.cur=cur;
+    if(!(+p.nat>0)&&+p.amt>0){
+      var r=migrateRateInBase(o,cur,base);
+      p.nat=r>0?Math.round((+p.amt)/r*100)/100:+p.amt;
+    }
+  });
+}
 function migrate(o){
   if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];
   o.accounts.forEach(function(a){if(!Array.isArray(a.adj))return;a.adj=a.adj.filter(function(x){if(!x.ms)return true;a.start=(+a.start||0)+(+x.amt||0);return false});if(!a.adj.length)delete a.adj});if(o.simple===undefined)o.simple=true;
   // Старые версии удаляли сам счёт, но оставляли его id в записях. Не переносим такие операции на основную карту.
   var known=Object.create(null);o.accounts.forEach(function(a){known[a.id]=1});
   (o.entries||[]).forEach(function(e){
-    if(e.funding&&!validFunding(e))delete e.funding;
+    if(e.funding){repairFundingParts(e,o);if(!validFunding(e))delete e.funding}
     entryAccountIds(e).forEach(function(id){
       if(!id||known[id])return;known[id]=1;
       var part=fundingPart(e,id);
@@ -1235,8 +1271,11 @@ function accAdj(a,d,incl){return (a.adj||[]).reduce(function(s,x){return s+((inc
 function addAdj(a,dlt){dlt=Math.round(dlt*100)/100;if(Math.abs(dlt)<0.005)return;var hasE=S.entries.some(function(x){return !x.hist&&!x.nobal&&entryUsesAccount(x,a.id)});if(!hasE&&!(a.adj||[]).length){a.start=(+a.start||0)+dlt;return}a.adj=(a.adj||[]).concat([{date:T,amt:dlt}])}
 function natOf(x,a){ // сумма записи в валюте счёта a
   if(x.funding){
-    var p=a&&fundingPart(x,a.id),cur=accCur(a);
-    return !p?0:p.cur===cur?p.nat:p.amt/rateOf(cur);
+    var p=a&&fundingPart(x,a.id);if(!p)return 0;
+    var cur=accCur(a);
+    /* nat в валюте счёта; cur может отсутствовать у старых данных — тогда nat уже в валюте счёта. */
+    if(p.nat>0&&(!p.cur||p.cur===cur))return +p.nat;
+    var r=rateOf(cur);return r>0?(+p.amt||0)/r:0;
   }
   if(!isFx(a))return x.amt;
   if(x.type==='t'){var v=x.from===a.id?x.fa:x.ta;if(v>0)return v}
@@ -2231,12 +2270,12 @@ function perDay(){
 /* ---------- игра ---------- */
 function hsh(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h}
 /* Fallback дневного плана: та же модель, что fullPlan + planCalcVal (без отдельной формулы). */
-function planByIncome(){var fp=fullPlan(),v=planCalcVal({inc:fp.inc,fixed:fp.fixed,save:fp.save,irr:fp.irr});return v>0?v:0}
+function planByIncome(){var fp=fullPlan();if(fp.fxGap)return 0;var v=planCalcVal(fp);return v>0?v:0}
 function planByHistory(){var cur=T.slice(0,7),tot=0,days=0,months=0;
   for(var k=1;k<=3;k++){var m=nextYM(cur,-k),l=S.entries.filter(function(x){return !x.demo&&!x.skip&&x.date.slice(0,7)===m&&(x.type==='e'||(x.type==='i'&&x.cat==='refund'))});
     if(l.filter(function(x){return x.type==='e'}).length<5)continue;var a=m.split('-');months++;days+=dim(+a[0],+a[1]-1);l.forEach(function(x){tot+=x.type==='e'?x.amt:-x.amt})}
   if(!months||tot<=0)return 0;return Math.round(tot/days/lc(50))*lc(50)}
-function planCalcVal(c){if(!c)return 0;var free=(+c.inc||0)-(+c.fixed||0)-(+c.save||0)-(+c.irr||0);return free>0?rstep(free/30.4,50):0}
+function planCalcVal(c){if(!c||c.fxGap)return 0;var free=(+c.inc||0)-(+c.fixed||0)-(+c.save||0)-(+c.irr||0);return free>0?rstep(free/30.4,50):0}
 // план в полном режиме: со свободных денег уходят платежи «со свободных» и раскладка в копилки;
 // платежи из копилки покрываются тем, что в неё откладывается (если откладывается меньше - недостающее тоже вычитается)
 /* редкие траты (полный режим): список на год, в план на день идёт 1/12 суммы */
@@ -2264,7 +2303,11 @@ function payrollExpected(r,ym){
  return total?Math.round(p.gross*worked/total*(1-p.tax/100)):0;
 }
 function incomeFor(r,ym){var v=incomeActual(r,ym);if(v!==null)return v;var b=incomeBaseExpected(r,ym);return Number.isFinite(b)?b:0}
-function fullPlan(){var inc=0,fx=0,sv=0,from={},to={},fromN=0,ym=T.slice(0,7),allSaveDay={};incomeRows(ym).forEach(function(r){var period=r.sourceYM||ym,v=incomeFor(r,period);inc+=v;if(payAllSave(+r.day))allSaveDay[+r.day]=(allSaveDay[+r.day]||0)+v});
+function fullPlan(){
+  /* План месяца — по номинальному периоду (sourceYM), а не по календарю выплаты:
+     сдвиг «платят раньше» не должен ни раздувать месяц получения, ни обнулять месяц периода. */
+  var inc=0,fx=0,sv=0,from={},to={},fromN=0,ym=T.slice(0,7),allSaveDay={},fxGap=!!(recurFxNotes().miss||[]).length;
+  incomeRowsForPeriod(ym).forEach(function(r){var period=r.sourceYM||ym,v=incomeFor(r,period);inc+=v;if(payAllSave(+r.day))allSaveDay[+r.day]=(allSaveDay[+r.day]||0)+v});
   (S.recur||[]).forEach(function(r){var a=r.acc&&accById(r.acc),v=perMonth(r);if(a&&!isLive(a)){from[a.id]=(from[a.id]||0)+v;fromN+=v}else fx+=v});
   (S.rules||[]).forEach(function(r){if(accById(r.acc)&&ruleOn(r))to[r.acc]=(to[r.acc]||0)+(+r.amt||0)});
   var ids={},gap=0;Object.keys(from).concat(Object.keys(to)).forEach(function(k){ids[k]=1});
@@ -2274,7 +2317,7 @@ function fullPlan(){var inc=0,fx=0,sv=0,from={},to={},fromN=0,ym=T.slice(0,7),al
     var rs=(S.rules||[]).filter(function(r){return +r.day===+day&&accById(r.acc)&&ruleOn(r)}).reduce(function(a,r){return a+(ruleCap(r)||0)},0);
     sv+=Math.max(0,allSaveDay[day]-rs);
   });
-  return {inc:inc,fixed:fx,save:sv,irr:rareMonthly(),fromAcc:fromN,gap:gap}}
+  return {inc:inc,fixed:fx,save:sv,irr:rareMonthly(),fromAcc:fromN,gap:gap,fxGap:fxGap}}
 var PI_ON=0,PI_C=null;
 function planInfo(){if(PI_ON){if(!PI_C)PI_C=planInfo0();return PI_C}return planInfo0()}
 /* нерегулярный доход: самый скромный месяц из трёх прошлых (только месяцы, где что-то записано) */
@@ -2345,7 +2388,12 @@ function cycleDayPlan(){
   return {v:Math.max(0,free/days),start:start,next:next,days:days,free:free,due:due,inc:inc,spent:spent,rare:rareReserve};
 }
 function planInfo1(){
-  if(!S.simple&&(S.incomes||[]).length){var fp=fullPlan(),cp=!S.irreg&&cycleDayPlan();return {v:cp?cp.v:planCalcVal(fp),src:'full',c:fp,cycle:cp||null}}
+  if(!S.simple&&(S.incomes||[]).length){
+    var fp=fullPlan(),cp=!S.irreg&&cycleDayPlan();
+    /* Нет курса у FX-дохода/платежа: не считаем дневной лимит (иначе missing bill → fixed=0 раздувает бюджет). */
+    if(fp.fxGap)return {v:0,src:'full',c:fp,cycle:cp||null,fxGap:1};
+    return {v:cp?cp.v:planCalcVal(fp),src:'full',c:fp,cycle:cp||null};
+  }
   if(S.planCalc&&+S.planCalc.inc>0)return {v:planCalcVal(S.planCalc),src:'calc'};
   var v=+S.dayLimit;if(v>0)return {v:v,src:'manual'};
   var a=planByIncome();if(a)return {v:a,src:'income'};
@@ -5414,7 +5462,14 @@ function entryFx(d,total,old){
   var ec=entCur(d),ac=entAccCur(d),chg=ec!==ac?sumAmt(d.chg):NaN;
   var rate=chg>0?chg*rateOf(ac)/total:
     old&&old.oc===ec&&old.oa>0&&old.amt>0&&!old.ca?old.amt/old.oa:rateOf(ec);
-  return {cur:ec,rate:rate,charge:chg>0?chg/total:0};
+  var charge=0;
+  if(chg>0)charge=chg/total;
+  else if(ec!==ac){
+    /* Без ручного «списано»: зафиксировать native счёта по курсу, иначе остаток перепишется при смене rateOf(ac). */
+    var ar=rateOf(ac);
+    if(rate>0&&ar>0)charge=rate/ar;
+  }
+  return {cur:ec,rate:rate,charge:charge};
 }
 function fundingAccounts(){
   return activeAccounts().filter(function(a){return a.type==='main'||a.type==='other'||a.type==='save'});
@@ -6945,7 +7000,7 @@ document.addEventListener('change',function(ev){
     sh.d.name=g('u_name');sh.d.amt=g('u_amt');sh.d.day=g('u_day');sh.d.acc=g('u_acc');sh.d.after=g('u_after');if(sh.d.after===sh.d.acc)sh.d.after='';var us=document.getElementById('u_stop');sh.d.stop=!!(us&&us.checked);sh.cOpen=!!(cd&&cd.open);ruleSheet();return}
   if(ev.target.id==='a_cur'&&sh&&sh.ac){readAcc();accSheet();if(ev.target.value!==baseCur())rtFetch(false,true);return}
   if(ev.target.id==='f_cur'&&sh&&sh.d){sh.d.curSet=true;readEntry();entrySheet();rtFetch(false,true);return}
-  if(ev.target.id==='s_cur'&&CUR[ev.target.value]&&ev.target.value!==baseCur()){var oldB=baseCur(),neu=ev.target.value;(S.recur||[]).forEach(function(r){if(!r.cur||!CUR[r.cur])r.cur=oldB});(S.incomes||[]).forEach(function(r){if(!r||r.sourceParent)return;if(r.source){if(!r.source.cur||!CUR[r.source.cur])r.source.cur=oldB;r.cur=r.source.cur}else if(!r.cur||!CUR[r.cur])r.cur=oldB});S.cur=neu;if(S.mrate)S.mrate={};save();try{TCOIN=TCOIN.replace(/>[^<]*<\/text>/,'>'+coinS()+'</text>')}catch(e){}render();curSheet();rtFetch(true);toast('Основная валюта: '+CUR[S.cur][1]);return}
+  if(ev.target.id==='s_cur'&&CUR[ev.target.value]&&ev.target.value!==baseCur()){var oldB=baseCur(),neu=ev.target.value,reb=rebaseMrates(oldB,neu);(S.recur||[]).forEach(function(r){if(!r.cur||!CUR[r.cur])r.cur=oldB});(S.incomes||[]).forEach(function(r){if(!r||r.sourceParent)return;if(r.source){if(!r.source.cur||!CUR[r.source.cur])r.source.cur=oldB;r.cur=r.source.cur}else if(!r.cur||!CUR[r.cur])r.cur=oldB});S.cur=neu;S.mrate=reb;save();try{TCOIN=TCOIN.replace(/>[^<]*<\/text>/,'>'+coinS()+'</text>')}catch(e){}render();curSheet();rtFetch(true);toast('Основная валюта: '+CUR[S.cur][1]);return}
   if(ev.target.id==='ob_cur'&&CUR[ev.target.value]){S.cur=ev.target.value;save();onbRead();onbSheet();return}
   if((ev.target.id==='f_from'||ev.target.id==='f_to')&&sh&&sh.d&&sh.d.type==='t'){readEntry();entrySheet();return}
   if(ev.target.id==='f_acc'&&sh&&sh.d){sh.d.accManual=true;sh.d.acc=ev.target.value;sh.d.fund=false;sh.d.fundingAccounts=[];sh.d.fundingOpen=false;var fh=document.getElementById('f_fh');if(fh)fh.hidden=true;moreUpd();if(document.getElementById('f_cur')){readEntry();sh.d.chg='';entrySheet();return}fundingLive()}

@@ -842,12 +842,22 @@ function lc(rub){var b=baseCur();return b==='RUB'?rub:niceN(rub/(CUR[b][2]||1))}
 function rstep(v,rub){var s=lc(rub);return s>0?Math.floor(v/s+1e-9)*s:v}
 var RT=null;try{RT=JSON.parse(localStorage.getItem('sch-rates')||'null')}catch(e){RT=null}
 function isFx(a){return !!(a&&a.cur&&CUR[a.cur]&&a.cur!==baseCur())}
-function fxCurs(){var o={};(S.accounts||[]).forEach(function(a){if(isFx(a))o[a.cur]=1});return Object.keys(o)}
+function fxCurs(){var o={};(S.accounts||[]).forEach(function(a){if(isFx(a))o[a.cur]=1});(S.recur||[]).forEach(function(r){var c=recurCur(r);if(c&&c!==baseCur())o[c]=1});return Object.keys(o)}
 function rateInfo(c){ // сколько основной валюты за 1 единицу c и откуда курс
   var b=baseCur();if(!c||c===b)return {v:1,src:'base'};
   var m=S.mrate&&+S.mrate[c];if(m>0)return {v:m,src:'own'};
   if(RT&&RT.base===b&&RT.r&&+RT.r[c.toLowerCase()]>0)return {v:1/RT.r[c.toLowerCase()],src:'net',date:RT.date};
-  return {v:(CUR[c]?CUR[c][2]:1)/(CUR[b]?CUR[b][2]:1),src:'rough'}}
+  // последний известный курс для этой пары, даже если база RT уже другая (после смены основной валюты)
+  if(RT&&RT.r){
+    var lc=c.toLowerCase(),lb=b.toLowerCase();
+    if(RT.base===c&&+RT.r[lb]>0)return {v:+RT.r[lb],src:'net',date:RT.date,stale:1};
+    if(+RT.r[lc]>0&&RT.base===b)return {v:1/+RT.r[lc],src:'net',date:RT.date};
+    if(RT.base!==b&&+RT.r[lc]>0&&+RT.r[lb]>0)return {v:(+RT.r[lb])/(+RT.r[lc]),src:'net',date:RT.date,stale:1};
+  }
+  var rough=(CUR[c]?CUR[c][2]:0)/(CUR[b]?CUR[b][2]:1);
+  if(rough>0)return {v:rough,src:'rough'};
+  return {v:0,src:'none'}
+}
 function rateOf(c){return rateInfo(c).v}
 function rateTxt(c){var v=rateOf(c),b=baseCur(),q=1;if(v<0.1){q=100;v*=100}var d=v<1?4:v<100?2:0;return q+' '+sym(c)+' = '+(Math.round(v*Math.pow(10,d))/Math.pow(10,d)).toLocaleString('ru-RU').replace(/[\s\u202f]/g,' ')+' '+sym(b)}
 /* Обязательный платёж: amt хранится в валюте платежа (r.cur); без cur — как раньше, в основной. */
@@ -855,14 +865,32 @@ function recurCur(r){return (r&&r.cur&&CUR[r.cur])?r.cur:baseCur()}
 function recurNative(r){return +((r&&r.amt)||0)}
 function recurRateMissing(c){
   if(!c||c===baseCur())return false;
-  if(S.mrate&&Object.prototype.hasOwnProperty.call(S.mrate,c)&&!(+S.mrate[c]>0))return true;
-  return !(rateOf(c)>0);
+  return !(rateInfo(c).v>0);
+}
+function recurRateApprox(c){
+  if(!c||c===baseCur())return false;
+  var i=rateInfo(c);return !i||i.src==='rough'||i.src==='none'||!!i.stale;
 }
 function recurBase(r){
   var c=recurCur(r),n=recurNative(r);if(!(n>0))return 0;
   if(c===baseCur())return n;
-  if(recurRateMissing(c))return NaN;
-  return Math.round(n*rateOf(c)*100)/100;
+  var i=rateInfo(c);if(!(i.v>0))return NaN;
+  return Math.round(n*i.v*100)/100;
+}
+function recurFxNotes(){
+  var miss=[],approx=[];
+  (S.recur||[]).forEach(function(r){
+    var c=recurCur(r);if(c===baseCur()||!(recurNative(r)>0))return;
+    if(recurRateMissing(c))miss.push(r);
+    else if(recurRateApprox(c))approx.push(r);
+  });
+  return {miss:miss,approx:approx};
+}
+function recurFxBanner(){
+  var n=recurFxNotes();
+  if(n.miss.length)return '<div class="note warn" data-fx="gap"><b>Расчёт неполный</b><span class="fine">Нет курса для '+(n.miss.length===1?'«'+esc(n.miss[0].name)+'»':n.miss.length+' платежей')+' в другой валюте. Укажи курс в настройках валют — иначе дневной бюджет может быть завышен.</span></div>';
+  if(n.approx.length)return '<div class="note info" data-fx="approx"><b>Примерный курс</b><span class="fine">Для '+(n.approx.length===1?'«'+esc(n.approx[0].name)+'»':n.approx.length+' платежей')+' используется последний доступный или примерный курс. Уточни свой курс в настройках валют.</span></div>';
+  return '';
 }
 function rtNeeded(){return fxCurs().length>0||S.entries.some(function(x){return x.oc&&x.oc!==baseCur()})||(S.recur||[]).some(function(r){return recurCur(r)!==baseCur()})}
 function rtFetch(force,need){
@@ -1677,7 +1705,7 @@ function plannedItems(from,days){
   var out=[],end=iso(addDays(parse(from),days)),ym0=from.slice(0,7);
   for(var k=0;k<=Math.ceil(days/28);k++){
     var ym=nextYM(ym0,k);
-    S.recur.forEach(function(r){if(!dueIn(r,ym))return;var d=planned(ym,r.day),base=recurBase(r);if(!(base>0)&&recurCur(r)!==baseCur())return;if(d>=from&&d<=end&&!doneFor('rid',r.id,ym))out.push({date:d,kind:'out',name:r.name,amt:Number.isFinite(base)?base:0,id:r.id,cat:r.cat,ym:ym,acc:r.acc||'',cur:recurCur(r),native:recurNative(r)})});
+    S.recur.forEach(function(r){if(!dueIn(r,ym))return;var d=planned(ym,r.day),base=recurBase(r),rc=recurCur(r);if(!(base>0)&&rc!==baseCur()&&!recurRateMissing(rc)&&!(recurNative(r)>0))return;if(d>=from&&d<=end&&!doneFor('rid',r.id,ym))out.push({date:d,kind:'out',name:r.name,amt:Number.isFinite(base)?base:0,id:r.id,cat:r.cat,ym:ym,acc:r.acc||'',cur:rc,native:recurNative(r),fxGap:recurRateMissing(rc),fxApprox:recurRateApprox(rc)})});
     // incomeRows already de-dupes by actual calendar month; ym on the event is the nominal pay period (sourceYM).
     incomeRows(ym).forEach(function(r){
       var d=itemDate('i',r,ym),period=r.sourceYM||ym,exp=payrollExpected(r,period);
@@ -3464,6 +3492,9 @@ function homeBudgetDetails(pd,spent,left,metrics){
     var n=pd.days,word=n%100>=11&&n%100<=14?'дней':n%10===1?'день':n%10>=2&&n%10<=4?'дня':'дней';
     h+='<p class="fine budget-period">'+(pd.waitingToday?'Доход сегодня ещё не отмечен.':'До '+dlabel(pd.nextIn)+' · '+n+' '+word)+'</p>';
     if(pd.val<0)h+='<p class="fine budget-period">Может не хватить '+money(-pd.val*pd.days)+'. Проверь платежи.</p>';
+    var fxn=recurFxNotes();
+    if(fxn.miss.length)h+='<p class="fine budget-period" data-fx="gap">Расчёт неполный: нет курса для обязательного платежа в другой валюте. Дневной бюджет может быть завышен.</p>';
+    else if(fxn.approx.length)h+='<p class="fine budget-period" data-fx="approx">Обязательные платежи в другой валюте считаются по примерному курсу.</p>';
   }
   if(metrics){
     h+='<div class="budget-month">'+line('В среднем за день',money(metrics.avg))+planBar(metrics.avg)+line('Потрачено за месяц',money(metrics.total))+(metrics.extra>0?line('Отдельные траты',money(metrics.extra)):'')+(metrics.irrNote?'<p class="fine budget-period">'+metrics.irrNote+'</p>':'')+'</div>';
@@ -4992,7 +5023,7 @@ function planRow(kind,r,ym,noMark){ // noMark: на вкладке «План» 
   var expected=kind==='i'?payrollExpected(r,period):(Number.isFinite(rb)?rb:0);
   var fact=done?(kind==='i'?incomeReceived(r,period).reduce(function(a,x){return a+x.amt},0):S.entries.filter(function(x){return x.rid===r.id&&x.date.slice(0,7)===ym}).reduce(function(a,x){return a+x.amt},0)):0;
   var when=kind!=='i'?r.day+'-го числа':(r.sourceOccurrence||nomDate)?(dlabel(d)+(shifted?' · перенесено с '+dlabel(nomDate):'')):(shifted?dlabel(d)+' · перенесено с '+r.day+'-го':r.day+'-го числа');
-  var amtTxt=kind==='i'?((r.payroll||r.sourceOccurrence)?'≈ ':'')+money(expected):(Number.isFinite(rb)?(rc!==baseCur()?mon(recurNative(r),rc)+'<span class="fine" style="display:block;text-align:right">≈ '+money(rb)+'</span>':money(rb)):'нет курса');
+  var amtTxt=kind==='i'?((r.payroll||r.sourceOccurrence)?'≈ ':'')+money(expected):(Number.isFinite(rb)?(rc!==baseCur()?mon(recurNative(r),rc)+'<span class="fine" style="display:block;text-align:right">'+(recurRateApprox(rc)?'≈ '+money(rb)+' · примерный курс':'≈ '+money(rb))+'</span>':money(rb)):'нет курса');
   return '<div class="row" style="padding-block:10px;border-top:1px solid var(--line)'+(done&&!noMark?';opacity:.6':'')+'">'+pIco(kind,r)+'<button class="grow" style="text-align:left" data-a="editPlan" data-k="'+kind+'" data-id="'+(r.parent||r.id)+'"><div class="t">'+esc(r.name)+'</div><div class="s">'+when+(done&&Math.abs(fact-expected)>=1?' · было '+money(fact):'')+(kind==='r'&&+r.every>1?' · раз в '+r.every+' мес.':'')+(kind==='r'?pSrc(r):'')+' '+chip+'</div></button><div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="amt '+(kind==='i'?'in':'out')+'">'+amtTxt+'</span>'+(noMark?'':'<button class="btn sm '+(done?'ghost':'')+'" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'">'+(done?'Отменить':(kind==='r'?'Потрачено':'Пришло'))+'</button>')+'</div></div>';
 }
 
@@ -5114,7 +5145,8 @@ function viewPlan(){
   var rTot=0,iTot=0,rLate=0;S.recur.forEach(function(r){rTot+=perMonth(r);if(dueIn(r,ym)&&!doneFor('rid',r.id,ym)&&planned(ym,r.day)<=T&&!(S.planFrom&&planned(ym,r.day)<S.planFrom))rLate++});incomeRows(ym).forEach(function(r){iTot+=payrollExpected(r,ym)});
   /* вкладка «Месяц»: только то, что надо отмечать; вкладка «План»: всё, что настраивается раз в месяц и реже */
   var segP='<div class="seg" role="group" aria-label="Раздел платежей">'+[['m','Месяц'],['p','План']].map(function(x){return '<button type="button" data-a="ptab" data-v="'+x[0]+'" aria-pressed="'+(ptab===x[0])+'" class="'+(ptab===x[0]?'on':'')+'">'+x[1]+'</button>'}).join('')+'</div>';
-  var head='<div class="top"><h1>Платежи и доходы</h1>'+topBtns()+'</div>'+segP;
+  var fxNote=recurFxBanner();
+  var head='<div class="top"><h1>Платежи и доходы</h1>'+topBtns()+'</div>'+segP+fxNote;
   if(ptab!=='p'){
     var mi=[];S.recur.forEach(function(r){if(dueIn(r,ym))mi.push(['r',r])});incomeRows(ym).forEach(function(r){mi.push(['i',r])});
     var mr=function(x){var f=x[0]==='r'?'rid':'iid';if(doneFor(f,x[1].id,ym))return 2;var d=itemDate(x[0],x[1],ym);return d<=T&&!(S.planFrom&&d<S.planFrom)?0:1};
@@ -5781,10 +5813,10 @@ function planFxHint(){
   var el=document.getElementById('p_fx'),fa=document.getElementById('p_amt');if(!el||!fa||!sh||sh.k!=='r')return;
   var cur=(sh.d&&sh.d.cur&&CUR[sh.d.cur])?sh.d.cur:baseCur(),b=baseCur(),v=num(fa.value);
   if(cur===b){el.hidden=true;el.textContent='';return}
-  if(recurRateMissing(cur)){el.hidden=false;el.textContent='Нет курса для пересчёта в '+sym(b)+'. Укажи курс в настройках валют или работай офлайн со своим курсом.';return}
-  var info=rateInfo(cur),approx=info.src==='rough';
+  if(recurRateMissing(cur)){el.hidden=false;el.textContent='Нет курса для пересчёта в '+sym(b)+'. Укажи курс в настройках валют — без него расчёт бюджета будет неполным.';return}
+  var info=rateInfo(cur),approx=recurRateApprox(cur);
   el.hidden=false;
-  el.textContent=(v>0?'≈ '+money(Math.round(v*info.v*100)/100)+' по курсу приложения':'Курс: '+rateTxt(cur))+(approx?' · примерный, лучше указать свой':'');
+  el.textContent=(v>0?'≈ '+money(Math.round(v*info.v*100)/100)+(approx?' по примерному курсу':' по курсу приложения'):'Курс: '+rateTxt(cur))+(approx?' · уточни свой курс в настройках':'');
 }
 function planSheet(){
   if(sh.k==='x')return rareSheet();
@@ -6194,7 +6226,9 @@ document.addEventListener('click',function(ev){
   else if(a==='planCurShow'||a==='planCur'){
     if(sh&&sh.d){
       var pa0=document.getElementById('p_amt'),pd0=document.getElementById('p_day'),pn0=document.getElementById('p_name');
+      var pc0=document.getElementById('p_cat'),pe0=document.getElementById('p_every'),pf0=document.getElementById('p_from'),pac0=document.getElementById('p_acc');
       if(pa0)sh.d.amt=pa0.value;if(pd0)sh.d.day=pd0.value;if(pn0)sh.d.name=pn0.value;
+      if(pc0)sh.d.cat=pc0.value;if(pe0)sh.d.every=+pe0.value||1;if(pf0)sh.d.from=pf0.value;if(pac0)sh.d.acc=pac0.value;
       if(a==='planCurShow')sh.d.curShow=1;
       else if(CUR[v]){sh.d.cur=v;sh.d.curShow=0;if(v!==baseCur())rtFetch(false,true)}
       planSheet();
@@ -6806,7 +6840,7 @@ document.addEventListener('change',function(ev){
     sh.d.name=g('u_name');sh.d.amt=g('u_amt');sh.d.day=g('u_day');sh.d.acc=g('u_acc');sh.d.after=g('u_after');if(sh.d.after===sh.d.acc)sh.d.after='';var us=document.getElementById('u_stop');sh.d.stop=!!(us&&us.checked);sh.cOpen=!!(cd&&cd.open);ruleSheet();return}
   if(ev.target.id==='a_cur'&&sh&&sh.ac){readAcc();accSheet();if(ev.target.value!==baseCur())rtFetch(false,true);return}
   if(ev.target.id==='f_cur'&&sh&&sh.d){sh.d.curSet=true;readEntry();entrySheet();rtFetch(false,true);return}
-  if(ev.target.id==='s_cur'&&CUR[ev.target.value]&&ev.target.value!==baseCur()){S.cur=ev.target.value;if(S.mrate)S.mrate={};save();try{TCOIN=TCOIN.replace(/>[^<]*<\/text>/,'>'+coinS()+'</text>')}catch(e){}render();curSheet();rtFetch(true);toast('Основная валюта: '+CUR[S.cur][1]);return}
+  if(ev.target.id==='s_cur'&&CUR[ev.target.value]&&ev.target.value!==baseCur()){var oldB=baseCur(),neu=ev.target.value;(S.recur||[]).forEach(function(r){if(!r.cur||!CUR[r.cur])r.cur=oldB});S.cur=neu;if(S.mrate)S.mrate={};save();try{TCOIN=TCOIN.replace(/>[^<]*<\/text>/,'>'+coinS()+'</text>')}catch(e){}render();curSheet();rtFetch(true);toast('Основная валюта: '+CUR[S.cur][1]);return}
   if(ev.target.id==='ob_cur'&&CUR[ev.target.value]){S.cur=ev.target.value;save();onbRead();onbSheet();return}
   if((ev.target.id==='f_from'||ev.target.id==='f_to')&&sh&&sh.d&&sh.d.type==='t'){readEntry();entrySheet();return}
   if(ev.target.id==='f_acc'&&sh&&sh.d){sh.d.accManual=true;sh.d.acc=ev.target.value;sh.d.fund=false;sh.d.fundingAccounts=[];sh.d.fundingOpen=false;var fh=document.getElementById('f_fh');if(fh)fh.hidden=true;moreUpd();if(document.getElementById('f_cur')){readEntry();sh.d.chg='';entrySheet();return}fundingLive()}

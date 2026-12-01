@@ -485,8 +485,21 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .seg.st4 button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 2px 7px;font-size:12.5px;line-height:1.1;white-space:nowrap}
 .sti{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:700 16px/1 system-ui,sans-serif;color:var(--sc);background:color-mix(in srgb,var(--sc) 18%,transparent);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--sc) 55%,transparent)}
 .seg.st4 button.on .sti{color:#fff;background:var(--sc);box-shadow:none}
-.amtrow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}.amtrow .amount{flex:1 1 auto;min-width:min(100%,140px)}.amtrow .catl,.curlist{flex:1 1 100%;width:100%;max-width:100%;min-width:0;max-height:220px}
-.amtrow .curpick{flex:none;width:124px!important;min-width:0;padding:0 26px 0 12px;font-weight:800;font-size:15px;text-overflow:ellipsis;background-position:right 6px center}.plusbtn{flex:none;width:52px;padding:0;font-size:24px;font-weight:700}.plusbtn.sm{width:40px;font-size:20px}
+.amtrow{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;position:relative}
+.f .amtrow input.amount,.amtrow .amount{flex:1 1 auto;min-width:0;box-sizing:border-box;height:48px;min-height:48px;padding-top:0;padding-bottom:0}
+.incomeForm .amtrow input.amount,.incomeForm .amtrow .amount{height:40px;min-height:40px}
+.amtrow .curpick{flex:none;width:124px!important;min-width:0;padding:0 26px 0 12px;font-weight:800;font-size:15px;text-overflow:ellipsis;background-position:right 6px center}
+.curwrap{flex:none;position:static;align-self:center;display:flex;align-items:center}
+/* поднимаем весь блок поля, иначе следующие .f рисуются поверх absolute-меню */
+.f:has(.curmenu),.two:has(.curmenu),.amtrow:has(.curmenu){position:relative;z-index:20}
+.btn.ghost.curbtn,.curbtn{flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:48px;min-width:48px;height:48px;min-height:48px;padding:0;font-weight:800;font-size:18px;line-height:1;border:1.5px solid var(--line);background:var(--surface);color:var(--ink)}
+.incomeForm .amtrow .curbtn{width:40px;min-width:40px;height:40px;min-height:40px}
+/* меню якорится к .amtrow, вне потока — поля ниже не сдвигаются; фон непрозрачный */
+.curmenu{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;width:auto;max-height:220px;overflow-y:auto;overscroll-behavior:contain;background:var(--surface2);background-color:var(--surface2);background-image:none;opacity:1;isolation:isolate;-webkit-backdrop-filter:none;backdrop-filter:none;border:1.5px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.55)}
+.curmenu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 14px;font-size:15px;color:var(--ink);background:var(--surface2);background-color:var(--surface2);border:0;border-bottom:1px solid var(--line)}
+.curmenu button:last-child{border-bottom:0}
+.curmenu button.on{color:var(--accent);font-weight:700;background:color-mix(in srgb,var(--surface2) 82%,var(--accent))}
+.plusbtn{flex:none;width:52px;padding:0;font-size:24px;font-weight:700}.plusbtn.sm{width:40px;font-size:20px}
 .funding{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);font-size:13px}
 .funding[hidden]{display:none}
 .funding-short{color:var(--out)}
@@ -5542,8 +5555,27 @@ function qrScan(){var inp=document.createElement('input');inp.type='file';inp.ac
       var d=readEntry();d.amt=String(q.amt).replace('.',',');if(q.date&&q.date<=T)d.date=q.date;entrySheet();
       toast('Из чека: '+money(q.amt)+(q.date?', '+dlabel(q.date):'')+(q.refund?' (это чек возврата)':''))}).catch(function(){toast('Не получилось прочитать фото',true)})};
   inp.click()}
-function curPick(d){if(!multiCur()&&!d.curShow&&entCur(d)===baseCur())return '<button type="button" class="btn ghost" data-a="curShow" aria-label="Другая валюта" title="Другая валюта" style="flex:none;padding-inline:14px">'+CUR[baseCur()][0]+'</button>';var ac=entAccCur(d),ec=entCur(d),b=baseCur(),seen={},ks=[ac,b].concat(Object.keys(CUR)).filter(function(k){if(seen[k])return false;seen[k]=1;return true});
-  return '<select id="f_cur" class="curpick" aria-label="Валюта суммы">'+ks.map(function(k){return '<option value="'+k+'"'+(k===ec?' selected':'')+'>'+CUR[k][0]+(CUR[k][0]===k?'':' '+k)+'</option>'}).join('')+'</select>'}
+function curMenuKeys(preferred){
+  var b=baseCur(),seen={},ks=[].concat(preferred||[],b,Object.keys(CUR)).filter(function(k){
+    if(!k||!CUR[k]||seen[k])return false;seen[k]=1;return true;
+  });
+  return ks;
+}
+/* Единый выбор валюты: кнопка справа от суммы той же высоты + список поверх формы */
+function curMenuHtml(o){
+  var cur=o.cur&&CUR[o.cur]?o.cur:baseCur(),ks=o.keys||curMenuKeys(cur);
+  var btn='<button type="button" class="btn ghost curbtn" data-a="'+o.showA+'" aria-label="'+(o.label||'Валюта')+'" title="Валюта" aria-expanded="'+(o.open?'true':'false')+'">'+esc(sym(cur))+'</button>';
+  var menu=o.open?'<div class="curmenu" id="'+o.listId+'" role="listbox" aria-label="'+(o.label||'Валюта')+'">'+ks.map(function(k){
+    return '<button type="button" data-a="'+o.pickA+'" data-v="'+k+'" class="'+(k===cur?'on':'')+'" role="option" aria-selected="'+(k===cur?'true':'false')+'">'+esc(sym(k))+' '+esc(CUR[k][1])+(k===cur?' ✓':'')+'</button>';
+  }).join('')+'</div>':'';
+  /* кнопка в потоке справа от суммы; меню — абсолютный sibling внутри .amtrow */
+  return '<div class="curwrap">'+btn+'</div>'+menu;
+}
+function curPick(d){
+  var ec=entCur(d),ac=entAccCur(d),b=baseCur(),seen={},ks=[ac,b].concat(Object.keys(CUR)).filter(function(k){if(seen[k]||!CUR[k])return false;seen[k]=1;return true});
+  return curMenuHtml({cur:ec,open:!!d.curShow,showA:'curShow',pickA:'curPick',listId:'f_curlist',label:'Валюта суммы',keys:ks})+
+    '<input type="hidden" id="f_cur" value="'+esc(ec)+'">';
+}
 function fxHint(){ // подсказка «≈ сколько в основной валюте» под суммой
   var el=document.getElementById('f_fx'),fa=document.getElementById('f_amt');if(!el||!fa||!sh||!sh.d)return;
   var d=sh.d,acc=document.getElementById('f_acc');if(acc&&d.type==='e')d.acc=acc.value;
@@ -5720,14 +5752,9 @@ function sourcePlanRow(r,ym){
  return '<div class="row" style="padding-block:10px;border-top:1px solid var(--line)"><button class="grow" style="text-align:left" data-a="editPlan" data-k="i" data-id="'+r.id+'"><div class="t">'+esc(r.name)+'</div><div class="s">'+esc(({daily:'Каждый день',weekly:'Еженедельно',biweekly:'Раз в 2 недели',twice:'Дважды в месяц',monthly:'Раз в месяц',custom:'Свой интервал',dates:'По числам месяца',once:'Разово',irregular:'Нерегулярно'})[p.freq]||'')+' · '+rows.length+' выплат в этом месяце'+(ic!==baseCur()?' · '+sym(ic):'')+'</div></button><span class="amt in">'+(p.freq==='irregular'?'—':'≈ '+money(amt))+'</span></div>';
 }
 function sourceOpts(items,v){return items.map(function(x){return '<option value="'+esc(x[0])+'"'+(x[0]===v?' selected':'')+'>'+esc(x[1])+'</option>'}).join('')}
-function incomeCurBtn(d){
+function incomeCurMenu(d){
   var cur=d.cur&&CUR[d.cur]?d.cur:baseCur();
-  return '<button type="button" class="btn ghost" data-a="isCurShow" aria-label="Валюта дохода" title="Валюта" aria-expanded="'+(d.curShow?'true':'false')+'" style="flex:none;min-width:48px;width:48px;padding:0;font-weight:800;font-size:18px;line-height:1">'+esc(sym(cur))+'</button>';
-}
-function incomeCurList(d){
-  if(!d.curShow)return '';
-  var cur=d.cur&&CUR[d.cur]?d.cur:baseCur(),b=baseCur(),seen={},ks=[cur,b].concat(Object.keys(CUR)).filter(function(k){if(seen[k])return false;seen[k]=1;return !!CUR[k]});
-  return '<div class="catl curlist" id="is_curlist" role="listbox" aria-label="Валюта дохода">'+ks.map(function(k){return '<button type="button" data-a="isCur" data-v="'+k+'" class="'+(k===cur?'on':'')+'" role="option" aria-selected="'+(k===cur?'true':'false')+'">'+esc(sym(k))+' '+esc(CUR[k][1])+(k===cur?' ✓':'')+'</button>'}).join('')+'</div>';
+  return curMenuHtml({cur:cur,open:!!d.curShow,showA:'isCurShow',pickA:'isCur',listId:'is_curlist',label:'Валюта дохода',keys:curMenuKeys(cur)});
 }
 function incomeFxHint(){
   var el=document.getElementById('is_fx'),fa=document.getElementById('is_amount');if(!el||!fa||!sh||sh.k!=='i')return;
@@ -5748,18 +5775,13 @@ function incomeSourceSheet(){
  var inp=function(id,val,mode){return '<input id="is_'+id+'"'+(id==='amount'?' class="amount"':'')+' inputmode="'+(mode||'decimal')+'" value="'+esc(val)+'">'};
  var field=function(id,label,control,box){return '<div class="f"'+(box?' id="is_'+box+'"':'')+'><label for="is_'+id+'">'+label+'</label>'+control+'</div>'};
  var cur=d.cur&&CUR[d.cur]?d.cur:baseCur();
- var amountCtrl='<div class="amtrow">'+inp('amount',amount)+incomeCurBtn(d)+'</div>'+incomeCurList(d)+'<span id="is_fx" class="fine" hidden></span>';
- var basisField=field('basis','За какой период?',sel('basis',[['payment','За выплату'],['month','За месяц'],['hour','За час'],['day','За день'],['shift','За смену']],p.basis||'payment'));
- /* при выборе валюты сумма на всю ширину — иначе список в половине .two слишком узкий */
- var amountBlock=d.curShow
-  ? field('amount','На руки, '+sym(cur),amountCtrl)+basisField
-  : '<div class="two">'+field('amount','На руки, '+sym(cur),amountCtrl)+basisField+'</div>';
+ var amountCtrl='<div class="amtrow">'+inp('amount',amount)+incomeCurMenu(d)+'</div><span id="is_fx" class="fine" hidden></span>';
  openSheet('<h3>'+(sh.id?'Изменить':'Добавить')+' источник дохода</h3><form id="fm" class="f incomeForm">'+
  '<div class="f isGroup">'+
  '<div class="f"><label for="is_name">Откуда деньги?</label><input id="is_name" value="'+esc(d.name||'')+'" placeholder="Работа, подработка, пенсия"></div>'+
  '</div>'+
  '<div class="f isGroup">'+
- amountBlock+
+ '<div class="two">'+field('amount','На руки, '+sym(cur),amountCtrl)+field('basis','За какой период?',sel('basis',[['payment','За выплату'],['month','За месяц'],['hour','За час'],['day','За день'],['shift','За смену']],p.basis||'payment'))+'</div>'+
  field('quantity','Часов / дней / смен за выплату',inp('quantity',p.quantity||1),'qtybox')+'</div>'+
  '<div class="f isGroup">'+
  field('freq','Как часто платят?',sel('freq',[['daily','Каждый день'],['weekly','Раз в неделю'],['biweekly','Раз в две недели'],['twice','Два раза в месяц'],['monthly','Раз в месяц'],['custom','Свой интервал'],['dates','По числам месяца'],['once','Разовое поступление'],['irregular','Нерегулярно']],q))+
@@ -5866,14 +5888,9 @@ function saveIncomeSource(){
  if(cur===baseCur()){delete r.cur;delete p.cur}
  save();if(S.simple){render();incomeCalendarSourcesSheet()}else{closeSheet();render()}
 }
-function planCurBtn(d){
+function planCurMenu(d){
   var cur=d.cur&&CUR[d.cur]?d.cur:baseCur();
-  return '<button type="button" class="btn ghost" data-a="planCurShow" aria-label="Валюта платежа" title="Валюта" aria-expanded="'+(d.curShow?'true':'false')+'" style="flex:none;min-width:48px;width:48px;padding:0;font-weight:800;font-size:18px;line-height:1">'+esc(sym(cur))+'</button>';
-}
-function planCurList(d){
-  if(!d.curShow)return '';
-  var cur=d.cur&&CUR[d.cur]?d.cur:baseCur(),b=baseCur(),seen={},ks=[cur,b].concat(Object.keys(CUR)).filter(function(k){if(seen[k])return false;seen[k]=1;return !!CUR[k]});
-  return '<div class="catl curlist" id="p_curlist" role="listbox" aria-label="Валюта платежа">'+ks.map(function(k){return '<button type="button" data-a="planCur" data-v="'+k+'" class="'+(k===cur?'on':'')+'" role="option" aria-selected="'+(k===cur?'true':'false')+'">'+esc(sym(k))+' '+esc(CUR[k][1])+(k===cur?' ✓':'')+'</button>'}).join('')+'</div>';
+  return curMenuHtml({cur:cur,open:!!d.curShow,showA:'planCurShow',pickA:'planCur',listId:'p_curlist',label:'Валюта платежа',keys:curMenuKeys(cur)});
 }
 function planFxHint(){
   var el=document.getElementById('p_fx'),fa=document.getElementById('p_amt');if(!el||!fa||!sh||sh.k!=='r')return;
@@ -5895,9 +5912,9 @@ function planSheet(){
    '<div class="f"><label for="p_name">Название</label><input id="p_name" value="'+esc(d.name||'')+'" placeholder="'+(r?'Например, интернет':'Например, аванс')+'"></div>'+
    (r
      ?'<div class="f"><label for="p_amt">Сколько платить?</label><div class="amtrow">'+
-        '<input id="p_amt" class="amount" inputmode="decimal" value="'+(d.amt||'')+'" style="font-size:22px;min-height:48px">'+
-        planCurBtn(d)+
-      '</div>'+planCurList(d)+'<span id="p_fx" class="fine" hidden></span></div>'
+        '<input id="p_amt" class="amount" inputmode="decimal" value="'+(d.amt||'')+'" style="font-size:22px">'+
+        planCurMenu(d)+
+      '</div><span id="p_fx" class="fine" hidden></span></div>'
      :'<div class="two"><div class="f"><label for="p_amt">Сумма, '+sym()+'</label><input id="p_amt" inputmode="decimal" value="'+(d.amt||'')+'"></div><div class="f"><label for="p_day">Число месяца</label><input id="p_day" inputmode="numeric" value="'+(d.day||'')+'" placeholder="1–31"></div></div>')+
    (r?'<div class="f"><label for="p_cat">Категория</label><select id="p_cat">'+opts(CATS,d.cat||'other')+'</select></div>'+
      '<div class="two"><div class="f"><label for="p_every">Как часто платить?</label><select id="p_every">'+[[1,'каждый месяц'],[2,'раз в 2 мес.'],[3,'раз в 3 мес.'],[4,'раз в 4 мес.'],[6,'раз в полгода'],[12,'раз в год']].map(function(o){return '<option value="'+o[0]+'"'+((+d.every||1)===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select></div><div class="f"><label for="p_day">Число месяца</label><input id="p_day" inputmode="numeric" value="'+(d.day||'')+'" placeholder="1–31"></div></div>'+
@@ -6259,7 +6276,8 @@ document.addEventListener('click',function(ev){
   else if(a==='pctDel'){S.pct=(S.pct||[]).filter(function(r){return r.id!==id});save();render();irrBack()}
   else if(a==='cuSave'){S.cushion=document.getElementById('cu_acc').value||'';save();render();settingsSheet();toast(S.cushion?'Подушка выбрана':'Подушка убрана')}
   else if(a==='pctDo'){var px=S.entries.filter(function(e){return e.id===id})[0];if(px){var pids=[];pctParts(px).forEach(function(o){var t={id:uid(),type:'t',amt:o.v,cat:'',date:px.date,note:o.r.pct+'% с дохода',cls:'',from:px.acc||defAcc(),to:o.r.acc,pctOf:px.id};S.entries.push(t);pids.push(t.id)});save();closeSheet();render();toast('Разложено',false,function(){S.entries=S.entries.filter(function(e){return pids.indexOf(e.id)<0});save();render();toast('Отменено')})}}
-  else if(a==='curShow'){readEntry();sh.d.curShow=1;entrySheet()}
+  else if(a==='curShow'){readEntry();sh.d.curShow=sh.d.curShow?0:1;if(sh.d.curShow)sh.d.curSet=true;entrySheet()}
+  else if(a==='curPick'&&CUR[v]){readEntry();sh.d.cur=v;sh.d.curSet=true;sh.d.curShow=0;entrySheet();rtFetch(false,true)}
   else if(a==='fcOpen'){sh={id:'fc',fc:1};fcSheet()}
   else if(a==='fcFlip'){
     var flipped=b.getAttribute('aria-pressed')!=='true';

@@ -7,6 +7,9 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.InstallSourceInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
@@ -31,10 +34,14 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.concurrent.Executor;
 
+import ru.rustore.sdk.appupdate.manager.factory.RuStoreAppUpdateManagerFactory;
+import ru.rustore.sdk.appupdate.model.UpdateAvailability;
+
 public class MainActivity extends Activity {
 
     static final String START_URL = "https://sofaleya.github.io/schitalochka/";
     private static final String HOST = "sofaleya.github.io";
+    private static final String RUSTORE = "ru.vk.store";
     private static final int FILE_REQ = 41;
     static final String EXTRA_FOCUS_AMT = "focus_amt";
 
@@ -216,6 +223,16 @@ public class MainActivity extends Activity {
     }
 
     private void openExternal(Uri u) {
+        if ("https".equals(u.getScheme()) && "www.rustore.ru".equals(u.getHost())
+                && ("/catalog/app/" + getPackageName()).equals(u.getPath())) {
+            Uri app = Uri.parse("rustore://apps.rustore.ru/app/" + getPackageName());
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, app).setPackage(RUSTORE));
+                return;
+            } catch (ActivityNotFoundException ignored) {
+                // Без клиента RuStore откроется HTTPS-карточка приложения.
+            }
+        }
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, u));
         } catch (ActivityNotFoundException ignored) {
@@ -276,11 +293,74 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public int versionCode() {
             try {
-                android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
                 return (int) (Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
-            } catch (Exception e) {
+            } catch (PackageManager.NameNotFoundException e) {
                 return 0;
             }
+        }
+
+        @JavascriptInterface
+        public String versionName() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (PackageManager.NameNotFoundException e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String updateSource() {
+            PackageManager pm = getPackageManager();
+            try {
+                String installer;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    InstallSourceInfo source = pm.getInstallSourceInfo(getPackageName());
+                    if (RUSTORE.equals(source.getInitiatingPackageName())) return "rustore";
+                    installer = source.getInstallingPackageName();
+                } else {
+                    installer = pm.getInstallerPackageName(getPackageName());
+                }
+                if (RUSTORE.equals(installer)) return "rustore";
+                return installer == null ? "unknown" : "apk";
+            } catch (PackageManager.NameNotFoundException | IllegalArgumentException e) {
+                return "unknown";
+            }
+        }
+
+        @JavascriptInterface
+        public void checkRuStoreUpdate(long id) {
+            runOnUiThread(() -> {
+                if (!"rustore".equals(updateSource())) {
+                    sendRuStoreResult(id, -1);
+                    return;
+                }
+                try {
+                    RuStoreAppUpdateManagerFactory.INSTANCE.create(MainActivity.this)
+                        .getAppUpdateInfo()
+                        .addOnSuccessListener(info -> {
+                            int availability = info.getUpdateAvailability();
+                            if (availability == UpdateAvailability.UPDATE_AVAILABLE ||
+                                    availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS) {
+                                Number code = info.getAvailableVersionCode();
+                                sendRuStoreResult(id, code == null ? -1 : code.longValue());
+                            } else {
+                                sendRuStoreResult(id, availability == UpdateAvailability.UPDATE_NOT_AVAILABLE ? 0 : -1);
+                            }
+                        })
+                        .addOnFailureListener(error -> sendRuStoreResult(id, -1));
+                } catch (RuntimeException e) {
+                    sendRuStoreResult(id, -1);
+                }
+            });
+        }
+
+        private void sendRuStoreResult(long id, long code) {
+            runOnUiThread(() -> {
+                if (isDestroyed() || web.getUrl() == null || !web.getUrl().startsWith(START_URL)) return;
+                web.evaluateJavascript("window.dispatchEvent(new CustomEvent('sch-rustore-update'," +
+                        "{detail:{id:" + id + ",code:" + code + "}}))", null);
+            });
         }
 
         @JavascriptInterface

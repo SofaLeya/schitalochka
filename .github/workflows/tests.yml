@@ -56,10 +56,9 @@ jobs:
           rsync -a --exclude '.git' --exclude '.github' --exclude 'android' --exclude 'tests' \
             --exclude 'node_modules' --exclude '_site' --exclude 'package.json' --exclude 'package-lock.json' \
             --exclude 'playwright.config.js' --exclude 'README.md' --exclude '.gitignore' ./ _site/
-          # номер сборки - чтобы открытое приложение заметило новую версию и предложило обновиться
-          V=${GITHUB_SHA::7}
-          sed -i "s/var BUILD='__BUILD__'/var BUILD='$V'/" _site/index.html
-          echo "$V" > _site/version.txt
+          # Один идентификатор для страницы, офлайн-кеша и сетевой проверки.
+          sed -i "s/__BUILD__/$GITHUB_SHA/" _site/index.html _site/sw.js
+          printf '%s\n' "$GITHUB_SHA" > _site/version.txt
           ls _site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

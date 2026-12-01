@@ -1,0 +1,281 @@
+const { test, expect } = require('@playwright/test');
+const { createServer } = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+const CURRENT = 'a'.repeat(40);
+const NEXT = 'b'.repeat(40);
+const RELEASE = 'https://api.github.com/repos/sofaleya/schitalochka/releases/tags/apk';
+const APK = 'https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk';
+const STORE = 'https://www.rustore.ru/catalog/app/io.github.sofaleya.schitalochka';
+const root = path.join(__dirname, '..');
+
+const checkButton = page => page.getByRole('button', { name: 'Проверить обновление' });
+const status = page => page.getByRole('status').and(page.locator('#app-update-status'));
+
+async function openAbout(page) {
+  await page.locator('.top [data-a=settings]').click();
+  const about = page.locator('details').filter({ has: page.getByText('О приложении', { exact: true }) });
+  await expect(about).toHaveJSProperty('open', false);
+  await expect(page.locator('[data-a=checkAppUpdate]')).toBeHidden();
+  await about.locator('summary').click();
+  return about;
+}
+
+async function prepare(page) {
+  await page.route(url => !['localhost', '127.0.0.1'].includes(url.hostname), route => route.abort());
+  await page.addInitScript(() => {
+    if (localStorage.getItem('podkopka-v1')) return;
+    localStorage.setItem('podkopka-v1', JSON.stringify({
+      v: 1, onb: 1, setup: 1, demo: false, start: 8500, manual: 500, g2L: 4, g2Stars: 100,
+      accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 8500 },
+        { id: 'k1', name: 'Поездка', type: 'save', start: 2400, goal: 6000 }],
+      entries: [{ id: 'e1', type: 'e', date: '2025-11-18', note: 'Книга', amt: 480, cat: 'other', acc: 'a1' }],
+      pet: { kind: 'frog', theme: 'slime', name: 'Мята', bg: 0 },
+    }));
+    localStorage.setItem('sch-big', '1');
+  });
+}
+
+async function mockWeb(page) {
+  await page.route('**/index.html', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('__BUILD__', CURRENT) });
+  });
+}
+
+async function waitForSavedProgress(page) {
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).planHistRestored)).toBe(1);
+}
+
+test('ручная проверка в сворачиваемом разделе показывает все состояния без навигации', async ({ page }) => {
+  await prepare(page);
+  await mockWeb(page);
+  let requests = 0;
+  let reply;
+  await page.route('**/version.txt?*', async route => {
+    requests++;
+    if (requests === 1) await new Promise(resolve => { reply = resolve; });
+    if (requests === 3) await route.abort();
+    else await route.fulfill({ body: requests === 1 ? CURRENT : NEXT });
+  });
+  await page.goto('/index.html');
+  await expect(page.getByText('О приложении', { exact: true })).toHaveCount(0);
+  const about = await openAbout(page);
+  await expect(about).toContainText('Версия веб-приложения aaaaaaa');
+  expect(requests).toBe(0);
+  await waitForSavedProgress(page);
+  const before = await page.evaluate(() => localStorage.getItem('podkopka-v1'));
+  const navigations = [];
+  page.on('framenavigated', frame => navigations.push(frame.url()));
+  await checkButton(page).click();
+  await expect(status(page)).toHaveText('Проверяю обновление…');
+  await expect(checkButton(page)).toBeDisabled();
+  await expect.poll(() => !!reply).toBe(true);
+  reply();
+  await expect(status(page)).toHaveText('Установлена последняя версия.');
+  await checkButton(page).click();
+  await expect(status(page)).toHaveText('Доступно обновление до bbbbbbb.');
+  await expect(about.getByRole('button', { name: 'Обновить веб-версию' })).toBeVisible();
+  await checkButton(page).click();
+  await expect(status(page)).toContainText('Проверь подключение');
+  await expect(about.getByRole('button', { name: 'Обновить веб-версию' })).toHaveCount(0);
+  expect(navigations).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('podkopka-v1'))).toBe(before);
+});
+
+test('проверяет установленный APK по номеру сборки и предлагает подписанный файл из релиза', async ({ page }) => {
+  await prepare(page);
+  await mockWeb(page);
+  await page.addInitScript(() => {
+    window.AndroidApp = { versionCode: () => 51, versionName: () => '1.0.51', updateSource: () => 'apk' };
+  });
+  await page.route('**/version.txt?*', route => route.fulfill({ body: CURRENT }));
+  let latest = 50;
+  let fail = false;
+  await page.route(RELEASE, route => route.fulfill(fail ? { status: 503 } : { json: {
+    body: `Сборка №${latest}`, draft: false, prerelease: false,
+    assets: [{ name: 'schitalochka.apk', state: 'uploaded' }],
+  } }));
+  await page.goto('/index.html');
+  const about = await openAbout(page);
+  await expect(about).toContainText('Веб-версия aaaaaaa');
+  await expect(about).toContainText('Android · 1.0.51 (сборка 51)');
+  await checkButton(page).click();
+  await expect(status(page)).toContainText('Новых сборок APK в GitHub нет.');
+  latest = 52;
+  await checkButton(page).click();
+  await expect(status(page)).toContainText('Доступна сборка 52 в GitHub.');
+  await expect(about.getByRole('link', { name: 'Скачать APK' })).toHaveAttribute('href', APK);
+  await expect(about.getByRole('link', { name: 'Открыть RuStore' })).toHaveCount(0);
+  fail = true;
+  await checkButton(page).click();
+  await expect(status(page)).toContainText('Android · Не удалось проверить обновление.');
+  await expect(status(page)).toContainText('Веб · Установлена последняя версия.');
+});
+
+test('для установки RuStore использует только канал магазина и открывает его карточку', async ({ page }) => {
+  await prepare(page);
+  await mockWeb(page);
+  await page.addInitScript(() => {
+    window.storeVersion = 0;
+    window.AndroidApp = {
+      versionCode: () => 9, versionName: () => '1.0.9', updateSource: () => 'rustore',
+      checkRuStoreUpdate: id => window.dispatchEvent(new CustomEvent('sch-rustore-update', {
+        detail: { id, code: window.storeVersion },
+      })),
+    };
+  });
+  let githubCalls = 0;
+  await page.route(RELEASE, route => { githubCalls++; return route.abort(); });
+  await page.route('**/version.txt?*', route => route.fulfill({ body: CURRENT }));
+  await page.goto('/index.html');
+  const about = await openAbout(page);
+  await expect(about).toContainText('Android · 1.0.9 (сборка 9)');
+  await checkButton(page).click();
+  await expect(status(page)).toContainText('RuStore · Установлена последняя версия.');
+  await page.evaluate(() => { window.storeVersion = 10; });
+  await checkButton(page).click();
+  await expect(status(page)).toContainText('RuStore · Доступно обновление до сборки 10.');
+  await expect(about.getByRole('link', { name: 'Открыть RuStore' })).toHaveAttribute('href', STORE);
+  await expect(about.getByRole('link', { name: 'Скачать APK' })).toHaveCount(0);
+  await page.evaluate(() => { window.storeVersion = -1; });
+  await checkButton(page).click();
+  await expect(status(page)).toContainText('RuStore · Не удалось проверить обновление.');
+  await expect(about.getByRole('link', { name: 'Открыть RuStore' })).toBeVisible();
+  expect(githubCalls).toBe(0);
+});
+
+test('старая Android-оболочка сохраняет версию из моста, а TWA не подменяет APK-версию веб-сборкой', async ({ page }) => {
+  await prepare(page);
+  await mockWeb(page);
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('sch-twa')) window.AndroidApp = { versionCode: () => 42 };
+  });
+  await page.goto('/index.html');
+  const about = await openAbout(page);
+  await expect(about).toContainText('Android · сборка 42');
+  await expect(about.getByRole('link', { name: 'Открыть RuStore' })).toBeVisible();
+
+  await page.evaluate(() => sessionStorage.setItem('sch-twa', '1'));
+  await page.route('**/version.txt?*', route => route.fulfill({ body: NEXT }));
+  await page.goto('/index.html');
+  await openAbout(page);
+  await expect(about).toContainText('Android · версия недоступна');
+  await checkButton(page).click();
+  await expect(status(page)).toContainText('Версию установленного APK определить не удалось.');
+  await expect(about.getByRole('button', { name: 'Обновить веб-версию' })).toBeVisible();
+  await expect(about.getByRole('link', { name: 'Скачать APK' })).toHaveCount(0);
+});
+
+test('раздел и кнопки обновления используют цвета всех тем и помещаются на узком экране', async ({ page }) => {
+  await prepare(page);
+  await mockWeb(page);
+  await page.route('**/version.txt?*', route => route.fulfill({ body: NEXT }));
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/index.html');
+  const about = await openAbout(page);
+  await checkButton(page).click();
+  await expect(about.getByRole('button', { name: 'Обновить веб-версию' })).toBeVisible();
+  const css = await page.locator('#petcss').textContent();
+  const themes = new Set(Array.from(css.matchAll(/data-pet="([^"]+)"/g), match => match[1]));
+  expect(themes.size).toBeGreaterThan(0);
+  for (const theme of themes) {
+    const fits = await about.evaluate((section, themeId) => {
+      document.documentElement.dataset.pet = themeId;
+      const button = section.querySelector('[data-a=installWebUpdate]');
+      const sample = document.createElement('span');
+      sample.style.backgroundColor = 'var(--accent)';
+      section.appendChild(sample);
+      const themed = getComputedStyle(button).backgroundColor === getComputedStyle(sample).backgroundColor ||
+        getComputedStyle(button).backgroundImage.startsWith('linear-gradient');
+      sample.remove();
+      return themed && section.scrollWidth <= section.clientWidth;
+    }, theme);
+    expect(fits, theme).toBe(true);
+  }
+});
+
+// Настоящий service worker на отдельном origin. Сервер изображает две выкладки Pages.
+test.describe('установка PWA', () => {
+  test.use({ serviceWorkers: 'allow' });
+
+  test('активирует готовый worker, переживает плохую выкладку и сохраняет данные офлайн', async ({ page, context }) => {
+    let publish = CURRENT, shell = CURRENT;
+    const contentTypes = { '.html': 'text/html', '.js': 'application/javascript', '.txt': 'text/plain' };
+    const server = createServer(async (req, res) => {
+      const location = new URL(req.url, 'http://localhost');
+      if (!location.pathname.startsWith('/schitalochka/')) return res.writeHead(404).end();
+      const file = location.pathname.slice('/schitalochka/'.length) || 'index.html';
+      const build = publish;
+      try {
+        let body = file === 'version.txt' ? build : await fs.readFile(path.join(root, file));
+        if (file === 'index.html' || file === 'sw.js') {
+          body = body.toString().replace('__BUILD__', file === 'index.html' ? shell : build);
+        }
+        if (file === 'tgbk.js') body = `${body}\n// fixture asset ${build}`;
+        res.writeHead(200, { 'Content-Type': contentTypes[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(body);
+      } catch (_) {
+        res.writeHead(404).end();
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    try {
+      await prepare(page);
+      await page.goto(url);
+      await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+      await waitForSavedProgress(page);
+      await page.evaluate(async () => {
+        await caches.open('sch-v1');
+        const unrelated = await caches.open('other-app');
+        await unrelated.put('version.txt', new Response('bbbbbbb'));
+      });
+      const before = await page.evaluate(() => ({
+        state: JSON.parse(localStorage.getItem('podkopka-v1')), big: localStorage.getItem('sch-big'),
+      }));
+      const about = await openAbout(page);
+      publish = NEXT;
+      await checkButton(page).click();
+      await expect(status(page)).toContainText('Доступно обновление до bbbbbbb.');
+      await expect(about).toContainText('aaaaaaa');
+      // Метаданные и worker уже опубликованы, но сервер ещё отдаёт старый HTML.
+      await about.getByRole('button', { name: 'Обновить веб-версию' }).click();
+      await expect(status(page)).toContainText('Не удалось установить обновление', { timeout: 25000 });
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      shell = NEXT;
+      await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().then(() => {}));
+      await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting)).toBe(true);
+      const nextCache = `schitalochka-shell:/schitalochka/:${NEXT}`;
+      // Старый экран обновления мог удалить уже подготовленный кеш.
+      expect(await page.evaluate(name => caches.delete(name), nextCache)).toBe(true);
+      await checkButton(page).click();
+      await expect(about.getByRole('button', { name: 'Обновить веб-версию' })).toBeVisible();
+      await about.getByRole('button', { name: 'Обновить веб-версию' }).click();
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+      const keys = await page.evaluate(() => caches.keys());
+      expect(keys.sort()).toEqual(['other-app', nextCache]);
+
+      await context.setOffline(true);
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'считалОчка' })).toBeVisible();
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+      const asset = await page.evaluate(async () => (await fetch('tgbk.js')).text());
+      expect(asset).toContain(`// fixture asset ${NEXT}`);
+      const after = await page.evaluate(() => ({
+        state: JSON.parse(localStorage.getItem('podkopka-v1')), big: localStorage.getItem('sch-big'),
+      }));
+      for (const key of ['entries', 'accounts', 'manual', 'pet', 'g2Stars', 'g2L']) {
+        expect(after.state[key], key).toEqual(before.state[key]);
+      }
+      expect(after.big).toBe(before.big);
+      await openAbout(page);
+      await checkButton(page).click();
+      await expect(status(page)).toContainText('Проверь подключение');
+    } finally {
+      await context.setOffline(false);
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+});

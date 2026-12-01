@@ -244,12 +244,17 @@ test.describe('установка PWA', () => {
       await expect(status(page)).toContainText('Не удалось установить обновление', { timeout: 25000 });
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
       shell = NEXT;
+      await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().then(() => {}));
+      await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting)).toBe(true);
+      const nextCache = `schitalochka-shell:/schitalochka/:${NEXT}`;
+      // Старый экран обновления мог удалить уже подготовленный кеш.
+      expect(await page.evaluate(name => caches.delete(name), nextCache)).toBe(true);
       await checkButton(page).click();
       await expect(about.getByRole('button', { name: 'Обновить веб-версию' })).toBeVisible();
       await about.getByRole('button', { name: 'Обновить веб-версию' }).click();
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
       const keys = await page.evaluate(() => caches.keys());
-      expect(keys.sort()).toEqual(['other-app', `schitalochka-shell:/schitalochka/:${NEXT}`]);
+      expect(keys.sort()).toEqual(['other-app', nextCache]);
 
       await context.setOffline(true);
       await page.reload();

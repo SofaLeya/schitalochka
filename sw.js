@@ -15,24 +15,28 @@ const resources = new Set(files.map(file => new URL(file, scope).href));
 const cleanup = new URL('.shell-cleanup', scope);
 const isOldCache = key => key === 'sch-v1' || (key.startsWith(cachePrefix) && key !== cacheName);
 
+async function prepareShell() {
+  const old = (await caches.keys()).filter(isOldCache);
+  const cache = await caches.open(cacheName);
+  const downloads = await Promise.allSettled(Array.from(resources, async resource => {
+    const url = new URL(resource);
+    url.searchParams.set('sch-build', BUILD);
+    const response = await fetch(url, { cache: 'reload' });
+    if (!response.ok) throw new Error(`Could not cache ${url.pathname}`);
+    if (resource === entry.href && !(await response.clone().text()).includes(`<meta name="app-build" content="${BUILD}">`)) {
+      throw new Error('The app shell and service worker have different builds');
+    }
+    await cache.put(resource, response);
+  }));
+  const failed = downloads.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
+  await cache.put(cleanup, new Response(JSON.stringify(old)));
+  return old;
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil((async () => {
-    const old = (await caches.keys()).filter(isOldCache);
-    const cache = await caches.open(cacheName);
-    const responses = await Promise.all(Array.from(resources, async resource => {
-      const url = new URL(resource);
-      url.searchParams.set('sch-build', BUILD);
-      const response = await fetch(url, { cache: 'reload' });
-      if (!response.ok) throw new Error(`Could not cache ${url.pathname}`);
-      if (resource === entry.href && !(await response.clone().text()).includes(`<meta name="app-build" content="${BUILD}">`)) {
-        throw new Error('The app shell and service worker have different builds');
-      }
-      return [resource, response];
-    }));
-    await Promise.all(responses.map(([resource, response]) => cache.put(resource, response)));
-    await cache.put(cleanup, new Response(JSON.stringify(old)));
-    // Первая установка активируется сама. В открытом приложении ждём согласия на обновление.
-  })());
+  // Первая установка активируется сама. В открытом приложении ждём согласия на обновление.
+  event.waitUntil(prepareShell());
 });
 
 self.addEventListener('message', event => {
@@ -44,9 +48,10 @@ self.addEventListener('message', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    const cache = await caches.open(cacheName);
-    const old = await cache.match(cleanup);
-    if (old) await Promise.all((await old.json()).map(key => caches.delete(key)));
+    const cleanupList = await caches.match(cleanup, { cacheName });
+    // Предыдущая версия приложения могла удалить кеш при переходе на этот worker.
+    const old = cleanupList ? await cleanupList.json() : await prepareShell();
+    await Promise.all(old.map(key => caches.delete(key)));
     await self.clients.claim();
   })());
 });

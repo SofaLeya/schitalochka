@@ -608,7 +608,7 @@ test('real archive fixtures: fill Oct–Nov including 2026-11-24 as approx',asyn
  const r=await probe(page,()=>{
   var packs=window.__phrData.packs,current=window.__phrData.current;
   var fileDays=['2026-11-20','2026-11-21','2026-11-22','2026-11-23','2026-11-24','2026-11-25'];
-  T='2026-11-26';
+  T='2026-11-26';vym='2026-11'; // иначе vym остаётся от загрузки (текущий месяц) и reviewCard() → ''
   S=migrate(JSON.parse(JSON.stringify(current)));S.demo=false;S.dlForm=DL_FORM;
   S.g2L=3;delete S.g2Stars;delete S.g2From;
   S.planDayHistory={'2026-11-26':(current.planDayHistory&&current.planDayHistory['2026-11-26'])||1778};

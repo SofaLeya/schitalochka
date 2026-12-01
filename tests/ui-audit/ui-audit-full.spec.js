@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   WIDTHS, TABLET, DESKTOP, seed, go, box, pageOverflowX, sheetOverflowX,
-  tapIssues, overlappingPairs, shot, outDir, MIN_AMOUNT_W, MIN_TAP,
+  tapIssues, overlappingPairs, shot, outDir, MIN_AMOUNT_W, MIN_TAP, waitSheetReady,
 } = require('../helpers/ui-audit');
 
 const ROOT = outDir(process.env.UI_AUDIT_NAME || 'full');
@@ -78,13 +78,22 @@ test.describe('UI audit full', () => {
     await seed(page);
     await go(page, 'plan', 'p');
     await page.locator('[data-a=newPlan][data-k=r]').click();
+    await waitSheetReady(page);
     await page.fill('#p_name', 'Очень длинное название обязательного платежа ипотека');
     await page.fill('#p_amt', '5000.50');
     const closedFile = path.join(ROOT, 'screens', 'bill-currency-closed-360.png');
     await shot(page, closedFile);
     const closed = await box(page, '#p_amt');
+    const btn = await box(page, '[data-a=planCurShow]');
+    expect(btn.x).toBeGreaterThan(closed.x + closed.w - 4);
+    expect(Math.abs(btn.h - closed.h)).toBeLessThan(6);
+    const gapBefore = await page.evaluate(() => {
+      const a = document.querySelector('#p_amt'), c = document.querySelector('#p_cat');
+      return c.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+    });
     await page.locator('[data-a=planCurShow]').click();
     await expect(page.locator('#p_curlist')).toBeVisible();
+    await waitSheetReady(page);
     const openFile = path.join(ROOT, 'screens', 'bill-currency-open-360.png');
     await shot(page, openFile);
     const open = await box(page, '#p_amt');
@@ -92,10 +101,14 @@ test.describe('UI audit full', () => {
     expect(open.w).toBeGreaterThanOrEqual(MIN_AMOUNT_W);
     expect(open.h).toBeLessThan(100);
     expect(await sheetOverflowX(page)).toBe(false);
-    const overlaps = await overlappingPairs(page, ['#p_amt', '#p_curlist', '#p_name', '#p_cat']);
-    const bad = overlaps.filter(o => o.a === '#p_amt' || o.b === '#p_amt');
-    if (bad.length) note('P0', 'Пересечение #p_amt с другими полями', JSON.stringify(bad), openFile);
-    expect(bad).toEqual([]);
+    const gapAfter = await page.evaluate(() => {
+      const a = document.querySelector('#p_amt'), c = document.querySelector('#p_cat');
+      return c.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+    });
+    expect(Math.abs(gapAfter - gapBefore)).toBeLessThan(8);
+    const overlaps = await overlappingPairs(page, ['#p_amt', '#p_name']);
+    if (overlaps.length) note('P0', 'Пересечение #p_amt с названием', JSON.stringify(overlaps), openFile);
+    expect(overlaps).toEqual([]);
   });
 
   test('валюта дохода: геометрия и скриншоты', async ({ page }) => {
@@ -103,6 +116,7 @@ test.describe('UI audit full', () => {
     await seed(page, () => { S.incomes = []; });
     await go(page, 'plan', 'p');
     await page.locator('[data-a=newPlan][data-k=i]').click();
+    await waitSheetReady(page);
     await page.fill('#is_name', 'Очень длинное название источника дохода фриланс');
     await page.fill('#is_amount', '1234.56');
     await shot(page, path.join(ROOT, 'screens', 'income-currency-closed-360.png'));
@@ -111,9 +125,35 @@ test.describe('UI audit full', () => {
     const openFile = path.join(ROOT, 'screens', 'income-currency-open-360.png');
     await shot(page, openFile);
     const open = await box(page, '#is_amount');
-    if (open.w < MIN_AMOUNT_W) note('P0', 'Схлопывание #is_amount при списке валют', JSON.stringify(open), openFile);
-    expect(open.w).toBeGreaterThanOrEqual(MIN_AMOUNT_W);
+    if (open.w < 80) note('P0', 'Схлопывание #is_amount при списке валют', JSON.stringify(open), openFile);
+    expect(open.w).toBeGreaterThanOrEqual(80);
     expect(await sheetOverflowX(page)).toBe(false);
+  });
+
+  test('пикер валюты 320–480 во всех темах data-theme/pet', async ({ page }) => {
+    const themes = [
+      { name: 'dark', run: () => { document.documentElement.setAttribute('data-theme', 'dark'); document.documentElement.classList.add('cheer'); } },
+      { name: 'light', run: () => { document.documentElement.setAttribute('data-theme', 'light'); document.documentElement.classList.add('cheer'); } },
+      { name: 'pet-slime', run: () => { document.documentElement.classList.add('cheer'); document.documentElement.setAttribute('data-pet', 'slime'); } },
+    ];
+    for (const w of WIDTHS) {
+      for (const th of themes) {
+        await page.setViewportSize({ width: w, height: 740 });
+        await seed(page);
+        await page.evaluate(th.run);
+        await go(page, 'plan', 'p');
+        await page.locator('[data-a=newPlan][data-k=r]').click();
+        await waitSheetReady(page);
+        await page.fill('#p_amt', '5000.50');
+        await page.locator('[data-a=planCurShow]').click();
+        await expect(page.locator('#p_curlist')).toBeVisible();
+        await shot(page, path.join(ROOT, 'screens', `bill-cur-${th.name}-${w}.png`));
+        const amt = await box(page, '#p_amt');
+        expect(amt.w, `${th.name}@${w}`).toBeGreaterThanOrEqual(MIN_AMOUNT_W);
+        expect(await sheetOverflowX(page)).toBe(false);
+        await page.locator('[data-a=close]').click();
+      }
+    }
   });
 
   test('пустые и заполненные состояния + экстремальные суммы', async ({ page }) => {

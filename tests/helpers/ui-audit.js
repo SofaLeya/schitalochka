@@ -24,8 +24,9 @@ async function seed(page, patch) {
   await page.addInitScript(() => {
     try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
     const s = document.createElement('style');
-    s.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' +
-      'html,body{font-family:Arial,Helvetica,sans-serif!important}';
+    // шрифты и фоновые/пет-анимации стабилизируем; анимацию открытия .sheet оставляем — ждём её в waitSheetReady
+    s.textContent = 'html,body{font-family:Arial,Helvetica,sans-serif!important;caret-color:transparent!important}' +
+      '.monster .mbox>svg,.bgs,.bgc,.bgr,.bgd,.bgf,.bobx,.bgm,.bl,.fc-sparks i,.zzz,.lyb,.snb{animation:none!important;transition:none!important}';
     document.documentElement.appendChild(s);
   });
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
@@ -160,13 +161,36 @@ async function overlappingPairs(page, sels) {
   }, sels);
 }
 
+async function waitSheetReady(page) {
+  const sheet = page.locator('#ov .sheet');
+  if (await sheet.count()) {
+    await sheet.first().waitFor({ state: 'visible' });
+    await page.evaluate(async () => {
+      const el = document.querySelector('#ov .sheet');
+      if (!el || typeof el.getAnimations !== 'function') return;
+      const anims = el.getAnimations({ subtree: true }).filter(a => {
+        try {
+          const it = a.effect && a.effect.getTiming ? a.effect.getTiming().iterations : 1;
+          return it !== Infinity && a.playState !== 'idle';
+        } catch (e) { return false; }
+      });
+      await Promise.race([
+        Promise.all(anims.map(a => a.finished.catch(() => {}))),
+        new Promise(r => setTimeout(r, 500)),
+      ]);
+    });
+    await page.waitForTimeout(40);
+  }
+}
+
 async function shot(page, file) {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: file, fullPage: false, animations: 'disabled' });
+  await waitSheetReady(page);
+  await page.screenshot({ path: file, fullPage: false });
 }
 
 module.exports = {
   WIDTHS, TABLET, DESKTOP, FIXED_DATE, MIN_TAP, MIN_AMOUNT_W,
-  outDir, seed, go, box, pageOverflowX, sheetOverflowX, tapIssues, overlappingPairs, shot, blockNet,
+  outDir, seed, go, box, pageOverflowX, sheetOverflowX, tapIssues, overlappingPairs, shot, blockNet, waitSheetReady,
 };

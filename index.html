@@ -3840,21 +3840,59 @@ function ballTop(k){var W='#fff',I=INK;
   if(k==='slime')return sh('path','d="M70 38 Q66 26 70 16"','none')+sh('circle','cx="70" cy="13" r="6"','#ffd166');
   if(k==='straw')return sh('path','d="M48 42 L56 26 L64 36 L70 20 L76 36 L84 26 L92 42Z"','#4cc46a');
   if(k==='cher')return sh('path','d="M70 38 Q72 22 84 14"','none')+sh('path','d="M80 18 Q92 8 100 18 Q90 24 80 18Z"','#4cc46a');
+  if(k==='skel')return sh('path','d="M32 52 C28 22 48 4 70 2 C92 4 112 22 108 52 L98 46 C96 24 84 16 70 16 C56 16 44 24 42 46Z"','#2a1840')+'<circle cx="70" cy="18" r="6" fill="#e6bd45" stroke="'+I+'" stroke-width="1.8"/><circle cx="70" cy="18" r="3.4" fill="#2a1840"/>';
   if(k==='skelf')return [44,56,70,84,96].map(function(x,i){return sh('circle','cx="'+x+'" cy="'+(i%4?32:38)+'" r="7"','#9b1b30')}).join('');
   return ''}
 function pet3d(px,lv){
   var k=petKind(),col=PET_BODY[k]||'#8f6bff',one=(k==='fluff'||k==='slime'),sk=(k==='skel'||k==='skelf');
-  var face=function(y){if(sk)return '<ellipse cx="56" cy="'+(y-4)+'" rx="9" ry="10" fill="'+INK+'"/><ellipse cx="84" cy="'+(y-4)+'" rx="9" ry="10" fill="'+INK+'"/><circle cx="58" cy="'+(y-6)+'" r="3" fill="#fff"/><circle cx="86" cy="'+(y-6)+'" r="3" fill="#fff"/><path d="M70 '+(y+6)+' l-4 6 h8z" fill="'+INK+'"/><path d="M58 '+(y+16)+' h24 M62 '+(y+13)+' v6 M68 '+(y+13)+' v6 M74 '+(y+13)+' v6 M80 '+(y+13)+' v6" stroke="'+INK+'" stroke-width="2.5" stroke-linecap="round"/>'+(k==='skel'?'<path d="M72 '+(y-24)+' l-4 8 l6 4 l-4 6" stroke="#c8102e" stroke-width="3" fill="none" stroke-linecap="round"/>':'')+paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60);var e=one?'<path d="M60 '+(y-4)+' Q70 '+(y-14)+' 80 '+(y-4)+'" stroke="'+INK+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>'
-      :'<path d="M50 '+(y-4)+' Q57 '+(y-12)+' 64 '+(y-4)+' M76 '+(y-4)+' Q83 '+(y-12)+' 90 '+(y-4)+'" stroke="'+INK+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>';
-    return e+'<ellipse cx="46" cy="'+(y+6)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><ellipse cx="94" cy="'+(y+6)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><path d="M62 '+(y+8)+' Q70 '+(y+17)+' 78 '+(y+8)+'Z" fill="'+INK+'"/>'+
-      (sk?'':'<ellipse cx="70" cy="'+(y+34)+'" rx="22" ry="12" fill="#fff" opacity=".2"/>')+paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60)};
   var bone=function(x,y){var a=Math.atan2(y-76,x-70),d='';for(var i=-1;i<=1;i++){var q=a+i*0.45,x2=x+Math.cos(q)*11,y2=y+Math.sin(q)*11;d+='M'+(x+Math.cos(q)*4).toFixed(1)+' '+(y+Math.sin(q)*4).toFixed(1)+'L'+x2.toFixed(1)+' '+y2.toFixed(1)}
     return '<path d="'+d+'" stroke="#fff" stroke-width="9" stroke-linecap="round"/><path d="'+d+'" stroke="'+INK+'" stroke-width="6" stroke-linecap="round"/><path d="'+d+'" stroke="'+col+'" stroke-width="2.6" stroke-linecap="round"/><circle cx="'+x+'" cy="'+y+'" r="6.5" fill="'+col+'" stroke="'+INK+'" stroke-width="3"/>'};
-  var paw=function(x,y,r){if(sk)return bone(x,y);return '<ellipse cx="'+x+'" cy="'+y+'" rx="10" ry="7.5" transform="rotate('+r+' '+x+' '+y+')" fill="'+col+'" stroke="'+INK+'" stroke-width="3.5"/><ellipse cx="'+(x-2)+'" cy="'+(y-2.5)+'" rx="4" ry="2" fill="#fff" opacity=".35"/>'};
+  var paw=function(x,y,r){
+    if(sk)return bone(x,y);
+    if(k==='fluff'){ /* розовые лапки Мохнатика на шарике сальтухи */
+      var pw='#e8a8c4';return '<g transform="translate('+x+' '+y+') rotate('+r+')"><ellipse cx="0" cy="0" rx="9" ry="7" fill="#fff" stroke="#fff" stroke-width="5"/><ellipse cx="0" cy="0" rx="9" ry="7" fill="'+pw+'" stroke="'+INK+'" stroke-width="2.2"/><ellipse cx="-5" cy="5" rx="3" ry="3.4" fill="'+pw+'" stroke="'+INK+'" stroke-width="1.5"/><ellipse cx="0" cy="6" rx="3" ry="3.5" fill="'+pw+'" stroke="'+INK+'" stroke-width="1.5"/><ellipse cx="5" cy="5" rx="3" ry="3.4" fill="'+pw+'" stroke="'+INK+'" stroke-width="1.5"/></g>'}
+    if(k==='rat')return '<ellipse cx="'+x+'" cy="'+y+'" rx="7" ry="10" transform="rotate('+r+' '+x+' '+y+')" fill="'+col+'" stroke="'+INK+'" stroke-width="3"/><ellipse cx="'+(x+(r>0?-1:1))+'" cy="'+(y+6)+'" rx="5" ry="3.5" fill="#f4b6c6" stroke="'+INK+'" stroke-width="1.8"/>';
+    return '<ellipse cx="'+x+'" cy="'+y+'" rx="10" ry="7.5" transform="rotate('+r+' '+x+' '+y+')" fill="'+col+'" stroke="'+INK+'" stroke-width="3.5"/><ellipse cx="'+(x-2)+'" cy="'+(y-2.5)+'" rx="4" ry="2" fill="#fff" opacity=".35"/>'};
+  var face=function(y){
+    if(k==='skel'){ /* узнаваемый Скелетон: фиолетовые глаза, золотые зубы, без капли крови */
+      return '<ellipse cx="56" cy="'+(y-4)+'" rx="10" ry="11" fill="'+INK+'"/><ellipse cx="84" cy="'+(y-4)+'" rx="10" ry="11" fill="'+INK+'"/>'+
+        '<circle cx="56" cy="'+(y-4)+'" r="5.5" fill="#7b5cff"/><circle cx="84" cy="'+(y-4)+'" r="5.5" fill="#7b5cff"/>'+
+        '<circle cx="56" cy="'+(y-3.2)+'" r="2.6" fill="'+INK+'"/><circle cx="84" cy="'+(y-3.2)+'" r="2.6" fill="'+INK+'"/>'+
+        '<circle cx="58" cy="'+(y-6)+'" r="1.4" fill="#fff"/><circle cx="86" cy="'+(y-6)+'" r="1.4" fill="#fff"/>'+
+        '<path d="M70 '+(y+4)+' C66 '+(y+4)+' 64 '+(y+8)+' 66 '+(y+10)+' C68 '+(y+11)+' 69 '+(y+9)+' 70 '+(y+8)+' C71 '+(y+9)+' 72 '+(y+11)+' 74 '+(y+10)+' C76 '+(y+8)+' 74 '+(y+4)+' 70 '+(y+4)+'Z" fill="#3a2458"/>'+
+        '<path d="M58 '+(y+14)+' h24" stroke="'+INK+'" stroke-width="2.5" stroke-linecap="round"/>'+
+        '<rect x="60" y="'+(y+12)+'" width="4.5" height="5" rx="1" fill="#f5c542"/><rect x="66" y="'+(y+12)+'" width="4.5" height="5" rx="1" fill="#f5c542"/><rect x="72" y="'+(y+12)+'" width="4.5" height="5" rx="1" fill="#f5c542"/><rect x="78" y="'+(y+12)+'" width="4.5" height="5" rx="1" fill="#f5c542"/>'+
+        paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60)}
+    if(k==='fluff'){ /* один янтарный глаз Мохнатика */
+      return '<ellipse cx="70" cy="'+(y-2)+'" rx="16" ry="17" fill="#fff" stroke="'+INK+'" stroke-width="3"/>'+
+        '<circle cx="70" cy="'+(y-1)+'" r="11" fill="#f06a28"/><circle cx="70" cy="'+(y-1)+'" r="8" fill="#ff8a3a"/><circle cx="70" cy="'+y+'" r="4.5" fill="'+INK+'"/>'+
+        '<circle cx="75" cy="'+(y-6)+'" r="3" fill="#fff"/><circle cx="64" cy="'+(y+2)+'" r="1.6" fill="#fff" opacity=".7"/>'+
+        '<ellipse cx="50" cy="'+(y+8)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><ellipse cx="90" cy="'+(y+8)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/>'+
+        '<path d="M60 '+(y+12)+' Q70 '+(y+22)+' 80 '+(y+12)+'Z" fill="'+INK+'"/><path d="M63 '+(y+13)+' l4 7 l4 -7z M73 '+(y+13)+' l4 7 l4 -7z" fill="#fff"/>'+
+        paw(28,y+10,-25)+paw(112,y+10,25)+paw(42,y+34,-50)+paw(98,y+34,50)}
+    if(k==='rat'){ /* открытые глаза и резцы Крыски */
+      return '<ellipse cx="54" cy="'+(y-4)+'" rx="9" ry="10" fill="#fff" stroke="'+INK+'" stroke-width="2.5"/><ellipse cx="86" cy="'+(y-4)+'" rx="9" ry="10" fill="#fff" stroke="'+INK+'" stroke-width="2.5"/>'+
+        '<circle cx="54" cy="'+(y-3)+'" r="4.2" fill="'+INK+'"/><circle cx="86" cy="'+(y-3)+'" r="4.2" fill="'+INK+'"/>'+
+        '<circle cx="56" cy="'+(y-6)+'" r="1.5" fill="#fff"/><circle cx="88" cy="'+(y-6)+'" r="1.5" fill="#fff"/>'+
+        '<ellipse cx="70" cy="'+(y+6)+'" rx="8" ry="6" fill="#cbbfd8" stroke="'+INK+'" stroke-width="1.5"/><ellipse cx="70" cy="'+(y+4)+'" rx="5" ry="3.5" fill="#ff8fab" stroke="'+INK+'" stroke-width="1.5"/>'+
+        '<rect x="65" y="'+(y+8)+'" width="4.2" height="7" rx="1.2" fill="#fff" stroke="'+INK+'" stroke-width="1.4"/><rect x="71" y="'+(y+8)+'" width="4.2" height="7" rx="1.2" fill="#fff" stroke="'+INK+'" stroke-width="1.4"/>'+
+        '<ellipse cx="48" cy="'+(y+8)+'" rx="6" ry="3.5" fill="#ff5c9a" opacity=".4"/><ellipse cx="92" cy="'+(y+8)+'" rx="6" ry="3.5" fill="#ff5c9a" opacity=".4"/>'+
+        paw(30,y+10,-20)+paw(110,y+10,20)+paw(44,y+34,-45)+paw(96,y+34,45)}
+    if(sk)return '<ellipse cx="56" cy="'+(y-4)+'" rx="9" ry="10" fill="'+INK+'"/><ellipse cx="84" cy="'+(y-4)+'" rx="9" ry="10" fill="'+INK+'"/><circle cx="58" cy="'+(y-6)+'" r="3" fill="#fff"/><circle cx="86" cy="'+(y-6)+'" r="3" fill="#fff"/><path d="M70 '+(y+6)+' l-4 6 h8z" fill="'+INK+'"/><path d="M58 '+(y+16)+' h24 M62 '+(y+13)+' v6 M68 '+(y+13)+' v6 M74 '+(y+13)+' v6 M80 '+(y+13)+' v6" stroke="'+INK+'" stroke-width="2.5" stroke-linecap="round"/>'+paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60);
+    var e=one?'<path d="M60 '+(y-4)+' Q70 '+(y-14)+' 80 '+(y-4)+'" stroke="'+INK+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>'
+      :'<path d="M50 '+(y-4)+' Q57 '+(y-12)+' 64 '+(y-4)+' M76 '+(y-4)+' Q83 '+(y-12)+' 90 '+(y-4)+'" stroke="'+INK+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>';
+    return e+'<ellipse cx="46" cy="'+(y+6)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><ellipse cx="94" cy="'+(y+6)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><path d="M62 '+(y+8)+' Q70 '+(y+17)+' 78 '+(y+8)+'Z" fill="'+INK+'"/>'+
+      '<ellipse cx="70" cy="'+(y+34)+'" rx="22" ry="12" fill="#fff" opacity=".2"/>'+paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60)};
   var gid='flg'+Date.now();
+  /* силуэт шарика: у Мохнатика — пушистый край, у остальных — круг */
+  var bodyRing=(k==='fluff')
+    ? (function(){var pts='',a0=-Math.PI/2,n=26,rx=41,ry=41,amp=5,cx=70,cy=76;for(var i=0;i<=n;i++){var a=a0+i*2*Math.PI/n,am=a0+(i-.5)*2*Math.PI/n,x=cx+Math.cos(a)*rx,y=cy+Math.sin(a)*ry;if(!i){pts+='M'+x.toFixed(1)+' '+y.toFixed(1);continue}pts+=' Q'+(cx+Math.cos(am)*(rx+amp)).toFixed(1)+' '+(cy+Math.sin(am)*(ry+amp)).toFixed(1)+' '+x.toFixed(1)+' '+y.toFixed(1)}return pts+'Z'})()
+    : null;
   var ball='<svg viewBox="0 0 140 140" style="overflow:visible"><defs><radialGradient id="'+gid+'" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient><clipPath id="'+gid+'c"><ellipse cx="70" cy="76" rx="54" ry="40"/></clipPath></defs>'+
     '<g class="sw"><path d="M18 70 A54 54 0 0 1 70 22" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".7"/><path d="M122 82 A54 54 0 0 1 70 130" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".7"/></g>'+
-    '<g class="ears">'+ballTop(k)+'</g><circle cx="70" cy="76" r="46" fill="#fff"/><circle cx="70" cy="76" r="41" fill="'+col+'" stroke="'+INK+'" stroke-width="4"/>'+
+    '<g class="ears">'+ballTop(k)+'</g>'+(bodyRing
+      ? '<path d="'+bodyRing+'" fill="#fff"/><path d="'+bodyRing+'" fill="'+col+'" stroke="'+INK+'" stroke-width="4"/>'
+      : '<circle cx="70" cy="76" r="46" fill="#fff"/><circle cx="70" cy="76" r="41" fill="'+col+'" stroke="'+INK+'" stroke-width="4"/>')+
     '<circle cx="70" cy="76" r="40" fill="url(#'+gid+')"/>'+
     '<g clip-path="url(#'+gid+'c)"><g class="roll">'+face(80)+face(184)+'</g></g></svg>';
   return '<div class="fl2"><div class="fs">'+monster('joy',px,null,lv,'')+'</div><div class="fb">'+ball+'</div></div>'}

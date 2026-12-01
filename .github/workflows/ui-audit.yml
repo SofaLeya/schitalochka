@@ -1,0 +1,76 @@
+name: UI-аудит (полный)
+
+on:
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: 'Обновить эталоны скриншотов (осторожно)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - run: npm install
+
+      - name: Браузер для тестов
+        run: |
+          if [ -x /usr/bin/google-chrome ]; then
+            echo "CHROME_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps chromium
+          fi
+
+      - name: Лёгкие layout-проверки (критичные)
+        run: npx playwright test ui-layout-critical
+
+      - name: Полный UI-аудит со скриншотами
+        env:
+          UI_AUDIT_OUT: ${{ github.workspace }}/ui-audit-out/full
+          UI_AUDIT_NAME: full
+        run: |
+          mkdir -p ui-audit-out/full/screens
+          if [ "${{ inputs.update_snapshots }}" = "true" ]; then
+            npx playwright test -c playwright.ui-audit.config.js --update-snapshots
+          else
+            npx playwright test -c playwright.ui-audit.config.js
+          fi
+
+      - name: Сводка отчёта
+        if: always()
+        run: |
+          echo "## UI audit" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f ui-audit-out/full/REPORT.md ]; then
+            cat ui-audit-out/full/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "REPORT.md не создан" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ui-audit-${{ github.run_id }}
+          path: |
+            ui-audit-out/
+            tests/ui-audit/__screenshots__/
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>И1 — превью Мохнатик / Крыска / Скелетон</title>
+<style>
+  :root{--bg:#140f1f;--card:#221a33;--line:#3a2f52;--text:#f4eefc;--muted:#b7a8d4;--accent:#c9a0ff}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 system-ui,sans-serif;background:radial-gradient(1000px 500px at 10% -10%,#2a1848,transparent),var(--bg);color:var(--text)}
+  header{max-width:1100px;margin:0 auto;padding:24px 20px 8px}
+  h1{margin:0 0 6px;font-size:1.45rem}
+  .meta{color:var(--muted);max-width:72ch}
+  .grid{max-width:1100px;margin:0 auto;padding:12px 20px 40px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .card h2{margin:0;font-size:1.1rem}
+  .ids{color:var(--muted);font-size:13px}
+  .stage-wrap{display:flex;gap:10px;align-items:stretch}
+  .stage{position:relative;flex:1;min-height:220px;background:#1a1228;border-radius:14px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .mstage{position:relative;width:180px;height:180px}
+  .mbox{width:180px;height:180px;position:relative;cursor:pointer;touch-action:manipulation}
+  .mbox svg{display:block;width:100%;height:100%;overflow:visible}
+  .ref{width:120px;border-radius:12px;object-fit:cover;background:#0d0a14;border:1px solid var(--line)}
+  .btns{display:flex;flex-wrap:wrap;gap:6px}
+  button{appearance:none;border:1px solid var(--line);background:#1b1429;color:var(--text);border-radius:999px;padding:7px 12px;font:inherit;cursor:pointer}
+  button:hover,button.on{border-color:var(--accent);background:#2a1d44}
+  .hint{font-size:12px;color:var(--muted)}
+  #boot{max-width:1100px;margin:0 auto;padding:20px;color:var(--muted)}
+  .err{color:#ff8f9f}
+</style>
+</head>
+<body>
+<header>
+  <h1>И1 — пилот: Мохнатик, Крыска, Скелетон</h1>
+  <p class="meta">Интерактивное превью из актуального <code>index.html</code>. Нажми на монстрика (тап/сальтуха/обнимашки) или кнопки состояний. Справа — утверждённый референс. Остальные 9 персонажей не менялись.</p>
+</header>
+<div id="boot">Загрузка движка монстриков…</div>
+<div class="grid" id="grid" hidden></div>
+<iframe id="eng" title="engine" style="display:none"></iframe>
+<script>
+const PILOT = [
+  {id:'fluff', name:'Мохнатик', ref:'../monster-i0/refs/01_mohnatik.jpg'},
+  {id:'rat', name:'Крыска', ref:'../monster-i0/refs/04_kryska.jpg'},
+  {id:'skel', name:'Скелетон', ref:'../monster-i0/refs/09_skeleton.jpg'}
+];
+const MOODS = [
+  ['happy','Idle'],['joy','Радость'],['calm','Спокойно'],
+  ['think','Интерес'],['worried','Тревога'],['sad','Грусть'],['hungry','Сон']
+];
+
+const boot = document.getElementById('boot');
+const grid = document.getElementById('grid');
+const iframe = document.getElementById('eng');
+const cards = {};
+
+async function loadEngine(){
+  const res = await fetch('/index.html', {cache:'no-store'});
+  if(!res.ok) throw new Error('Не удалось загрузить /index.html — запустите сервер из корня репозитория');
+  let html = await res.text();
+  const marker = '})();\n/* Новая версия на сайте:';
+  if(!html.includes(marker)) throw new Error('probe marker missing');
+  const probe = `
+window.__i1 = {
+  ready: true,
+  draw: function(kind, mood, size){
+    return monster(mood||'happy', size||160, kind, 0, '', {acc:[], hue:0, auto:false});
+  },
+  flip: function(kind, size){
+    var prev = (S.pet&&S.pet.kind)||'fluff';
+    S.pet = Object.assign({}, S.pet||{}, {kind:kind});
+    var html = pet3d(size||160, 0);
+    S.pet.kind = prev;
+    return html;
+  },
+  sound: function(kind){ return (PET_SND&&PET_SND[kind])||'Ой!'; }
+};
+`;
+  html = html.replace(marker, probe + marker);
+  await new Promise((resolve, reject) => {
+    iframe.onload = () => resolve();
+    iframe.onerror = () => reject(new Error('iframe load failed'));
+    iframe.srcdoc = html;
+  });
+  // wait for probe
+  const t0 = Date.now();
+  while(Date.now()-t0 < 8000){
+    try{ if(iframe.contentWindow && iframe.contentWindow.__i1 && iframe.contentWindow.__i1.ready) break; }catch(e){}
+    await new Promise(r=>setTimeout(r,50));
+  }
+  if(!(iframe.contentWindow && iframe.contentWindow.__i1 && iframe.contentWindow.__i1.ready))
+    throw new Error('Движок не поднялся (__i1)');
+  return iframe.contentWindow.__i1;
+}
+
+function renderCard(api, m){
+  const el = document.createElement('article');
+  el.className = 'card';
+  el.innerHTML = `
+    <h2>${m.name}</h2>
+    <div class="ids">id: <code>${m.id}</code></div>
+    <div class="stage-wrap">
+      <div class="stage"><div class="mstage"><div class="mbox" data-kind="${m.id}" data-mood="happy" data-px="160" data-l="0" title="Тап: реакция · удержание: обнимашки"></div></div></div>
+      <img class="ref" src="${m.ref}" alt="референс ${m.name}">
+    </div>
+    <div class="btns moods"></div>
+    <div class="btns acts">
+      <button type="button" data-act="blink">Моргание*</button>
+      <button type="button" data-act="hop">Прыжок</button>
+      <button type="button" data-act="flip">Сальтуха</button>
+      <button type="button" data-act="sleep">Сон</button>
+      <button type="button" data-act="tap">Тап</button>
+    </div>
+    <div class="hint">*моргание встроено в idle (открой глаза). Тап вызывает случайную реакцию, иногда сальтуху.</div>`;
+  const moods = el.querySelector('.moods');
+  MOODS.forEach(([k,label],i)=>{
+    const b=document.createElement('button');
+    b.type='button'; b.textContent=label; b.dataset.mood=k;
+    if(k==='happy')b.classList.add('on');
+    moods.appendChild(b);
+  });
+  grid.appendChild(el);
+  cards[m.id]={el, mood:'happy'};
+  paint(api, m.id);
+  wire(api, m.id, el);
+}
+
+function paint(api, id){
+  const c=cards[id]; if(!c)return;
+  const box=c.el.querySelector('.mbox');
+  box.dataset.mood=c.mood;
+  box.dataset.m=c.mood;
+  box.innerHTML = api.draw(id, c.mood, 160);
+}
+
+function wire(api, id, el){
+  const box = el.querySelector('.mbox');
+  el.querySelectorAll('.moods button').forEach(b=>{
+    b.onclick=()=>{
+      el.querySelectorAll('.moods button').forEach(x=>x.classList.remove('on'));
+      b.classList.add('on');
+      cards[id].mood=b.dataset.mood;
+      paint(api, id);
+    };
+  });
+  el.querySelectorAll('.acts button').forEach(b=>{
+    b.onclick=()=>{
+      const act=b.dataset.act;
+      if(act==='sleep'){ cards[id].mood='hungry'; el.querySelectorAll('.moods button').forEach(x=>x.classList.toggle('on', x.dataset.mood==='hungry')); paint(api,id); return; }
+      if(act==='blink'){ cards[id].mood='happy'; el.querySelectorAll('.moods button').forEach(x=>x.classList.toggle('on', x.dataset.mood==='happy')); paint(api,id); return; }
+      if(act==='hop'){
+        box.classList.remove('rx2'); void box.offsetWidth; box.classList.add('rx2');
+        setTimeout(()=>box.classList.remove('rx2'), 900); return;
+      }
+      if(act==='flip'){
+        const old=box.innerHTML;
+        box.innerHTML = api.flip(id, 160);
+        box.classList.add('rx10');
+        setTimeout(()=>{ box.classList.remove('rx10'); box.innerHTML=old; }, 1550);
+        return;
+      }
+      if(act==='tap'){
+        // reuse page petReact if available via synthetic click path
+        try{
+          const w=iframe.contentWindow;
+          // temporarily set kind for sound/3d
+          const prev=(w.S.pet&&w.S.pet.kind)||'fluff';
+          w.S.pet=Object.assign({},w.S.pet||{},{kind:id});
+          // call petReact from inside engine by evaluating with the element... can't pass DOM across.
+          // Local approximation: joy flash + float
+          const old=box.innerHTML;
+          box.dataset.m = cards[id].mood;
+          if(cards[id].mood!=='joy' && cards[id].mood!=='hungry'){
+            box.innerHTML = api.draw(id, 'joy', 160);
+          }
+          box.classList.add('rx1');
+          setTimeout(()=>{ box.classList.remove('rx1'); if(cards[id].mood!=='hungry') box.innerHTML=api.draw(id, cards[id].mood, 160); w.S.pet.kind=prev; }, 1100);
+        }catch(e){ console.error(e); }
+      }
+    };
+  });
+  // pointer: long-press hug animation
+  let hugT;
+  box.addEventListener('pointerdown',()=>{
+    hugT=setTimeout(()=>{
+      box.classList.add('rx9');
+      setTimeout(()=>box.classList.remove('rx9'),1300);
+    },600);
+  });
+  ['pointerup','pointerleave','pointercancel'].forEach(n=>box.addEventListener(n,()=>clearTimeout(hugT)));
+  box.addEventListener('click',()=>{
+    el.querySelector('[data-act=tap]').click();
+  });
+}
+
+(async function(){
+  try{
+    // copy needed rx keyframes into this page from engine after load
+    const api = await loadEngine();
+    // pull animation CSS from engine document
+    try{
+      const st=[...iframe.contentDocument.querySelectorAll('style')].map(s=>s.textContent).join('\n');
+      const inject=document.createElement('style');
+      inject.textContent = st;
+      document.head.appendChild(inject);
+    }catch(e){}
+    boot.hidden=true; grid.hidden=false;
+    PILOT.forEach(m=>renderCard(api,m));
+  }catch(e){
+    boot.innerHTML = '<p class="err">'+e.message+'</p><p>Из корня репозитория: <code>python3 -m http.server 8765 --bind 127.0.0.1</code><br>затем откройте <code>http://127.0.0.1:8765/docs/monster-i1/preview.html</code></p>';
+  }
+})();
+</script>
+</body>
+</html>

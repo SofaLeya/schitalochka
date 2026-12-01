@@ -1206,6 +1206,26 @@ function repairFundingParts(e,o){
   });
   if(uncertain)e.fxFundingUncertain=1;
 }
+/* AUD-1: старые FX-переводы без fa/ta. Свой курс из снимка → залочить native; иначе пометить, не выдумывать rough. */
+function repairTransferNative(e,o){
+  if(!e||e.type!=='t'||!(+e.amt>0))return;
+  if(e.fxTransferUncertain)return; /* уже решено при прошлой миграции — позже не подставлять текущий курс */
+  var base=(o.cur&&CUR[o.cur])?o.cur:((o.accounts||[]).filter(function(a){return a.type==='main'})[0]||{}).cur;
+  if(!base||!CUR[base])base=Object.keys(CUR)[0];
+  var accs=o.accounts||[];
+  function acc(id){for(var i=0;i<accs.length;i++)if(accs[i].id===id)return accs[i];return null}
+  function sideCur(a){return a&&a.cur&&CUR[a.cur]?a.cur:base}
+  var fa=acc(e.from),ta=acc(e.to),fc=sideCur(fa),tc=sideCur(ta),unc=0;
+  function fix(key,cur){
+    if(!cur||cur===base)return;
+    if(+e[key]>0)return;
+    var own=migrateOwnRateInBase(o,cur,base);
+    if(own>0){e[key]=Math.round((+e.amt)/own*100)/100;return}
+    unc=1;
+  }
+  fix('fa',fc);fix('ta',tc);
+  if(unc){e.fxTransferUncertain=1; /* fa/ta не заполняем rough/1:1 */ }
+}
 function migrate(o){
   if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];
   o.accounts.forEach(function(a){if(!Array.isArray(a.adj))return;a.adj=a.adj.filter(function(x){if(!x.ms)return true;a.start=(+a.start||0)+(+x.amt||0);return false});if(!a.adj.length)delete a.adj});if(o.simple===undefined)o.simple=true;
@@ -1213,6 +1233,7 @@ function migrate(o){
   var known=Object.create(null);o.accounts.forEach(function(a){known[a.id]=1});
   (o.entries||[]).forEach(function(e){
     if(e.funding){repairFundingParts(e,o);if(!validFunding(e))delete e.funding}
+    if(e.type==='t')repairTransferNative(e,o);
     entryAccountIds(e).forEach(function(id){
       if(!id||known[id])return;known[id]=1;
       var part=fundingPart(e,id);
@@ -1284,7 +1305,12 @@ function natOf(x,a){ // сумма записи в валюте счёта a
     var r=rateOf(cur);return r>0?(+p.amt||0)/r:0;
   }
   if(!isFx(a))return x.amt;
-  if(x.type==='t'){var v=x.from===a.id?x.fa:x.ta;if(v>0)return v}
+  if(x.type==='t'){
+    var v=x.from===a.id?x.fa:x.ta;
+    if(v>0)return v;
+    /* AUD-1: без залоченного fa/ta не пересчитывать native от текущего курса. */
+    return 0;
+  }
   else if(x.ca>0)return x.ca;
   else if(x.oc===a.cur&&x.oa>0)return x.oa;
   return x.amt/rateOf(a.cur)}
@@ -3721,13 +3747,14 @@ function irrWiz(st){sh={id:'irrwz',wz:st};var hd='<p class="fine" style="margin:
 function cushTxt(a){var d=dayLimit()||fcPace().pace;if(!(d>0))return '🛟 подушка';var m=Math.max(0,accBal(a))/d/30.4,g=cushGoal(),r=Math.min(1,m/g);return '🛟 '+(m>=g?'цель есть: ':'')+String(Math.floor(m*10)/10).replace('.',',')+' из '+g+' мес. жизни<span class="pbar" style="display:block;margin-top:5px"><i style="width:'+Math.round(r*100)+'%;background:#7ee2a8"></i></span>'}
 function accountsCard(){
   var funds=activeAccounts().filter(function(a){return a.type==='save'}),debts=activeAccounts().filter(function(a){return a.type==='debt'});
-  if(!funds.length&&!debts.length)return cardsCard()+archiveCard()+'<div class="card"><h2>Копилки и долги</h2><p class="fine" style="margin:0">Добавь первую копилку для цели или долг, чтобы знать, сколько вернуть.</p><div class="btns"><button class="btn ghost sm" data-a="newAcc">Новая копилка</button><button class="btn ghost sm" data-a="newDebt">Новый долг</button></div></div>';
+  var fxWarn=fxTransferUncertainBanner();
+  if(!funds.length&&!debts.length)return fxWarn+cardsCard()+archiveCard()+'<div class="card"><h2>Копилки и долги</h2><p class="fine" style="margin:0">Добавь первую копилку для цели или долг, чтобы знать, сколько вернуть.</p><div class="btns"><button class="btn ghost sm" data-a="newAcc">Новая копилка</button><button class="btn ghost sm" data-a="newDebt">Новый долг</button></div></div>';
   var fs=0,ds=0;funds.forEach(function(a){fs+=accBal(a)});debts.forEach(function(a){ds+=accBal(a)});
   function row(a,many){var b=accBalN(a),M=function(n){return mon(n,isFx(a)?a.cur:baseCur())};
     return '<button class="row" data-a="editAcc" data-id="'+a.id+'" data-acc="'+a.id+'">'+(many?'<span class="drag" aria-label="Перетащить">⠿</span>':'')+'<span class="cico" style="--cc:'+ACOL[a.type]+'" aria-hidden="true">'+(a.type==='debt'?(dkOf(a)?dkOf(a)[0]:'🏦'):a.type==='save'?accIco(a):'💳')+'</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">'+(S.irreg&&a.id===S.cushion?cushTxt(a):'')+(a.type==='save'&&!a.goal?'нажми, чтобы задать цель':a.type==='save'?'':a.type==='debt'&&dkOf(a)?dkOf(a)[1]:ATYPES[a.type])+(a.type==='debt'&&a.start<0?' · погашено '+M(Math.max(0,b-a.start))+' из '+M(-a.start):'')+(a.type==='debt'&&b<-0.5?debtEtaTxt(a,' · '):'')+(a.type==='debt'&&!S.simple&&wizSumTxt(a.id)?'<br>потом → '+wizSumTxt(a.id):'')+'</div>'+(a.type==='debt'&&a.start<0?'<div class="bar" style="margin-top:6px"><i style="width:'+Math.max(0,Math.min(100,(b-a.start)/-a.start*100))+'%;background:var(--in)"></i></div>':'')+(a.type==='save'?goalLine(a):'')+'</div><span class="amt'+(b<0?' out':'')+'">'+M(b)+(isFx(a)?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span></button>';
   }
   function head(k,title,sum,note){return fhead(k,title,money(sum),note)}
-  var h=cardsCard()+archiveCard()+'<div class="card">'+head('save','💰 Копилки',fs,'Отложенное на цели. В «Свободные деньги» не входит.');
+  var h=fxWarn+cardsCard()+archiveCard()+'<div class="card">'+head('save','💰 Копилки',fs,'Отложенное на цели. В «Свободные деньги» не входит.');
   if(!uiFold('save'))h+=(funds.length?'<div class="list" id="acclist">'+funds.map(function(a){return row(a,funds.length>1)}).join('')+'</div>'+(funds.length>1?'<p class="fine" style="margin:0">Порядок меняется: потяни за ⠿</p>':''):'<p class="fine">Копилок пока нет. Заведи, например, «Отпуск», «Подушка» или «Подарки».</p>');
   h+='<div class="btns"><button class="btn ghost sm" data-a="newDeposit">Отложить</button><button class="btn ghost sm" data-a="newWithdraw">Достать</button><button class="btn ghost sm" data-a="newAcc">＋ Копилка</button></div></div>';
   if(!debts.length)h+='<div class="card" style="padding:12px 14px"><div class="row" style="gap:10px"><div class="grow"><b>🏦 Долги</b> <span class="fine">· долгов нет</span></div><button class="btn ghost sm" style="flex:none" data-a="newDebt">＋ Долг</button></div></div>';
@@ -3744,7 +3771,16 @@ function accTag(x){if(x.type==='t'||x.nobal)return '';if(x.funding)return ' · '
 function transferHistoryNote(x){
  var note=String(x.note||'').trim();
  if(/(?:^|·\s*)по плану$/i.test(note))return 'по плану';
+ if(x.fxTransferUncertain)return (note?note+' · ':'')+'сверь остаток FX-счёта';
  return note
+}
+function fxTransferUncertainNotes(){
+  return (S.entries||[]).filter(function(e){return e&&e.type==='t'&&e.fxTransferUncertain});
+}
+function fxTransferUncertainBanner(){
+  var n=fxTransferUncertainNotes();
+  if(!n.length)return '';
+  return '<div class="note warn" data-fx="transfer"><b>Сверь остатки</b><span class="fine">У '+(n.length===1?'старого перевода':'старых переводов ('+n.length+')')+' в другой валюте нет зафиксированной суммы списания. Native-остаток не угадываю — сверь с банком (Кошелёк → Сверить с банком) или заново сохрани перевод с суммой в валюте счёта.</span></div>';
 }
 function entryRow(x){
   if(x.type==='t'){var fa=accById(x.from),ta=accById(x.to),tn=transferHistoryNote(x);return '<button class="row" data-a="edit" data-id="'+x.id+'"><span class="dot" style="background:var(--muted)"></span><div class="grow"><div class="t">Перевод</div><div class="s">'+esc((fa?accName(fa):'?')+' → '+(ta?accName(ta):'?'))+(tn?' · '+esc(tn):'')+'</div></div><span class="amt">'+entMoney(x)+'</span></button>'}
@@ -6891,7 +6927,8 @@ document.addEventListener('submit',function(ev){
     if(d.type==='t'){var fA=accById(d.from),tA=accById(d.to),fC=accCur(fA),tC=accCur(tA),bc=baseCur();
       if(fC!==tC||fC!==bc){var n2=fC!==tC?sumAmt(d.amt2):n;if(!(n2>0))n2=Math.round(n*rateOf(fC)/rateOf(tC)*100)/100;
         if(isFx(fA))rec.fa=n;if(isFx(tA))rec.ta=n2;fxC=fC;
-        rec.amt=fC===bc?n:tC===bc?n2:Math.round(n*rateOf(fC)*100)/100}}
+        rec.amt=fC===bc?n:tC===bc?n2:Math.round(n*rateOf(fC)*100)/100}
+      delete rec.fxTransferUncertain}
     else{var xa=accById(rec.acc),ac=accCur(xa),ec=d.cur&&CUR[d.cur]?d.cur:ac,bc2=baseCur(),tot=n+pUsed;
       if(ec!==bc2||ac!==bc2){
         var fx=entryFx(d,tot,old1);fxR=fx.rate;caR=fx.charge;
@@ -6907,7 +6944,7 @@ document.addEventListener('submit',function(ev){
     }
     var gid=null;if(parts.length){var old0=sh.id?S.entries.filter(function(e){return e.id===sh.id})[0]:null;gid=(old0&&old0.grp)||uid();rec.grp=gid}
     var onPaid=sh.onPaid;
-    if(sh.id){S.entries.forEach(function(e){if(e.id===sh.id){['acc','from','to','for','oa','oc','fa','ta','ca','funding'].forEach(function(k){delete e[k]});if(!rec.split){delete e.split;delete e.splitDone}Object.keys(rec).forEach(function(k){e[k]=rec[k]})}})}
+    if(sh.id){S.entries.forEach(function(e){if(e.id===sh.id){['acc','from','to','for','oa','oc','fa','ta','ca','funding','fxTransferUncertain'].forEach(function(k){delete e[k]});if(!rec.split){delete e.split;delete e.splitDone}Object.keys(rec).forEach(function(k){e[k]=rec[k]})}})}
     else{
       rec.id=uid();
       if(d.tpl)rec.tpl=d.tpl;

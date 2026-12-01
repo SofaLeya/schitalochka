@@ -1148,15 +1148,6 @@ test('гибкая раскладка: пришло меньше - суммы п
   expect(errs).toEqual([]);
 });
 
-test('обновление: если на сайте новая сборка - плашка «Есть обновление»', async ({ page }) => {
-  const errs = [];
-  await page.route(/index\.html/, async r => { const res = await r.fetch(); const b = (await res.text()).replace("var BUILD='__BUILD__'", "var BUILD='aaaaaaa'"); r.fulfill({ response: res, body: b }); });
-  await page.route(/version\.txt/, r => r.fulfill({ contentType: 'text/plain', body: 'bbbbbbb\n' }));
-  await start(page, errs);
-  await expect(page.locator('#updbar')).toContainText('Есть обновление', { timeout: 8000 });
-  expect(errs).toEqual([]);
-});
-
 test('окно записи: одна кнопка «+ ещё сумма» - в ту же категорию или в другую', async ({ page }) => {
   const errs = [];
   await start(page, errs);

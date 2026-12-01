@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>считалОчка</title>
 <meta name="theme-color" content="#14111c">
+<meta name="app-build" content="__BUILD__">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="считалОчка">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -395,7 +396,6 @@ html.bigtext{zoom:1.14}
 .toast .sub{font-weight:500;font-size:13px}
 .toast[hidden]{display:none}
 details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}details.fold>summary::-webkit-details-marker{display:none}details.fold>summary h2{margin:0}details.fold>summary::after{content:'▾';margin-left:auto;opacity:.6}details.fold[open]>summary::after{content:'▴'}
-#updbar{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:60;display:flex;gap:10px;align-items:center;background:#a78bfa;color:#1a1033;font-weight:800;border-radius:999px;padding:8px 8px 8px 16px;box-shadow:0 8px 24px rgba(0,0,0,.45);white-space:nowrap}#updbar button{border:0;border-radius:999px;background:#1a1033;color:#fff;font:inherit;font-weight:800;padding:8px 14px;cursor:pointer}
 /* сообщение не мешает нажимать то, что под ним; кнопки внутри (например «Отменить») нажимаются как обычно */
 .toast{pointer-events:none}.toast button,.toast a{pointer-events:auto}
 @media (prefers-reduced-motion:no-preference){.toast.show{animation:pop .25s ease-out}@keyframes pop{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}}
@@ -520,6 +520,7 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .help .hb{padding:0 0 14px;display:flex;flex-direction:column;gap:8px;font-size:14px}
 .help details details{background:transparent;border:1px solid var(--line)}
 .help .hb p{margin:0;line-height:1.5}
+.about-actions a{text-align:center;text-decoration:none}
 .help details details{margin-top:2px}
 .help details details>summary::after{content:'+';width:auto;height:auto;margin:0 4px 0 0;border:0;transform:none;font-size:22px;font-weight:600;line-height:1;color:var(--accent);transition:none}
 .help details[open] details>summary::after{content:'+';margin-top:0;transform:none}
@@ -716,6 +717,7 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="tgbk.js"></script>
+<script src="app-update.js"></script>
 <script>
 /* Страховка: если основной код упал при запуске - вместо пустого экрана показываем выход: скачать данные и перезапустить */
 (function(){window.__schOk=false;var shown=false;
@@ -1722,29 +1724,6 @@ var NEWS_OLD=['💼 Нерегулярный доход (смены, почас�
  'Если ждёшь возврат («Делю с кем-то»), монстрик напоминает о нём, там же кнопка «Пришло».',
  'Наряды, фон, размер и цвета приложения - в «сменить» у монстрика.',
  'Android-приложение: в настройках есть вечернее напоминание записать траты.'];
-/* плашка «есть новая версия apk»: только внутри Android-приложения */
-var APKN={latest:0};
-/* старый apk (из PWABuilder) открывает сайт в Chrome без моста AndroidApp; его выдаёт referrer android-app://ПАКЕТ */
-function apkIs(){try{if(typeof AndroidApp!=='undefined')return true;
-  if((document.referrer||'').indexOf('android-app://io.github.sofaleya.schitalochka')===0)sessionStorage.setItem('sch-twa','1');
-  return sessionStorage.getItem('sch-twa')==='1'}catch(e){return false}}
-function apkCur(){if(typeof AndroidApp==='undefined')return 0;try{return typeof AndroidApp.versionCode==='function'?+AndroidApp.versionCode()||0:0}catch(e){return 0}}
-function apkCheck(){
-  try{if(!apkIs())return;var ts=+localStorage.getItem('sch-apkchk')||0,nw=new Date(),mk=new Date(nw.getFullYear(),nw.getMonth(),nw.getDate(),10,0,0).getTime();if(nw.getTime()<mk)mk-=86400000;if(ts>=mk&&!APKN.force)return;localStorage.setItem('sch-apkchk',String(Date.now()))}catch(e){return}
-  fetch('https://api.github.com/repos/sofaleya/schitalochka/releases/tags/apk').then(function(r){return r.ok?r.json():null}).then(function(j){
-    var m=j&&String(j.body||'').match(/№(\d+)/);if(!m)return;APKN.latest=+m[1];try{localStorage.setItem('sch-apklast',String(APKN.latest))}catch(e){}
-    if(APKN.latest>apkCur()&&typeof render==='function'&&!(document.getElementById('ov')&&!document.getElementById('ov').hidden))render()}).catch(function(){})}
-function apkBkOk(){try{if(APKN.bk)return true;if(S.lastBackup===T)return true;if(ydOn()&&YD.st!=='err'&&YD.st!=='wait'&&!ydDirty())return true}catch(e){}return false}
-function apkNote(){
-  try{if(!apkIs())return '';var lt=APKN.latest||+localStorage.getItem('sch-apklast')||0,skip=+localStorage.getItem('sch-apkskip2')||0;
-    if(!lt||lt<=apkCur()||skip>=lt)return '';
-    var ok=apkBkOk(),dl='https://github.com/sofaleya/schitalochka/releases/latest/download/schitalochka.apk',
-    bk=ok?'<span class="fine">1. Копия данных есть ✓</span>':'<span class="fine">1. Сначала сохрани копию данных, на всякий случай.</span>',
-    b1=ok?'':(ydOn()&&YD.st!=='err'?'<button class="btn sm" data-a="apkBk">Сохранить в '+cloudName()+'</button>':'<button class="btn sm" data-a="apkBk">Сохранить копию файлом</button>'),
-    b2=ok?'<a class="btn sm" data-a="apkDl" href="'+dl+'" style="text-decoration:none;text-align:center">2. Скачать новую версию</a>':'<button class="btn sm ghost" disabled style="opacity:.5">2. Скачать новую версию</button>',
-    b3=ok?'':'<button class="btn sm ghost" data-a="apkHave">Копия уже есть</button>',
-    hint=APKN.dl?'<span class="fine">Открой скачанный файл и нажми «Установить». Старое приложение удалять не нужно: новое встанет поверх, данные сохранятся.</span>':'<span class="fine">Старое удалять не нужно: новое встанет поверх.'+(typeof AndroidApp!=='undefined'&&typeof AndroidApp.setReminder==='function'?'':' В новой версии есть вечернее напоминание.')+'</span>';
-    return '<div class="note info"><b>Есть новая версия приложения</b>'+bk+'<div class="btns" style="margin-top:8px">'+b1+b3+'</div><div class="btns" style="margin-top:8px">'+b2+'<button class="btn sm ghost" data-a="apkLater">Позже</button></div>'+hint+'</div>'}catch(e){return ''}}
 function newsNote(){if(!S.onb||S.seenVer===APP_VER||S.demo)return '';
   return '<div class="note info"><b>✨ Что нового</b><ul style="margin:4px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:14px">'+NEWS.slice(0,2).map(function(n){return '<li>'+esc(n)+'</li>'}).join('')+'</ul><details style="margin-top:6px"><summary class="fine" style="cursor:pointer;text-decoration:underline">Что было раньше</summary><ul style="margin:4px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:13px">'+NEWS_OLD.map(function(n){return '<li>'+esc(n)+'</li>'}).join('')+'</ul></details><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="newsOk">Понятно</button></div></div>'}
 /* ---------- резервная копия ---------- */
@@ -3612,7 +3591,7 @@ function monsterCard(me,net,dnum){
   var sb=splitBub(),na=pp||sb?'':nameAsk(),tb=pp||sb||na?null:(yearTip(PD)||weekTip(PD,hr)||monTip(PD,td,hr));if(tb)mood=tb.mood;
   return '<div class="card monster'+(petSize()==='l'?' big':'')+(petBgOn()?' hasbg':'')+'">'+stage(mood,hr,lim?g2().L:0,pp?'pay':(mood==='sad'&&lim&&r>1.3?'shrug':''))+'<div class="mt"><b style="display:flex;justify-content:space-between;gap:8px;align-items:center">'+esc(petName())+'<button class="fine" data-a="petPick" style="text-decoration:underline">сменить</button></b>'+(sb||na||(tb&&tb.html)||'<div class="bub">'+esc(msg)+'</div>')+nsBtn+'</div></div>'+planAsk();
 }
-function oneNote(){return apkNote()||newsNote()||backupNote()||''}
+function oneNote(){return newsNote()||backupNote()||''}
 function homeBalanceHelp(){
   var rows=activeAccounts().map(function(a){return '<div class="row"><span class="grow">'+esc(a.type==='main'?(a.name||'Основная карта'):accName(a))+(isLive(a)?'':' <span class="fine">не входит</span>')+'</span><b>'+money(accBal(a))+'</b></div>'}).join('');
   return tipBox('h_bal','<b>В свободных деньгах</b> - остатки карт на жизнь. Копилки и долги отдельно.'+rows+'<div class="row"><b class="grow">Итого</b><b>'+money(balance())+'</b></div>');
@@ -6201,6 +6180,7 @@ function settingsSheet(){
       det('Записи из текста','<p class="fine" style="margin:0">Для данных из другого приложения (см. «Как пользоваться»). Дописывает к текущим, дублей не будет.</p><input id="s_afile" type="file" accept="*/*"><textarea id="s_add" placeholder="Или вставь текст сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="addRecs">Добавить</button></div><p class="fine" id="s_amsg" hidden></p>'),'выписка из банка, таблица Excel, план')+
    '</div>'+
    
+   '<div class="help">'+det('О приложении',AppUpdate.markup())+'</div>'+
    ((location.protocol==='content:'||location.protocol==='file:')?'<p class="fine">Сейчас файл открыт напрямую из мессенджера или папки, данные могут потеряться. Открывай приложение по ссылке.</p>':'')+
    (sh.confirm?'<div class="note bad" style="gap:8px"><b>Точно очистить всё?</b><span>Удалятся все записи, копилки, долги, план, платежи и регулярные траты на этом устройстве.'+(ydOn()?' Яндекс Диск отключится, а копия в нём останется.':'')+' На всякий случай приложение сохранит автокопию - её можно вернуть в «Автокопиях в браузере».</span><div class="btns"><button type="button" class="btn danger" data-a="wipe">Да, очистить всё</button><button type="button" class="btn ghost" data-a="noDel">Отмена</button></div></div>':'<button type="button" class="btn danger" data-a="askDel">Очистить всё</button>')+
    '<button type="button" class="btn ghost" data-a="close">Закрыть</button>');
@@ -6579,10 +6559,8 @@ document.addEventListener('click',function(ev){
   else if(a==='tplEdit'){var te=tpls().filter(function(x){return x.id===id})[0];if(te){sh={tp:true,tid:te.id,t:JSON.parse(JSON.stringify(te))};tplSheet()}}
   else if(a==='tplFrom'&&sh&&sh.d){var src=readEntry(),dd=parse(src.date||petDay());sh={tp:true,tid:null,t:{note:src.note||'',amt:num(src.amt)||'',cat:src.cat||'other',rep:'w',dow:dd.getDay(),dom:dd.getDate(),half:!!src.split}};tplSheet()}
   else if(a==='tplDel'&&sh&&sh.tp){S.tpls=tpls().filter(function(x){return x.id!==sh.tid});save();closeSheet();render();toast('Удалено')}
-  else if(a==='apkBk'){if(ydOn()&&YD.st!=='err'){toast('Сохраняю в Диск...');Promise.resolve(ydSync()).then(function(){setTimeout(render,300)},function(){render()})}else{var r0=doDownload();if(r0==='dl'||r0==='err'){APKN.bk=(r0==='dl');if(r0==='err')toast('Не получилось сохранить файл',true)}else{var t0=setInterval(function(){if(S.lastBackup===T){clearInterval(t0);render()}},600);setTimeout(function(){clearInterval(t0)},60000)}render()}}
-  else if(a==='apkHave'){APKN.bk=true;render()}
-  else if(a==='apkDl'){APKN.dl=true;setTimeout(render,400)}
-  else if(a==='apkLater'){try{localStorage.setItem('sch-apkskip2',String(APKN.latest||+localStorage.getItem('sch-apklast')||0))}catch(e){}render()}
+  else if(a==='checkAppUpdate')AppUpdate.check();
+  else if(a==='installWebUpdate')AppUpdate.installWeb();
   else if(a==='newsOk'){S.seenVer=APP_VER;save();render()}
   else if(a==='pcHint'){var hi=document.getElementById(id);if(hi){hi.value=v;planCalcOut()}}
   else if(a==='splitDrop'){var sy=S.entries.filter(function(e){return e.id===id})[0];if(sy){sy.splitDone='no';save();render()}}
@@ -7474,7 +7452,7 @@ if(ensureDlForm())try{saveLocal()}catch(e){}
 snapTake('day');
 try{if(window.TGBK)TGBK.init({app:'schitalochka',title:'считалОчка',accent:'#6a45e8',file:function(d){return 'schitalochka-'+d+'.json'},data:function(){return S.demo||!realCount()?'':JSON.stringify(S)}})}catch(e){}
 if(!S.onb&&(realCount()>0||S.accounts.length>1||S.pet)){S.onb=1;saveLocal()}
-bigApply();render();try{onbMaybe()}catch(e){}try{rtFetch()}catch(e){}try{remSync()}catch(e){}try{if(remApk()&&remGet().on&&!AndroidApp.notificationsAllowed())AndroidApp.askNotifications()}catch(e){}try{apkCheck()}catch(e){}
+bigApply();render();try{onbMaybe()}catch(e){}try{rtFetch()}catch(e){}try{remSync()}catch(e){}try{if(remApk()&&remGet().on&&!AndroidApp.notificationsAllowed())AndroidApp.askNotifications()}catch(e){}
 (function(){var q='',ns='',focus='';try{var up=new URLSearchParams(location.search);q=up.get('new')||'';ns=up.get('ns')||'';focus=up.get('focus')||''}catch(e){}
   if(ns){try{history.replaceState(null,'',location.pathname)}catch(e){}var pd1=petDay();if(S.entries.some(function(x){return !x.demo&&x.type==='e'&&x.date===pd1})){setTimeout(function(){toast('Сегодня уже есть траты',true)},300);return}
     S.noSpend=S.noSpend||[];if(S.noSpend.indexOf(pd1)<0)S.noSpend.push(pd1);save();render();setTimeout(function(){toast('Отмечено: день без трат ⭐')},300);return}
@@ -7483,17 +7461,9 @@ bigApply();render();try{onbMaybe()}catch(e){}try{rtFetch()}catch(e){}try{remSync
     if(focus&&q!=='i'){setTimeout(function(){var a=document.getElementById('f_amt');if(!a)return;a.focus();try{a.select()}catch(e){}try{if(a.showPicker)a.showPicker()}catch(e){}},120)}
     return}})();
 })();
-/* Новая версия на сайте: GitHub при выкладке вписывает номер сборки в BUILD и в version.txt.
-   Если на сайте номер другой - показываем плашку «Есть обновление» с одной кнопкой. */
-var BUILD='__BUILD__';
-function updCheck(){if(BUILD.indexOf('__')===0||document.getElementById('updbar'))return;
-  fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=(t||'').trim();if(!t||t===BUILD||!/^[0-9a-f]{7,40}$/.test(t))return;
-    var b=document.createElement('div');b.id='updbar';b.innerHTML='✨ Есть обновление <button type="button">Обновить</button>';
-    b.querySelector('button').onclick=function(){b.querySelector('button').textContent='…';var go=function(){location.reload()};try{caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}).then(go,go)}catch(e){go()}};
-    document.body.appendChild(b)}).catch(function(){})}
+/* Новая версия на сайте: проверка и установка доступны в настройках. */
 window.__schOk=true;
-setTimeout(updCheck,4000);setInterval(updCheck,20*60*1000);document.addEventListener('visibilitychange',function(){if(!document.hidden)updCheck()});
-if('serviceWorker' in navigator&&location.protocol==='https:'){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}
+AppUpdate.start();
 </script>
 
 </body></html>

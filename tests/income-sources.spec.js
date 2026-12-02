@@ -343,7 +343,12 @@ for(const simpleMode of [true,false]) test('compact home details fit small scree
  await expect(hero.locator('.stats > button[data-a=walletDetail]')).toHaveCount(3);
  expect(await hero.evaluate(el=>el.getBoundingClientRect().height)).toBe(heroHeight);
  const sheet=page.locator('#ov .sheet');
- expect(await sheet.evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&el.scrollWidth<=el.clientWidth+1})).toBe(true);
+ // The sheet enters from below the viewport; check its settled geometry, not an animation frame.
+ await sheet.evaluate(async el=>{await Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})))});
+ const geometry=await sheet.evaluate(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,viewport:innerHeight,width:el.clientWidth,scrollWidth:el.scrollWidth}});
+ expect(geometry.top,JSON.stringify(geometry)).toBeGreaterThanOrEqual(-1);
+ expect(geometry.bottom,JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.viewport+1);
+ expect(geometry.scrollWidth,JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.width+1);
  await details.locator('[data-a=close]').click();await expect(details).toBeHidden();
  for(const [index,section] of [[0,'today'],[1,'month'],[2,'month']]){
    const tile=hero.locator('.stats > button').nth(index);

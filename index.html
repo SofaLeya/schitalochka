@@ -711,7 +711,7 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .hero button.stat{font:inherit;color:inherit;border:0;cursor:pointer;width:100%;margin:0}
 .hero button.stat:focus-visible,.wallet-detail button:focus-visible,.wallet-detail summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .wallet-detail{display:flex;flex-direction:column;gap:10px;min-width:0}
-.wallet-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.wallet-detail-head{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;align-items:center;justify-content:space-between;gap:12px}
 .wallet-detail-head h3{margin:0;flex:1}
 .wallet-detail-close{font-size:23px;line-height:1;width:40px;height:40px;border-radius:12px;background:var(--surface);color:inherit;flex:none}
 .wallet-detail-block{background:var(--surface);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -727,6 +727,7 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .wallet-detail .budget-plan{font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:4px 0;cursor:pointer}
 .wallet-detail .wd-bar{height:6px;border-radius:6px;background:var(--line);overflow:hidden}
 .wallet-detail .wd-bar i{display:block;height:100%;background:var(--accent);border-radius:6px}
+.wallet-detail .pbar{display:block;height:5px;border-radius:4px;background:var(--line);overflow:hidden}.wallet-detail .pbar i{display:block;height:100%;border-radius:4px}
 .wallet-detail .wd-month-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .wallet-detail .wd-month-grid b{display:block;font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere;margin-top:4px}
 .wallet-detail .wd-group-label{margin:8px 0 0;font-weight:700}
@@ -3645,7 +3646,7 @@ function homeBudgetDetails(pd,spent,left,metrics){
   }
   h+=line(pd?'На завтра':'Доступно завтра',tomorrow)+(pd&&tom!=null?'<p class="fine wd-note">Если сегодня больше ничего не покупать и не будет новых поступлений.</p>':'')+'</section>';
   if(metrics){
-    h+='<section class="wallet-detail-block" data-wallet-section="month"><h4>Расходы в этом месяце</h4><div class="wd-month-grid"><div><span class="fine">В среднем за день</span><b>'+money(metrics.avg)+'</b></div><div><span class="fine">Потрачено за месяц</span><b>'+money(metrics.total)+'</b></div></div>'+
+    h+='<section class="wallet-detail-block" data-wallet-section="month"><h4>Расходы в этом месяце</h4><div class="wd-month-grid"><div><span class="fine">В среднем за день</span><b>'+money(metrics.avg)+'</b></div><div><span class="fine">Потрачено за месяц</span><b>'+money(metrics.total)+'</b></div></div>'+planBar(metrics.avg)+
       '<p class="fine wd-note">Траты на жизнь с начала месяца с учётом возвратов. Среднее включает дни без покупок и сегодняшний день.</p>'+
       (metrics.extra>0?line('Отдельные траты',money(metrics.extra)):'')+(metrics.irrNote?'<p class="fine wd-note">'+metrics.irrNote+'</p>':'')+'</section>';
   }
@@ -3656,7 +3657,7 @@ function walletDetailOpen(id,section){
   sh={walletDetail:id};openSheet(t.innerHTML);
   var sheet=document.querySelector('#ov .sheet');if(!sheet)return;
   sheet.scrollTop=0;
-  if(section){var target=sheet.querySelector('[data-wallet-section="'+section+'"]');if(target)sheet.scrollTop=Math.max(0,target.getBoundingClientRect().top-sheet.getBoundingClientRect().top+sheet.scrollTop-12)}
+  if(section){var target=sheet.querySelector('[data-wallet-section="'+section+'"]');if(target)sheet.scrollTop=Math.max(0,target.getBoundingClientRect().top-sheet.getBoundingClientRect().top+sheet.scrollTop-(sheet.querySelector('.wallet-detail-head').offsetHeight+24))}
   var close=sheet.querySelector('.wallet-detail-close');if(close)try{close.focus({preventScroll:true})}catch(e){}
 }
 function homeHeroHead(){return '<div class="hero-head"><span class="lbl hero-balance-label"><span>Свободные деньги</span><button type="button" class="ibtn" data-a="walletDetail" data-v="h_bal" aria-label="Из чего складываются свободные деньги" aria-haspopup="dialog">i</button></span><button type="button" class="fine home-detail-link" data-a="walletDetail" data-v="h_can" aria-haspopup="dialog">Подробнее</button></div>'}
@@ -3671,7 +3672,7 @@ function viewHomeSimple(){
 }
 function irrSummary(){var P=fcPace();if(P.kn<5)return {value:'…',note:'Мало записей для прогноза'};var r=fcRun(P.pace);return {value:r.date?r.days+' '+plw(r.days,'день','дня','дней'):'3+ мес.',note:r.date?'Хватит до '+r.date.slice(8)+'.'+r.date.slice(5,7):'Хватит при этом темпе'}}
 function tileStars(){return '<svg class="tile-stars" viewBox="0 0 104 28" preserveAspectRatio="none" aria-hidden="true" focusable="false"><g fill="currentColor" opacity=".65"><path d="M12 11Q12 19 20 19Q12 19 12 27Q12 19 4 19Q12 19 12 11ZM92 11Q92 19 100 19Q92 19 92 27Q92 19 84 19Q92 19 92 11ZM25 21Q25 25 29 25Q25 25 25 29Q25 25 21 25Q25 25 25 21ZM79 21Q79 25 83 25Q79 25 79 29Q79 25 75 25Q79 25 79 21ZM8 1Q8 4 11 4Q8 4 8 7Q8 4 5 4Q8 4 8 1ZM96 1Q96 4 99 4Q96 4 96 7Q96 4 93 4Q96 4 96 1Z"/></g><path d="M2 5V18Q2 26 12 26M102 5V18Q102 26 92 26" stroke="currentColor" fill="none" stroke-width=".8" opacity=".4"/></svg>'}
-function statTile(l,v,sub,bar,cls){var section=l==='На сегодня'?'today':l==='Хватит'?'month':'month';return '<button type="button" class="stat'+(cls?' '+cls:'')+'" data-a="walletDetail" data-v="h_can" data-k="'+section+'" aria-haspopup="dialog"><span class="lbl">'+l+'</span><b>'+v+'</b>'+(bar||'')+(sub?'<span class="fine">'+sub+'</span>':'')+tileStars()+'</button>'}
+function statTile(l,v,sub,bar,cls){var section=l==='На сегодня'?'today':'month';return '<button type="button" class="stat'+(cls?' '+cls:'')+'" data-a="walletDetail" data-v="h_can" data-k="'+section+'" aria-haspopup="dialog"><span class="lbl">'+l+'</span><b>'+v+'</b>'+(bar||'')+(sub?'<span class="fine">'+sub+'</span>':'')+tileStars()+'</button>'}
 function fitWalletAmounts(){
   document.querySelectorAll('.hero .stats>.stat>b').forEach(function(el){
     el.style.fontSize='';el.style.whiteSpace='';el.style.overflowWrap='';
@@ -5396,7 +5397,7 @@ document.addEventListener('touchstart',function(e){
   if(e.touches.length!==1||!e.target.closest)return;
   if(e.target.closest('input[type=range],textarea,.drag,[data-nosw]'))return;
   var pk=e.target.closest('#pk .pkb'),el=pk||e.target.closest('#ov .sheet');if(!el)return;
-  var title=!pk&&!!e.target.closest('#ov .sheet > h3:first-child');
+  var title=!pk&&!!e.target.closest('#ov .sheet > h3:first-child,#ov .wallet-detail-head h3');
   if(!title&&el.scrollTop>0)return;
   g={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),dy:0,drag:false,el:el,pk:!!pk,ov:pk?document.getElementById('pk'):document.getElementById('ov'),py:window.scrollY||0}},{passive:true});
 document.addEventListener('touchmove',function(e){

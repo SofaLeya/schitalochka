@@ -70,12 +70,16 @@ for (const [width, theme, currency, value, amount] of cases) {
     const sheet = page.locator('#ov .sheet.fc-magic');
     const cards = sheet.locator('.fc-card');
     await expect(cards).toHaveCount(2);
-    await expect(sheet.locator('.fc-until')).toHaveText('До выплаты: 9 дней');
+    await expect(sheet.locator('.fc-until')).toHaveText('· 9 дней');
     await expect(sheet.locator('.fc-context')).toContainText('Свободные деньги сейчас');
     await expect(sheet.locator('.fc-whisper p')).toHaveText('Открой обе карты, чтобы узнать подсказку.');
     await expect(cards.locator('.fc-back .fc-card-caption')).toHaveCount(2);
     await expect(cards.locator('.fc-front .fc-card-caption')).toHaveCount(0);
     await expect(cards.first().locator('.fc-back .fc-card-caption')).toHaveCSS('font-family', /Forecast Serif/);
+    await page.evaluate(()=>document.fonts.ready);
+    await expect.poll(()=>sheet.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(sheet.locator('.fc-future summary')).toBeInViewport({ratio:1});
+    await expect(sheet.getByRole('button',{name:'Понятно'})).toBeInViewport({ratio:1});
     const initial = await cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
     expect(initial[0].width).toBeCloseTo(initial[1].width, 1);
     expect(initial[0].height).toBeCloseTo(initial[1].height, 1);
@@ -119,6 +123,8 @@ for (const [width, theme, currency, value, amount] of cases) {
       };
     });
     expect(geometry.scrollsHorizontally).toBe(false);
+    await expect.poll(()=>sheet.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(sheet.getByRole('button',{name:'Понятно'})).toBeInViewport({ratio:1});
     for (const [index, card] of geometry.cards.entries()) {
       expect(card).toEqual({rect: initial[index], fits: true, artFits: true, textFits: true});
     }
@@ -302,4 +308,37 @@ test('системная кнопка «Назад» сначала закрыв
   await expect(plans).toBeFocused();
   await page.goBack();
   await expect(sheet).toBeHidden();
+});
+
+test('forecast fits actual payment context on narrow, tall and wide phones before and after flipping',async({page})=>{
+  await page.setViewportSize({width:320,height:600});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await seedForecast(page,{value:17000});
+  await page.evaluate(()=>{
+    const d=JSON.parse(localStorage.getItem('podkopka-v1'));
+    Object.assign(d,{simple:false,planFrom:'2026-11-01',
+      incomes:[{id:'small',day:20,amt:2736,name:'Мелочь'},{id:'next',day:25,amt:50000,name:'Зарплата'}],
+      payAllSave:{20:'rules'},rules:[{id:'r20',day:20,acc:'save',amt:2736,name:'Копилка'}],
+      recur:[],accounts:[{id:'a1',type:'main',start:17000},{id:'save',type:'save',start:0}],
+      entries:[{id:'shared',type:'e',acc:'a1',amt:1000,split:500,cat:'cafe',date:'2026-11-15'}]});
+    localStorage.setItem('podkopka-v1',JSON.stringify(d));
+  });
+  await page.reload();
+  await page.locator('[data-a=fcOpen]').click();
+  const sheet=page.locator('#ov .sheet.fc-magic');
+  await expect(sheet.locator('.fc-context')).toContainText('Предстоящие платежи');
+  await expect(sheet.locator('.fc-context')).toContainText('Поступления до выплаты');
+  await expect(sheet.locator('.fc-context')).toContainText('Ожидаемые возвраты');
+  await expect(sheet.locator('.fc-context-row')).toHaveCount(4);
+  await page.evaluate(()=>document.fonts.ready);
+  for(const [width,height] of [[320,600],[360,740],[430,640],[390,844]]){
+    await page.setViewportSize({width,height});
+    await expect.poll(()=>sheet.evaluate(el=>Math.max(el.scrollHeight-el.clientHeight,el.scrollWidth-el.clientWidth))).toBeLessThanOrEqual(1);
+    await expect(sheet.locator('.fc-future summary')).toBeInViewport({ratio:1});
+    await expect(sheet.getByRole('button',{name:'Понятно'})).toBeInViewport({ratio:1});
+    for(const card of await sheet.locator('.fc-card').all())await card.click();
+    await expect.poll(()=>sheet.evaluate(el=>Math.max(el.scrollHeight-el.clientHeight,el.scrollWidth-el.clientWidth))).toBeLessThanOrEqual(1);
+    await expect(sheet.getByRole('button',{name:'Понятно'})).toBeInViewport({ratio:1});
+    for(const card of await sheet.locator('.fc-card').all())await card.click();
+  }
 });

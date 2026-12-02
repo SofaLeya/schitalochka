@@ -70,6 +70,9 @@ for (const [width, theme, currency, value, amount] of cases) {
     const sheet = page.locator('#ov .sheet.fc-magic');
     const cards = sheet.locator('.fc-card');
     await expect(cards).toHaveCount(2);
+    await expect(sheet.locator('.fc-until')).toHaveText('До выплаты: 9 дней');
+    await expect(sheet.locator('.fc-context')).toContainText('Свободные деньги сейчас');
+    await expect(sheet.locator('.fc-whisper p')).toHaveText('Открой обе карты, чтобы узнать подсказку.');
     await expect(cards.locator('.fc-back .fc-card-caption')).toHaveCount(2);
     await expect(cards.locator('.fc-front .fc-card-caption')).toHaveCount(0);
     await expect(cards.first().locator('.fc-back .fc-card-caption')).toHaveCSS('font-family', /Forecast Serif/);
@@ -81,10 +84,13 @@ for (const [width, theme, currency, value, amount] of cases) {
     expect(initial[0].left).toBeGreaterThanOrEqual(0);
     expect(initial[1].right).toBeLessThanOrEqual(width);
     await cards.nth(0).click();
+    await expect(sheet.locator('.fc-whisper p')).toHaveText('Открой обе карты, чтобы узнать подсказку.');
     await cards.nth(1).click();
+    await expect(sheet.locator('.fc-whisper p')).not.toHaveText('Открой обе карты, чтобы узнать подсказку.');
     for (const card of await cards.all()) {
       await expect(card.locator('.fc-card-amount')).toHaveText(amount);
       await expect(card.locator('.fc-shortfall')).toHaveCount(value < 0 ? 1 : 0);
+      if(value<0)await expect(card.locator('.fc-shortfall')).toHaveText('Может не хватить');
       await expect(card.locator('.fc-card-turn')).toHaveCSS('transition-duration', '0s');
     }
     await page.evaluate(async () => {

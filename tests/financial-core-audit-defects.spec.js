@@ -192,8 +192,8 @@ test('D3 prediction uses personal share; cash pace and actual balance stay uncha
   expect(r.bal).toBe(35000);
   expect(r.avail).toBe(36000);
   expect(r.left).toBeCloseTo(36000-1000*r.days,5);
-  // The tarot forecast deliberately hides the detailed breakdown; the pending refund is still included in the forecast above.
-  expect(r.hasRefundNote).toBe(false);
+  // The new context shows pending refunds without exposing the full calculation.
+  expect(r.hasRefundNote).toBe(true);
   expect(r.hasBreakdown).toBe(false);
 });
 
@@ -314,4 +314,32 @@ test('D3d no large purchases gives equal predictions; planned groceries are not 
  expect(r.pc).toBe(4000);
  expect(r.left).toBe(r.avail-500*r.days-4000);
  expect(r.other).toBe(r.left);
+});
+
+test('forecast calendar includes quiet days without changing factual balance or cash pace',async({page})=>{
+ const r=await probe(page,()=>{
+  T='2026-11-30';S.demo=false;S.simple=true;S.irreg=false;S.planCalc=null;S.dayLimit=2000;S.cur='RUB';S.payDays=[10];S.incomes=[];S.rare=[];S.noSpend=[];S.fcPlans=[];S.periods=[];
+  S.accounts=[{id:'main',type:'main',start:25000}];
+  S.entries=[2,4,6,8,14].map(i=>({id:'c'+i,type:'e',acc:'main',cat:'cafe',amt:1000,date:iso(addDays(parse(T),-i))}));
+  S.entries.push({id:'gift',type:'e',acc:'main',cat:'gift',amt:5000,date:'2026-11-26'});
+  const before=JSON.stringify(S),f=fcCalc(),cash=fcPace(),net=fcPace(true);
+  return {kn:f.kn,span:f.calendarDays,pace:net.usualPace,large:net.withLargePace,cash:cash.pace,bal:balance(),avail:f.avail,days:f.dl,left:f.usualLeft,other:f.withLargeLeft,unchanged:JSON.stringify(S)===before};
+ });
+ expect(r.kn).toBe(5);expect(r.span).toBe(14);
+ expect(r.pace).toBeCloseTo(5000/14,8);expect(r.large).toBeCloseTo(10000/14,8);
+ expect(r.cash).toBe(2000);expect(r.bal).toBe(15000);expect(r.avail).toBe(r.bal);
+ expect(r.left).toBeCloseTo(15000-5000/14*r.days,8);expect(r.other).toBeCloseTo(15000-10000/14*r.days,8);expect(r.unchanged).toBe(true);
+});
+test('forecast calendar does not dilute new users or count today twice',async({page})=>{
+ const r=await probe(page,()=>{
+  T='2026-11-30';S.demo=false;S.simple=true;S.irreg=false;S.planCalc=null;S.dayLimit=2000;S.cur='RUB';S.payDays=[10];S.incomes=[];S.rare=[];S.noSpend=[];S.fcPlans=[];S.periods=[];
+  S.accounts=[{id:'main',type:'main',start:20000}];
+  S.entries=[1,2,3,4,5,0].map(i=>({id:'c'+i,type:'e',acc:'main',cat:'cafe',amt:1000,date:iso(addDays(parse(T),-i))}));
+  const full=fcCalc();
+  S.entries=S.entries.filter(x=>x.id==='c5'||x.id==='c0');
+  const sparse=fcCalc();
+  return {full:{kn:full.kn,span:full.calendarDays,pace:full.usualPace},sparse:{kn:sparse.kn,span:sparse.calendarDays}};
+ });
+ expect(r.full).toEqual({kn:5,span:5,pace:1000});
+ expect(r.sparse).toEqual({kn:1,span:5});
 });

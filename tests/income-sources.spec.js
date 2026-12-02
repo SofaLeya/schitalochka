@@ -336,7 +336,7 @@ for(const simpleMode of [true,false]) test('compact home details fit small scree
  await link.click();await expect(details).toBeVisible();
  await expect(link).toHaveAttribute('aria-haspopup','dialog');
  await expect(page.locator('#ov .sheet')).toHaveAttribute('role','dialog');
- await expect(details.locator('h4')).toHaveText(['☀ Сегодня',simpleMode?'На завтра':'До следующего дохода','Расходы в этом месяце']);
+ await expect(details.locator('h4')).toHaveText(['☀ Сегодня',simpleMode?'На завтра':'До 25 декабря · 30 дней','Расходы в ноябре']);
  for(const label of ['Ещё можно потратить','Потрачено сегодня','План на день','В среднем за день','Потрачено за месяц',simpleMode?'Доступно завтра':'Доступно в день'])await expect(details).toContainText(label);
  await expect(details.locator('[data-a=planOpen]')).toBeVisible();
  await expect(hero.locator('.stats .fine, .stats .pbar')).toHaveCount(0);
@@ -369,6 +369,102 @@ for(const simpleMode of [true,false]) test('compact home details fit small scree
  await page.locator('#ov').click({position:{x:2,y:2}});await expect(details).toBeHidden();
  expect(await page.evaluate(()=>localStorage.getItem('podkopka-v1'))).toBe(before);
  expect(await hero.locator('.stats').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+});
+
+test.describe('Окна бюджета и свободных денег на телефоне', () => {
+ test.use({isMobile:true,hasTouch:true});
+
+ async function settle(sheet) {
+  await sheet.evaluate(async el=>{
+   await document.fonts.ready;
+   await Promise.all(el.getAnimations().map(animation=>animation.finished));
+  });
+ }
+
+ test('оба окна помещаются без прокрутки на четырёх размерах экрана',async ({page})=>{
+  await probe(page,()=>{
+   T='2026-12-02';S.demo=false;S.setup=1;S.onb=1;S.simple=false;S.irreg=false;S.cur='RUB';S.planFrom='2026-12-01';
+   S.dayLimit=1500;S.planCalc=null;S.rules=[];S.rare=[];
+   S.accounts=[{id:'a1',type:'main',start:30000},{id:'save',type:'save',name:'Отпуск',start:5000}];
+   S.incomes=[{id:'salary',name:'Зарплата',amt:40000,day:10}];
+   S.recur=[{id:'rent',name:'Интернет',amt:600,day:5,acc:'a1'}];
+   S.entries=[{id:'coffee',type:'e',cat:'cafe',amt:250,date:T,acc:'a1'}];
+   closeSheet();tab='home';render();
+  });
+  const hero=page.locator('.hero'),sheet=page.locator('#ov .wallet-detail-sheet');
+  for(const [width,height] of [[320,600],[360,640],[390,844],[412,915]]){
+   await page.setViewportSize({width,height});
+   for(const [action,title,count] of [['h_can','Твой бюджет',3],['h_bal','Свободные деньги',2]]){
+    await hero.locator(`[data-v=${action}]`).first().click();
+    await expect(sheet).toHaveAccessibleName(title);
+    await settle(sheet);
+    const blocks=sheet.locator('.wallet-detail-block');
+    await expect(blocks).toHaveCount(count);
+    const geometry=await sheet.evaluate(el=>{
+     const head=el.querySelector('.wallet-detail-head'),body=el.querySelector('.wallet-detail-body');
+     const overflow=node=>[node.scrollWidth-node.clientWidth,node.scrollHeight-node.clientHeight];
+     return {sheet:overflow(el),body:overflow(body),scrollTop:body.scrollTop,
+      headerOutside:!body.contains(head),separated:head.getBoundingClientRect().bottom<=body.getBoundingClientRect().top};
+    });
+    expect(geometry,`${title}, ${width} × ${height}`).toEqual({
+     sheet:[0,0],body:[0,0],scrollTop:0,headerOutside:true,separated:true,
+    });
+    await expect(sheet.locator('.wallet-detail-head')).toBeInViewport({ratio:1});
+    for(const block of await blocks.all())await expect(block).toBeInViewport({ratio:1});
+
+    if(action==='h_can'){
+     await expect(blocks.locator('h4')).toHaveText(['☀ Сегодня','До 10 декабря · 8 дней','Расходы в декабре']);
+     await expect(sheet.locator('.wd-month-grid > div')).toHaveCount(2);
+     await expect(sheet.locator('.wallet-detail-block .pbar')).toBeVisible();
+     const [remaining,spent,plan]=await sheet.locator('.wd-row:has(.wd-big), .wd-today-grid > *').evaluateAll(elements=>
+      elements.map(el=>[...el.children].map(child=>child.getBoundingClientRect().toJSON())));
+     expect(remaining[0].right).toBeLessThan(remaining[1].left);
+     expect(remaining[0].bottom).toBeGreaterThan(remaining[1].top);
+     expect(spent[1].right).toBeLessThan(plan[1].left);
+     expect(spent[1].top).toBeCloseTo(plan[1].top,0);
+    }
+    await sheet.getByRole('button',{name:'Закрыть'}).click();
+    await expect(sheet).toBeHidden();
+   }
+  }
+  await hero.getByRole('button',{name:'Подробнее'}).click();
+  const help=sheet.getByText('О дневном бюджете',{exact:true});
+  await help.click();
+  await expect(sheet.getByText(/учтены платежи и поступления/)).toBeVisible();
+  await sheet.getByRole('button',{name:'Изменить план на день'}).click();
+  await expect(page.locator('#ov .sheet h3')).toHaveText('План трат на день');
+ });
+
+ test('при длинных суммах и крупном тексте прокручивается только содержимое',async ({page})=>{
+  await page.setViewportSize({width:320,height:400});
+  await probe(page,()=>{
+   T='2026-12-02';S.demo=false;S.setup=1;S.onb=1;S.simple=false;S.irreg=false;S.cur='RUB';S.planFrom='2026-12-01';
+   S.dayLimit=123456789012;S.planCalc=null;S.rules=[];S.rare=[];
+   S.accounts=[{id:'a1',type:'main',start:12345678901234}];
+   S.incomes=[{id:'salary',name:'Зарплата',amt:40000,day:10}];
+   S.recur=[{id:'rent',name:'Обязательный платёж',amt:500,day:5,acc:'a1',cur:'USD'}];
+   S.entries=[{id:'expense',type:'e',cat:'cafe',amt:1234567890123,date:T,acc:'a1'}];
+   S.mrate={};RT=null;
+   localStorage.setItem('sch-big','1');bigApply();closeSheet();tab='home';render();
+  });
+  await page.locator('.home-detail-link').click();
+  const sheet=page.getByRole('dialog',{name:'Твой бюджет'}),body=sheet.getByRole('region');
+  await settle(sheet);
+  await expect(sheet.locator('[data-fx=approx]')).toBeVisible();
+  const header=sheet.locator('header'),start=await header.boundingBox();
+  await body.evaluate(el=>el.scrollTop=el.scrollHeight);
+  expect(await header.boundingBox()).toEqual(start);
+  await expect(sheet.getByRole('button',{name:'Закрыть'})).toBeInViewport({ratio:1});
+  await expect(body.getByText('Какие траты учтены',{exact:true})).toBeInViewport({ratio:1});
+  expect(await body.evaluate(el=>{
+   const bounds=el.getBoundingClientRect(),last=el.querySelector('[data-wallet-section=month] summary');
+   const rect=last.getBoundingClientRect();
+   return {scrolled:el.scrollTop>0,horizontal:el.scrollWidth-el.clientWidth,sheetScroll:el.closest('.sheet').scrollTop,
+    reachable:rect.top>=bounds.top&&rect.bottom<=bounds.bottom&&last.contains(document.elementFromPoint(rect.left+10,(rect.top+rect.bottom)/2))};
+  })).toEqual({scrolled:true,horizontal:0,sheetScroll:0,reachable:true});
+  await sheet.getByRole('button',{name:'Закрыть'}).click();
+  await expect(sheet).toBeHidden();
+ });
 });
 
 test('compact mode switch and help use the same names on small screens',async ({page})=>{

@@ -403,11 +403,13 @@ test.describe('Окна бюджета и свободных денег на т�
     const geometry=await sheet.evaluate(el=>{
      const head=el.querySelector('.wallet-detail-head'),body=el.querySelector('.wallet-detail-body');
      const overflow=node=>[node.scrollWidth-node.clientWidth,node.scrollHeight-node.clientHeight];
-     return {sheet:overflow(el),body:overflow(body),scrollTop:body.scrollTop,
+     const amount=document.createRange();
+     amount.selectNodeContents(body.querySelector('.wd-big'));
+     return {sheet:overflow(el),body:overflow(body),scrollTop:body.scrollTop,amountLines:amount.getClientRects().length,
       headerOutside:!body.contains(head),separated:head.getBoundingClientRect().bottom<=body.getBoundingClientRect().top};
     });
     expect(geometry,`${title}, ${width} × ${height}`).toEqual({
-     sheet:[0,0],body:[0,0],scrollTop:0,headerOutside:true,separated:true,
+     sheet:[0,0],body:[0,0],scrollTop:0,amountLines:1,headerOutside:true,separated:true,
     });
     await expect(sheet.locator('.wallet-detail-head')).toBeInViewport({ratio:1});
     for(const block of await blocks.all())await expect(block).toBeInViewport({ratio:1});

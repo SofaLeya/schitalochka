@@ -743,6 +743,56 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .wallet-detail .wd-month-grid b{display:block;font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere;margin-top:4px}
 .wallet-detail .wd-group-label{margin:8px 0 0;font-weight:700}
 
+
+/* Compact financial sheets use the available viewport, not a particular device model.
+   Never scale text or the whole dialog via transform: keep controls and amounts readable. */
+.sheet.fc-magic,.sheet.wallet-budget-sheet{max-height:calc(100% - 12px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overscroll-behavior:contain}
+.sheet.fc-magic{gap:7px;padding:12px clamp(9px,3vw,16px) 10px}
+.sheet.fc-magic .fc-heading{font-size:clamp(28px,8.5vw,39px);line-height:1}
+.sheet.fc-magic .fc-heading:first-child{padding-block:3px;margin-block:0}
+.sheet.fc-magic .fc-heading:first-child::before{top:-7px}
+.fc-celestial{font-size:17px;margin:0 0 4px;gap:12px}
+.fc-period{display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:2px 6px;line-height:1.2}
+.fc-period .fc-date,.fc-period .fc-until{font-size:clamp(12px,3.8vw,16px);line-height:1.2;margin:0}
+.fc-context{padding:6px 9px;gap:2px;line-height:1.25}
+.fc-context-row b{flex:0 1 auto;overflow-wrap:anywhere}
+.fc-context-row span{flex:1}
+.fc-card{width:100%;aspect-ratio:326/510;max-height:var(--fc-card-cap,none)}
+.fc-front{grid-template-rows:minmax(0,76%) minmax(0,24%)}
+.fc-back{grid-template-rows:minmax(0,76%) minmax(0,24%)}
+.fc-value{min-height:0}
+.fc-whisper{padding:0 4px;font-size:12px;line-height:1.25}
+.fc-whisper b{font-size:18px;margin-bottom:2px}
+.fc-whisper p{min-height:3.75em}
+.sheet.fc-magic details.fc-future>summary{padding:6px 0;font-size:clamp(22px,6.6vw,29px)}
+.fc-future-icon{height:30px;width:30px}
+.sheet.fc-magic .fc-close{margin:0}
+.sheet.fc-magic .fc-close .btn{min-height:40px;padding:8px 12px;font-size:15px}
+.sheet.wallet-budget-sheet{padding:0 12px calc(10px + env(safe-area-inset-bottom,0px));gap:0}
+.wallet-budget-sheet .wallet-detail{gap:6px;line-height:1.25;font-size:14px}
+.wallet-budget-sheet .wallet-detail-head{top:0;margin-inline:-12px;padding:8px 12px 4px;background:var(--bg);z-index:3;gap:6px}
+.wallet-budget-sheet .wallet-detail-head h3{font-size:18px}
+.wallet-budget-sheet .wallet-detail-close{width:40px;height:40px}
+.wallet-budget-sheet .wallet-detail-block{padding:9px 10px;gap:5px;border-radius:12px}
+.wallet-budget-sheet .wallet-detail-block h4{font-size:14px;line-height:1.2}
+.wallet-budget-sheet .wallet-detail .wd-row{gap:6px}
+.wallet-budget-sheet .wallet-detail .wd-row>b{flex:0 1 auto;overflow-wrap:anywhere}
+.wallet-budget-sheet .wallet-detail .wd-big{font-size:clamp(22px,6.7vw,29px);line-height:1.1}
+.wallet-budget-sheet .wallet-detail .fine{font-size:12px;line-height:1.25}
+.wallet-budget-sheet .wallet-detail .wd-note{line-height:1.25}
+.wallet-budget-sheet .wallet-detail .budget-plan{padding:4px 0;min-height:28px}
+.wallet-budget-sheet .wallet-detail .wd-month-grid{gap:8px}
+.wallet-budget-sheet .wallet-detail .wd-month-grid b{font-size:clamp(17px,5vw,23px);line-height:1.15;margin-top:3px}
+.wallet-budget-sheet .wallet-detail .wd-bar,.wallet-budget-sheet .wallet-detail .pbar{height:4px}
+.wallet-budget-sheet .wd-today-remaining{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.wallet-budget-sheet .wd-today-remaining strong{text-align:right}
+@media(min-height:850px){.sheet.fc-magic{gap:10px;padding-block:16px 14px}.wallet-budget-sheet .wallet-detail{gap:9px}.wallet-budget-sheet .wallet-detail-block{gap:7px;padding:12px}}
+/* Respect explicit large-text mode; extra content may scroll rather than be clipped. */
+.bigtext .wallet-budget-sheet .wallet-detail{font-size:17px}
+.bigtext .wallet-budget-sheet .wallet-detail .fine,.bigtext .wallet-budget-sheet .wallet-detail-block h4{font-size:15px}
+.bigtext .fc-whisper,.bigtext .fc-context,.bigtext .fc-period .fc-date,.bigtext .fc-period .fc-until{font-size:15px}
+@media(max-height:430px) and (orientation:landscape){.sheet.fc-magic,.sheet.wallet-budget-sheet{max-height:calc(100% - 8px)}}
+
 </style>
 
 <div id="app"></div>
@@ -2146,17 +2196,18 @@ function fcContextHtml(f){
 function fcWhisperText(f,revealed){
   if(!revealed)return 'Открой обе карты, чтобы узнать подсказку.';
   var u=f.usualLeft,v=f.withLargeLeft,near=function(n){return fcResultText(n)==='примерно в ноль'};
-  if(u<0&&!near(u))return 'Даже без крупных покупок денег может не хватить. Попробуй немного снизить ежедневные траты.';
-  if(near(u))return 'Без крупных покупок можно дотянуть до выплаты, но запас почти не останется.';
+  if(u<0&&!near(u))return 'Даже без крупных покупок денег может не хватить. Снизь темп трат.';
+  if(near(u))return 'Без крупных покупок должно хватить, но почти без запаса.';
   if(v<0&&!near(v))return 'Если обойтись без крупных покупок, денег должно хватить до выплаты.';
-  if(near(v))return 'На обычные покупки денег хватит, но крупные траты могут оставить тебя без запаса.';
-  if(f.withLargePace===f.usualPace)return 'При привычном темпе должен остаться запас. Новые крупные покупки могут изменить предсказание.';
+  if(near(v))return 'На обычные покупки хватит, а крупные траты могут съесть запас.';
+  if(f.withLargePace===f.usualPace)return 'При привычном темпе останется запас. Крупные покупки могут изменить прогноз.';
   return 'При привычном темпе денег должно хватить даже с крупными покупками.';
 }
 function fcWhisperRefresh(f){
   var el=document.querySelector('#ov .fc-whisper p');if(!el)return;
   f=f||fcCalc();if(!f)return;
   el.textContent=fcWhisperText(f,!!(sh&&sh.fcCards&&sh.fcCards.usual&&sh.fcCards.large));
+  fitForecastCards();
 }
 function fcSheet(){
   var f=fcCalc(),h='<h3>🔮 Предсказание</h3>',foot='<div class="btns"><button type="button" class="btn" data-a="close">Понятно</button></div>';
@@ -2177,8 +2228,8 @@ function fcSheet(){
     body='<div class="fc-cards">'+fcCard('usual','Вдали от',f.usualLeft)+fcCard('large','Во власти',f.withLargeLeft)+'</div>';
   }
   h='<h3 class="fc-heading" id="fc-title"><span class="fc-celestial" aria-hidden="true"><span>☾</span>✦<span>☽</span></span>Предсказание</h3>'+
-    '<p class="fc-date">Сколько останется к '+dt+'?</p><div class="fc-sparks" aria-hidden="true"><i>✦</i><i>·</i><i>✧</i></div>';
-  var days=diffDays(T,f.nd),until='<p class="fc-until">До выплаты: '+days+' '+plw(days,'день','дня','дней')+'</p>';
+    '<div class="fc-sparks" aria-hidden="true"><i>✦</i><i>·</i><i>✧</i></div>';
+  var days=diffDays(T,f.nd),until='<div class="fc-period"><p class="fc-date">Остаток к '+dt+'</p><p class="fc-until">· '+days+' '+plw(days,'день','дня','дней')+'</p></div>';
   var context='<div class="fc-context">'+fcContextHtml(f)+'</div>';
   var whisper=f.kn>=5&&!f.fxGap?'<div class="fc-whisper"><b>✧ Шёпот судьбы ✧</b><p aria-live="polite">'+esc(fcWhisperText(f,!!(sh.fcCards&&sh.fcCards.usual&&sh.fcCards.large)))+'</p></div>':'';
   openSheet(h+until+context+body+whisper+fcFutureHtml(f)+foot.replace('class="btns"','class="btns fc-close"'));
@@ -2186,7 +2237,26 @@ function fcSheet(){
   sheet.classList.add('fc-magic');
   fcApplyFutureTheme();
   sheet.setAttribute('aria-labelledby','fc-title');
+  fitForecastCards();
+  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){if(sheet.isConnected)fitForecastCards()});
 }
+// Keep the natural compact card size when it fits. On short screens reduce only
+// the card height, preserving the PNG's aspect via object-fit:contain.
+// Expanded "Что грядёт" and accessibility/very short layouts may scroll.
+function fitForecastCards(){
+  var sheet=document.querySelector('#ov .sheet.fc-magic');if(!sheet)return;
+  var cards=sheet.querySelector('.fc-cards'),future=sheet.querySelector('.fc-future');if(!cards||!cards.offsetHeight)return;
+  if(future&&future.open)return;
+  sheet.style.removeProperty('--fc-card-cap');
+  var overflow=sheet.scrollHeight-sheet.clientHeight;
+  if(overflow>1){
+    var natural=cards.offsetHeight,minH=Math.min(natural,Math.max(150,Math.ceil(cards.clientWidth/2*.95)));
+    sheet.style.setProperty('--fc-card-cap',Math.max(minH,natural-overflow-2)+'px');
+  }
+}
+window.addEventListener('resize',fitForecastCards);
+if(window.visualViewport)window.visualViewport.addEventListener('resize',fitForecastCards);
+document.addEventListener('toggle',function(e){if(e.target.matches&&e.target.matches('#ov .fc-future')&&!e.target.open)fitForecastCards()},true);
 // Меняем только палитру PNG. Индексы пикселей и прозрачность остаются из исходного файла.
 var fcIconSources=new Map(),fcIconVariants=new Map();
 function fcTintPng(source,accent){
@@ -3685,22 +3755,22 @@ function homeBalanceHelp(){
 function homeBudgetDetails(pd,spent,left,metrics){
   var lim=dayLimit(),tom=homeTomorrowBudget(pd),tomorrow=pd?(tom==null?'Ждём доход':money(tom)):(tom==null?'Не задан план':money(tom));
   var line=walletDetailLine,plan='<button type="button" class="budget-plan" data-a="planOpen" aria-label="Изменить план на день">'+(lim>0?money(lim):'Задать')+'</button>';
-  var h=walletDetailHead('Твой бюджет')+'<section class="wallet-detail-block" data-wallet-section="today"><h4>☀ Сегодня</h4><span class="fine">Ещё можно потратить</span><strong class="wd-big">'+(left==null?'Не задан план':money(left))+'</strong>'+
+  var h=walletDetailHead('Твой бюджет')+'<section class="wallet-detail-block" data-wallet-section="today"><h4>☀ Сегодня</h4><div class="wd-today-remaining"><span class="fine">Ещё можно потратить</span><strong class="wd-big">'+(left==null?'Не задан план':money(left))+'</strong></div>'+
     (lim>0?'<div class="wd-bar" aria-hidden="true"><i style="width:'+Math.min(100,Math.max(0,spent/lim*100))+'%"></i></div>':'')+line('Потрачено сегодня',money(spent))+line('План на день',plan)+'</section>';
   h+='<section class="wallet-detail-block" data-wallet-section="income"><h4>'+(pd?'До следующего дохода':'На завтра')+'</h4>';
   if(pd){
     var n=pd.days,word=n%100>=11&&n%100<=14?'дней':n%10===1?'день':n%10>=2&&n%10<=4?'дня':'дней';
-    h+='<p class="fine wd-note">'+(pd.waitingToday?'Доход сегодня ещё не отмечен.':'До '+dlabel(pd.nextIn)+' · '+n+' '+word)+'</p>'+line('Доступно в день',money(Math.max(0,pd.val)))+'<p class="fine wd-note">С учётом будущих платежей до дохода.</p>';
+    h+='<p class="fine wd-note">'+(pd.waitingToday?'Доход сегодня ещё не отмечен.':'До '+dlabel(pd.nextIn)+' · '+n+' '+word)+'</p>'+line('Доступно в день',money(Math.max(0,pd.val)))+'<p class="fine wd-note">С учётом платежей и поступлений.</p>';
     if(pd.due!==0)h+=line('Будущие платежи',money(pd.due));
     if(pd.val<0)h+='<p class="fine wd-note">Может не хватить '+money(-pd.val*pd.days)+'. Проверь платежи.</p>';
     var fxn=recurFxNotes();
     if(fxn.miss.length)h+='<p class="fine wd-note" data-fx="gap">Расчёт неполный: нет курса для обязательного платежа в другой валюте. Дневной бюджет может быть завышен.</p>';
     else if(fxn.approx.length)h+='<p class="fine wd-note" data-fx="approx">Обязательные платежи в другой валюте считаются по примерному курсу.</p>';
   }
-  h+=line(pd?'На завтра':'Доступно завтра',tomorrow)+(pd&&tom!=null?'<p class="fine wd-note">Если сегодня больше ничего не покупать и не будет новых поступлений.</p>':'')+'</section>';
+  h+=line(pd?'На завтра':'Доступно завтра',tomorrow)+(pd&&tom!=null?'<p class="fine wd-note">Если сегодня без новых трат и поступлений.</p>':'')+'</section>';
   if(metrics){
     h+='<section class="wallet-detail-block" data-wallet-section="month"><h4>Расходы в этом месяце</h4><div class="wd-month-grid"><div><span class="fine">В среднем за день</span><b>'+money(metrics.avg)+'</b></div><div><span class="fine">Потрачено за месяц</span><b>'+money(metrics.total)+'</b></div></div>'+planBar(metrics.avg)+
-      '<p class="fine wd-note">Траты на жизнь с начала месяца с учётом возвратов. Среднее включает дни без покупок и сегодняшний день.</p>'+
+      '<p class="fine wd-note">Траты на жизнь за вычетом возвратов. Среднее - с начала месяца, включая дни без трат и сегодня.</p>'+
       (metrics.extra>0?line('Отдельные траты',money(metrics.extra)):'')+(metrics.irrNote?'<p class="fine wd-note">'+metrics.irrNote+'</p>':'')+'</section>';
   }
   return '<template id="tip_h_can"><div class="wallet-detail">'+h+'</div></template>';
@@ -3709,8 +3779,9 @@ function walletDetailOpen(id,section){
   var t=document.getElementById('tip_'+id);if(!t)return;
   sh={walletDetail:id};openSheet(t.innerHTML);
   var sheet=document.querySelector('#ov .sheet');if(!sheet)return;
+  if(id==='h_can')sheet.classList.add('wallet-budget-sheet');
   sheet.scrollTop=0;
-  if(section){var target=sheet.querySelector('[data-wallet-section="'+section+'"]');if(target)sheet.scrollTop=Math.max(0,target.getBoundingClientRect().top-sheet.getBoundingClientRect().top+sheet.scrollTop-(sheet.querySelector('.wallet-detail-head').offsetHeight+24))}
+  if(section&&sheet.scrollHeight>sheet.clientHeight+1){var target=sheet.querySelector('[data-wallet-section="'+section+'"]');if(target)sheet.scrollTop=Math.max(0,target.getBoundingClientRect().top-sheet.getBoundingClientRect().top+sheet.scrollTop-(sheet.querySelector('.wallet-detail-head').offsetHeight+24))}
   var close=sheet.querySelector('.wallet-detail-close');if(close)try{close.focus({preventScroll:true})}catch(e){}
 }
 function homeHeroHead(){return '<div class="hero-head"><span class="lbl hero-balance-label"><span>Свободные деньги</span><button type="button" class="ibtn" data-a="walletDetail" data-v="h_bal" aria-label="Из чего складываются свободные деньги" aria-haspopup="dialog">i</button></span><button type="button" class="fine home-detail-link" data-a="walletDetail" data-v="h_can" aria-haspopup="dialog">Подробнее</button></div>'}

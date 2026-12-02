@@ -19,7 +19,7 @@ async function main(){
   await page.clock.setFixedTime(new Date('2026-11-26T10:00:00+03:00'));
   await page.goto('http://127.0.0.1:8765/index.html');
   await page.locator('[data-a=onbNext]').click();
-  await page.locator('#ob_bal').fill('40000');
+  await page.locator('#ob_bal').fill('28000');
   await page.locator('[data-a=onbNext]').click();
   await page.locator('#ob_lim').fill('1500');
   await page.locator('[data-a=onbNext]').click();
@@ -29,11 +29,11 @@ async function main(){
     const iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
     const ago=n=>{let t=new Date();t.setDate(t.getDate()-n);return iso(t)};
     Object.assign(d,{demo:false,simple:false,irreg:false,unameAsked:1,cur:'RUB',planFrom:ago(0),payDays:[10,25],noSpend:[],rare:[],
-      accounts:[{id:'a1',type:'main',name:'Основная карта',start:40000},{id:'a2',type:'save',name:'Отпуск',start:24000},{id:'a3',type:'save',name:'Подушка',start:35000}],
-      incomes:[{id:'i1',name:'Аванс',day:10,amt:40000},{id:'i2',name:'Зарплата',day:25,amt:50000}],
-      rules:[{id:'r1',name:'На отпуск',acc:'a2',amt:5000,day:10},{id:'r2',name:'Подушка',acc:'a3',amt:3000,day:25}],
+      accounts:[{id:'a1',type:'main',name:'Основная карта',start:28000},{id:'a2',type:'save',name:'Отпуск',start:6000},{id:'a3',type:'save',name:'Подушка',start:9000}],
+      incomes:[{id:'i1',name:'Аванс',day:10,amt:15000},{id:'i2',name:'Зарплата',day:25,amt:15000}],
+      rules:[{id:'r1',name:'На отпуск',acc:'a2',amt:2000,day:10},{id:'r2',name:'Подушка',acc:'a3',amt:1000,day:25}],
       recur:[{id:'p1',name:'Интернет',amt:650,day:3,cat:'conn'},{id:'p2',name:'Подписка',amt:450,day:8,cat:'subs'}],
-      fcPlans:[{id:'fp1',cat:'prod',amt:3000,wd:1,half:true}],
+      fcPlans:[{id:'fp1',cat:'prod',amt:1500,wd:1,half:true}],
       entries:[]});
     const examples=[['prod','Продукты',780],['cafe','Кофе и обед',430],['trans','Транспорт',180],['home','Для дома',360],['cafe','Ужин',650],['prod','Продукты',920],['health','Аптека',410]];
     for(let i=0;i<14;i++){const [cat,note,amt]=examples[i%examples.length];d.entries.push({id:'e'+i,type:'e',amt,cat,note,date:ago(i+1),acc:'a1',cls:i%3===0?'mind':'need'});}
@@ -61,6 +61,8 @@ async function main(){
   await page.locator('.hero').waitFor();
   const theme=await page.locator('html').getAttribute('data-pet');
   if(theme!=='fluff')throw Error('Expected violet fluff theme, got '+theme);
+  const pet=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).pet);
+  if(pet.kind!=='fluff'||pet.bg!==2)throw Error('Expected purple monster and space background');
   const balance=await page.locator('.hero .big').evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);return r.getClientRects().length});
   if(balance>1)throw Error('Wallet balance wraps: '+balance);
   await shot('01-wallet');

@@ -349,6 +349,13 @@ for(const simpleMode of [true,false]) test('compact home details fit small scree
  expect(geometry.top,JSON.stringify(geometry)).toBeGreaterThanOrEqual(-1);
  expect(geometry.bottom,JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.viewport+1);
  expect(geometry.scrollWidth,JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.width+1);
+ for(const [width,height] of [[320,600],[360,740],[390,844]]){
+   await page.setViewportSize({width,height});
+   await expect.poll(()=>sheet.evaluate(el=>Math.max(el.scrollHeight-el.clientHeight,el.scrollWidth-el.clientWidth))).toBeLessThanOrEqual(1);
+   await expect(details.locator('.wallet-detail-head')).toBeInViewport({ratio:1});
+   for(const block of await details.locator('.wallet-detail-block').all())await expect(block).toBeInViewport({ratio:1});
+ }
+ await page.setViewportSize({width:320,height:640});
  await details.locator('[data-a=close]').click();await expect(details).toBeHidden();
  for(const [index,section] of [[0,'today'],[1,'month'],[2,'month']]){
    const tile=hero.locator('.stats > button').nth(index);

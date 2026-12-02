@@ -258,7 +258,7 @@ for(const simpleMode of [true,false]) test('compact home details fit small scree
   S.accounts=[{id:'a1',name:'Основная карта',type:'main',start:10000},{id:'save-test',name:'Отпуск',type:'save',start:3000}];closeSheet();save();tab='home';render();
  });
  if(!simpleMode)await page.locator('[data-a=setMode][data-v=full]').click();
- const hero=page.locator('.hero').first(),details=hero.locator('#tip_h_can'),link=hero.locator('.home-detail-link');
+ const hero=page.locator('.hero').first(),details=page.locator('#ov .wallet-detail'),link=hero.locator('.home-detail-link');
  await expect(hero.locator('.stats > .stat')).toHaveCount(3);
  await expect(details).toBeHidden();
  await expect(hero.locator('[data-a=fcOpen]')).toBeVisible();
@@ -332,19 +332,41 @@ for(const simpleMode of [true,false]) test('compact home details fit small scree
   expect(header).toEqual({separated:true,rightAligned:true,oneLine:true,fit:true});
  }
  await page.setViewportSize({width:320,height:640});
+ const heroHeight=await hero.evaluate(el=>el.getBoundingClientRect().height);
  await link.click();await expect(details).toBeVisible();
- await expect(link).toHaveAttribute('aria-expanded','true');
- expect(await hero.locator('.stats').evaluate(el=>!!(el.compareDocumentPosition(document.getElementById('tip_h_can'))&Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-
- const labels=await details.locator('.row .grow').allTextContents();
- expect(labels).toEqual(['План','Потрачено сегодня','Осталось','На завтра',...(simpleMode?[]:['Доступно в день']),'В среднем за день','Потрачено за месяц']);
+ await expect(link).toHaveAttribute('aria-haspopup','dialog');
+ await expect(page.locator('#ov .sheet')).toHaveAttribute('role','dialog');
+ await expect(details.locator('h4')).toHaveText(['☀ Сегодня',simpleMode?'На завтра':'До следующего дохода','Расходы в этом месяце']);
+ for(const label of ['Ещё можно потратить','Потрачено сегодня','План на день','В среднем за день','Потрачено за месяц',simpleMode?'Доступно завтра':'Доступно в день'])await expect(details).toContainText(label);
  await expect(details.locator('[data-a=planOpen]')).toBeVisible();
- await expect(hero.locator('.stats .fine, .stats .pbar, .stats [data-a]')).toHaveCount(0);
- await expect(details.locator('.budget-period')).toHaveCount(simpleMode?0:1);
- expect(await details.evaluate(el=>el.getBoundingClientRect().height)).toBeLessThan(250);
- await link.click();await expect(details).toBeHidden();
- await hero.locator('[data-a=tip][data-v=h_bal]').click();
- await expect(hero.locator('#tip_h_bal')).toContainText('Отпуск');await expect(hero.locator('#tip_h_bal')).toContainText('не входит');
+ await expect(hero.locator('.stats .fine, .stats .pbar')).toHaveCount(0);
+ await expect(hero.locator('.stats > button[data-a=walletDetail]')).toHaveCount(3);
+ expect(await hero.evaluate(el=>el.getBoundingClientRect().height)).toBe(heroHeight);
+ const sheet=page.locator('#ov .sheet');
+ // The sheet enters from below the viewport; check its settled geometry, not an animation frame.
+ await sheet.evaluate(async el=>{await Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})))});
+ const geometry=await sheet.evaluate(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,viewport:innerHeight,width:el.clientWidth,scrollWidth:el.scrollWidth}});
+ expect(geometry.top,JSON.stringify(geometry)).toBeGreaterThanOrEqual(-1);
+ expect(geometry.bottom,JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.viewport+1);
+ expect(geometry.scrollWidth,JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.width+1);
+ await details.locator('[data-a=close]').click();await expect(details).toBeHidden();
+ for(const [index,section] of [[0,'today'],[1,'month'],[2,'month']]){
+   const tile=hero.locator('.stats > button').nth(index);
+   await expect(tile).toHaveAttribute('data-k',section);
+   await tile.click();await expect(details.locator('[data-wallet-section='+section+']')).toBeInViewport();
+   await details.locator('[data-a=close]').click();await expect(details).toBeHidden();
+ }
+ await hero.locator('[data-a=walletDetail][data-v=h_bal]').click();
+ await expect(details.locator('h3')).toHaveText('Свободные деньги');
+ await expect(details).toContainText('Основная карта');
+ await expect(details).toContainText('Копилки');
+ await expect(details).toContainText('3 000 ₽');
+ const fold=details.locator('details');
+ await expect(fold).not.toHaveAttribute('open','');
+ await expect(fold.getByText('Отпуск',{exact:true})).toBeHidden();
+ await fold.locator('summary').click();await expect(fold.getByText('Отпуск',{exact:true})).toBeVisible();
+ expect(await hero.evaluate(el=>el.getBoundingClientRect().height)).toBe(heroHeight);
+ await page.locator('#ov').click({position:{x:2,y:2}});await expect(details).toBeHidden();
  expect(await page.evaluate(()=>localStorage.getItem('podkopka-v1'))).toBe(before);
  expect(await hero.locator('.stats').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
 });
@@ -411,7 +433,7 @@ test('calculated daily availability remains distinct from the configured plan an
   const pd={val:1234,days:9,nextIn:'2026-12-04',due:0,waitingToday:false};
   const html=homeBudgetDetails(pd,257,977);
   const doc=new DOMParser().parseFromString(html,'text/html');
-  const value=Array.from(doc.querySelectorAll('.row')).find(row=>row.querySelector('.grow').textContent==='Доступно в день').querySelector('b').textContent;
+  const value=Array.from(doc.querySelector('template').content.querySelectorAll('.wd-row')).find(row=>row.querySelector('span').textContent==='Доступно в день').querySelector('b').textContent;
   const shortage=homeBudgetDetails({...pd,val:-100},257,0);
   const simple=homeBudgetDetails(null,257,977);
   return {value,expected:money(1234),shortage,simple,unchanged:JSON.stringify(S)===before};

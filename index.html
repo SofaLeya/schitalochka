@@ -739,30 +739,44 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 
 
 
-/* Wallet details: use the existing theme-aware bottom sheet, not inline help. */
+/* Keep the title and close button above the scrollable wallet details. */
 .hero button.stat{font:inherit;color:inherit;border:0;cursor:pointer;width:100%;margin:0}
 .hero button.stat:focus-visible,.wallet-detail button:focus-visible,.wallet-detail summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.wallet-detail{display:flex;flex-direction:column;gap:10px;min-width:0}
-.wallet-detail-head{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;align-items:center;justify-content:space-between;gap:12px}
-.wallet-detail-head h3{margin:0;flex:1}
+.sheet.wallet-detail-sheet{
+  padding:0;gap:0;overflow:hidden;overflow:clip;
+  --wallet-top:max(12px,env(safe-area-inset-top,0px));
+  max-height:calc(100% - var(--wallet-top));
+  max-height:calc(min(100%,100dvh) - var(--wallet-top));
+  margin-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px);
+}
+.wallet-detail{display:flex;flex-direction:column;min-width:0;min-height:0}
+.wallet-detail-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px 4px}
+.wallet-detail-head h3{margin:0;flex:1;cursor:grab;touch-action:none;user-select:none;overflow-wrap:anywhere}
 .wallet-detail-close{font-size:23px;line-height:1;width:40px;height:40px;border-radius:12px;background:var(--surface);color:inherit;flex:none}
-.wallet-detail-block{background:var(--surface);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
-.wallet-detail-block h4{font-size:15px;margin:0;font-weight:800}
-.wallet-detail .wd-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
-.wallet-detail .wd-row>span{min-width:0;overflow-wrap:anywhere}
-.wallet-detail .wd-row>b{flex:0 1 auto;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.wallet-detail .wd-big{font-size:clamp(23px,7vw,32px);font-weight:800;line-height:1.15;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.wallet-detail .wd-note{margin:0;line-height:1.35}
-.wallet-detail .wd-fold{padding:10px 0 0;margin-top:3px;border-top:1px solid var(--line)}
-.wallet-detail .wd-fold summary{cursor:pointer;color:var(--accent);font-weight:700;line-height:1.4;padding-bottom:4px}
-.wallet-detail .wd-fold .wd-row{padding-top:7px}
-.wallet-detail .budget-plan{font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:4px 0;cursor:pointer}
+.wallet-detail-body{
+  position:relative;min-height:0;overflow:auto;overscroll-behavior:contain;
+  display:flex;flex-direction:column;gap:6px;padding:4px 12px calc(10px + env(safe-area-inset-bottom,0px));
+}
+.wallet-detail-body:focus-visible{outline-offset:-2px}
+.wallet-detail-block{flex:none;background:var(--surface);border-radius:14px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;min-width:0;line-height:1.3}
+.wallet-detail-block h4{font-size:15px;margin:0;font-weight:800;overflow-wrap:anywhere}
+.wallet-detail .wd-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.wallet-detail .wd-row>span,.wallet-detail .wd-row>b,.wallet-detail .wd-row>strong{min-width:0;overflow-wrap:anywhere}
+.wallet-detail .wd-row>b,.wallet-detail .wd-row>strong{flex:none;max-width:62%;text-align:right;font-variant-numeric:tabular-nums}
+.wallet-detail .wd-big{font-size:clamp(23px,7vw,32px);font-weight:800;line-height:1.15}
+.wallet-detail .wd-note{margin:0;line-height:1.35;overflow-wrap:anywhere}
+.wallet-detail .wd-fold{padding-top:4px;border-top:1px solid var(--line)}
+.wallet-detail .wd-fold summary{cursor:pointer;color:var(--accent);font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.wallet-detail .wd-fold[open]>*:not(summary){margin-top:4px}
+.wallet-detail .wd-today-grid,.wallet-detail .wd-month-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wallet-detail .wd-today-grid>*{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:1px;min-width:0;overflow-wrap:anywhere}
+.wallet-detail .wd-today-grid .budget-plan{align-items:flex-end;text-align:right;min-height:44px;font:inherit;color:inherit;line-height:inherit}
+.wallet-detail .budget-plan b{text-decoration:underline;text-underline-offset:3px}
 .wallet-detail .wd-bar{height:6px;border-radius:6px;background:var(--line);overflow:hidden}
 .wallet-detail .wd-bar i{display:block;height:100%;background:var(--accent);border-radius:6px}
 .wallet-detail .pbar{display:block;height:5px;border-radius:4px;background:var(--line);overflow:hidden}.wallet-detail .pbar i{display:block;height:100%;border-radius:4px}
-.wallet-detail .wd-month-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.wallet-detail .wd-month-grid b{display:block;font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere;margin-top:4px}
-.wallet-detail .wd-group-label{margin:8px 0 0;font-weight:700}
+.wallet-detail .wd-month-grid b{display:block;font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere;margin-top:2px}
+.wallet-detail .wd-group-label{font-weight:700}
 
 </style>
 
@@ -3693,45 +3707,57 @@ function monsterCard(me,net,dnum){
 }
 function oneNote(){return newsNote()||backupNote()||''}
 function walletDetailLine(label,value){return '<div class="wd-row"><span>'+label+'</span><b>'+value+'</b></div>'}
-function walletDetailHead(title){return '<div class="wallet-detail-head"><h3>'+title+'</h3><button type="button" class="wallet-detail-close" data-a="close" aria-label="Закрыть">×</button></div>'}
+function walletDetailTemplate(id,title,content){
+  return '<template id="tip_'+id+'"><div class="wallet-detail">'+
+    '<header class="wallet-detail-head"><h3 id="wallet-detail-title">'+title+'</h3><button type="button" class="wallet-detail-close" data-a="close" aria-label="Закрыть">×</button></header>'+
+    '<div class="wallet-detail-body" role="region" aria-labelledby="wallet-detail-title" tabindex="0">'+content+'</div></div></template>';
+}
 function homeBalanceHelp(){
   var all=activeAccounts(),live=all.filter(isLive),excluded=all.filter(function(a){return !isLive(a)});
   var groups=[['Копилки',excluded.filter(function(a){return a.type==='save'})],['Другие карты',excluded.filter(function(a){return a.type!=='save'&&a.type!=='debt'})],['Долги',excluded.filter(function(a){return a.type==='debt'})]].filter(function(g){return g[1].length});
   function accountLine(a){return walletDetailLine(esc(a.type==='main'?(a.name||'Основная карта'):accName(a)),money(accBal(a)))}
-  var h=walletDetailHead('Свободные деньги')+'<section class="wallet-detail-block"><span class="fine">Доступно на повседневные покупки</span><strong class="wd-big">'+money(balance())+'</strong>'+live.map(accountLine).join('')+'</section>';
+  var h='<section class="wallet-detail-block"><div class="wd-row"><span class="fine">Доступно на повседневные покупки</span><strong class="wd-big">'+money(balance())+'</strong></div>'+live.map(accountLine).join('')+'</section>';
   if(groups.length){h+='<section class="wallet-detail-block"><h4>Отдельно от свободных денег</h4>'+groups.map(function(g){return walletDetailLine(g[0],money(g[1].reduce(function(t,a){return t+accBal(a)},0)))}).join('')+
-    '<details class="wd-fold"><summary>Все остальные счета и копилки</summary>'+groups.map(function(g){return '<p class="fine wd-group-label">'+g[0]+'</p>'+g[1].map(accountLine).join('')}).join('')+'</details><p class="fine wd-note">Эти деньги и долги не входят в сумму для повседневных покупок.</p></section>'}
-  return '<template id="tip_h_bal"><div class="wallet-detail">'+h+'</div></template>';
+    '<details class="wd-fold"><summary>Все остальные счета и копилки</summary>'+groups.map(function(g){return '<p class="fine wd-group-label">'+g[0]+'</p>'+g[1].map(accountLine).join('')}).join('')+'</details></section>'}
+  return walletDetailTemplate('h_bal','Свободные деньги',h);
 }
 function homeBudgetDetails(pd,spent,left,metrics){
   var lim=dayLimit(),tom=homeTomorrowBudget(pd),tomorrow=pd?(tom==null?'Ждём доход':money(tom)):(tom==null?'Не задан план':money(tom));
-  var line=walletDetailLine,plan='<button type="button" class="budget-plan" data-a="planOpen" aria-label="Изменить план на день">'+(lim>0?money(lim):'Задать')+'</button>';
-  var h=walletDetailHead('Твой бюджет')+'<section class="wallet-detail-block" data-wallet-section="today"><h4>☀ Сегодня</h4><span class="fine">Ещё можно потратить</span><strong class="wd-big">'+(left==null?'Не задан план':money(left))+'</strong>'+
-    (lim>0?'<div class="wd-bar" aria-hidden="true"><i style="width:'+Math.min(100,Math.max(0,spent/lim*100))+'%"></i></div>':'')+line('Потрачено сегодня',money(spent))+line('План на день',plan)+'</section>';
-  h+='<section class="wallet-detail-block" data-wallet-section="income"><h4>'+(pd?'До следующего дохода':'На завтра')+'</h4>';
+  var line=walletDetailLine,plan='<button type="button" class="budget-plan" data-a="planOpen" aria-label="Изменить план на день"><span class="fine">План на день</span><b>'+(lim>0?money(lim):'Задать')+'</b></button>';
+  var h='<section class="wallet-detail-block" data-wallet-section="today"><h4>☀ Сегодня</h4><div class="wd-row"><span class="fine">Ещё можно потратить</span><strong class="wd-big">'+(left==null?'Не задан план':money(left))+'</strong></div>'+
+    (lim>0?'<div class="wd-bar" aria-hidden="true"><i style="width:'+Math.min(100,Math.max(0,spent/lim*100))+'%"></i></div>':'')+
+    '<div class="wd-today-grid"><div><span class="fine">Потрачено сегодня</span><b>'+money(spent)+'</b></div>'+plan+'</div></section>';
+  var horizon=pd?(pd.waitingToday?'Доход сегодня ещё не отмечен.':'До '+dlabel(pd.nextIn)+' · '+pd.days+' '+plw(pd.days,'день','дня','дней')):'На завтра';
+  h+='<section class="wallet-detail-block" data-wallet-section="income"><h4>'+horizon+'</h4>';
   if(pd){
-    var n=pd.days,word=n%100>=11&&n%100<=14?'дней':n%10===1?'день':n%10>=2&&n%10<=4?'дня':'дней';
-    h+='<p class="fine wd-note">'+(pd.waitingToday?'Доход сегодня ещё не отмечен.':'До '+dlabel(pd.nextIn)+' · '+n+' '+word)+'</p>'+line('Доступно в день',money(Math.max(0,pd.val)))+'<p class="fine wd-note">С учётом будущих платежей до дохода.</p>';
+    h+=line('Доступно в день',money(Math.max(0,pd.val)));
     if(pd.due!==0)h+=line('Будущие платежи',money(pd.due));
     if(pd.val<0)h+='<p class="fine wd-note">Может не хватить '+money(-pd.val*pd.days)+'. Проверь платежи.</p>';
     var fxn=recurFxNotes();
-    if(fxn.miss.length)h+='<p class="fine wd-note" data-fx="gap">Расчёт неполный: нет курса для обязательного платежа в другой валюте. Дневной бюджет может быть завышен.</p>';
-    else if(fxn.approx.length)h+='<p class="fine wd-note" data-fx="approx">Обязательные платежи в другой валюте считаются по примерному курсу.</p>';
+    if(fxn.miss.length)h+='<p class="fine wd-note" data-fx="gap">Нет курса для платежей или доходов. Дневной бюджет может быть завышен.</p>';
+    else if(fxn.approx.length)h+='<p class="fine wd-note" data-fx="approx">Курс для платежей или доходов примерный.</p>';
   }
-  h+=line(pd?'На завтра':'Доступно завтра',tomorrow)+(pd&&tom!=null?'<p class="fine wd-note">Если сегодня больше ничего не покупать и не будет новых поступлений.</p>':'')+'</section>';
+  h+=line(pd?'На завтра':'Доступно завтра',tomorrow);
+  if(pd)h+='<details class="wd-fold fine"><summary>О дневном бюджете</summary><p class="wd-note">В дневном бюджете учтены платежи и поступления до дохода.'+
+    (tom!=null?' Сумма на завтра рассчитана на случай, если сегодня больше не будет трат и поступлений.':'')+'</p></details>';
+  h+='</section>';
   if(metrics){
-    h+='<section class="wallet-detail-block" data-wallet-section="month"><h4>Расходы в этом месяце</h4><div class="wd-month-grid"><div><span class="fine">В среднем за день</span><b>'+money(metrics.avg)+'</b></div><div><span class="fine">Потрачено за месяц</span><b>'+money(metrics.total)+'</b></div></div>'+planBar(metrics.avg)+
-      '<p class="fine wd-note">Траты на жизнь с начала месяца с учётом возвратов. Среднее включает дни без покупок и сегодняшний день.</p>'+
-      (metrics.extra>0?line('Отдельные траты',money(metrics.extra)):'')+(metrics.irrNote?'<p class="fine wd-note">'+metrics.irrNote+'</p>':'')+'</section>';
+    h+='<section class="wallet-detail-block" data-wallet-section="month"><h4>Расходы в '+MONTHS_P[parse(T).getMonth()]+'</h4><div class="wd-month-grid"><div><span class="fine">В среднем за день</span><b>'+money(metrics.avg)+'</b></div><div><span class="fine">Потрачено за месяц</span><b>'+money(metrics.total)+'</b></div></div>'+planBar(metrics.avg)+
+      (metrics.extra>0?line('Отдельные траты',money(metrics.extra)):'')+(metrics.irrNote?'<p class="fine wd-note">'+metrics.irrNote+'</p>':'')+
+      '<details class="wd-fold fine"><summary>Какие траты учтены</summary><p class="wd-note">Траты на жизнь за вычетом возвратов. Среднее включает все дни с начала месяца, включая сегодняшний.</p></details></section>';
   }
-  return '<template id="tip_h_can"><div class="wallet-detail">'+h+'</div></template>';
+  return walletDetailTemplate('h_can','Твой бюджет',h);
 }
 function walletDetailOpen(id,section){
   var t=document.getElementById('tip_'+id);if(!t)return;
   sh={walletDetail:id};openSheet(t.innerHTML);
-  var sheet=document.querySelector('#ov .sheet');if(!sheet)return;
-  sheet.scrollTop=0;
-  if(section){var target=sheet.querySelector('[data-wallet-section="'+section+'"]');if(target)sheet.scrollTop=Math.max(0,target.getBoundingClientRect().top-sheet.getBoundingClientRect().top+sheet.scrollTop-(sheet.querySelector('.wallet-detail-head').offsetHeight+24))}
+  var sheet=document.querySelector('#ov .sheet'),body=sheet.querySelector('.wallet-detail-body');
+  sheet.classList.add('wallet-detail-sheet');
+  sheet.setAttribute('aria-labelledby','wallet-detail-title');
+  if(section){
+    var target=body.querySelector('[data-wallet-section="'+section+'"]');
+    if(target)body.scrollTop=target.offsetTop-body.firstElementChild.offsetTop;
+  }
   var close=sheet.querySelector('.wallet-detail-close');if(close)try{close.focus({preventScroll:true})}catch(e){}
 }
 function homeHeroHead(){return '<div class="hero-head"><span class="lbl hero-balance-label"><span>Свободные деньги</span><button type="button" class="ibtn" data-a="walletDetail" data-v="h_bal" aria-label="Из чего складываются свободные деньги" aria-haspopup="dialog">i</button></span><button type="button" class="fine home-detail-link" data-a="walletDetail" data-v="h_can" aria-haspopup="dialog">Подробнее</button></div>'}
@@ -5472,7 +5498,8 @@ document.addEventListener('touchstart',function(e){
   if(e.target.closest('input[type=range],textarea,.drag,[data-nosw]'))return;
   var pk=e.target.closest('#pk .pkb'),el=pk||e.target.closest('#ov .sheet');if(!el)return;
   var title=!pk&&!!e.target.closest('#ov .sheet > h3:first-child,#ov .wallet-detail-head h3');
-  if(!title&&el.scrollTop>0)return;
+  var scroller=e.target.closest('.wallet-detail-body')||el;
+  if(!title&&scroller.scrollTop>0)return;
   g={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),dy:0,drag:false,el:el,pk:!!pk,ov:pk?document.getElementById('pk'):document.getElementById('ov'),py:window.scrollY||0}},{passive:true});
 document.addEventListener('touchmove',function(e){
   if(!g)return;var dy=e.touches[0].clientY-g.y,dx=e.touches[0].clientX-g.x;

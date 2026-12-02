@@ -755,7 +755,7 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .fc-period{display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:2px 6px;line-height:1.2}
 .fc-period .fc-date,.fc-period .fc-until{font-size:clamp(12px,3.8vw,16px);line-height:1.2;margin:0}
 .fc-context{padding:6px 9px;gap:2px;line-height:1.25}
-.fc-context-row b{white-space:nowrap;flex:none}
+.fc-context-row b{flex:0 1 auto;overflow-wrap:anywhere}
 .fc-context-row span{flex:1}
 .fc-card{width:100%;aspect-ratio:326/510;max-height:var(--fc-card-cap,none)}
 .fc-front{grid-template-rows:minmax(0,76%) minmax(0,24%)}
@@ -763,7 +763,7 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .fc-value{min-height:0}
 .fc-whisper{padding:0 4px;font-size:12px;line-height:1.25}
 .fc-whisper b{font-size:18px;margin-bottom:2px}
-.fc-whisper p{min-height:2.5em}
+.fc-whisper p{min-height:3.75em}
 .sheet.fc-magic details.fc-future>summary{padding:6px 0;font-size:clamp(22px,6.6vw,29px)}
 .fc-future-icon{height:30px;width:30px}
 .sheet.fc-magic .fc-close{margin:0}
@@ -776,7 +776,7 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .wallet-budget-sheet .wallet-detail-block{padding:9px 10px;gap:5px;border-radius:12px}
 .wallet-budget-sheet .wallet-detail-block h4{font-size:14px;line-height:1.2}
 .wallet-budget-sheet .wallet-detail .wd-row{gap:6px}
-.wallet-budget-sheet .wallet-detail .wd-row>b{flex:none;white-space:nowrap}
+.wallet-budget-sheet .wallet-detail .wd-row>b{flex:0 1 auto;overflow-wrap:anywhere}
 .wallet-budget-sheet .wallet-detail .wd-big{font-size:clamp(22px,6.7vw,29px);line-height:1.1}
 .wallet-budget-sheet .wallet-detail .fine{font-size:12px;line-height:1.25}
 .wallet-budget-sheet .wallet-detail .wd-note{line-height:1.25}
@@ -2196,11 +2196,11 @@ function fcContextHtml(f){
 function fcWhisperText(f,revealed){
   if(!revealed)return 'Открой обе карты, чтобы узнать подсказку.';
   var u=f.usualLeft,v=f.withLargeLeft,near=function(n){return fcResultText(n)==='примерно в ноль'};
-  if(u<0&&!near(u))return 'Даже без крупных покупок денег может не хватить. Попробуй немного снизить ежедневные траты.';
-  if(near(u))return 'Без крупных покупок можно дотянуть до выплаты, но запас почти не останется.';
+  if(u<0&&!near(u))return 'Даже без крупных покупок денег может не хватить. Снизь темп трат.';
+  if(near(u))return 'Без крупных покупок должно хватить, но почти без запаса.';
   if(v<0&&!near(v))return 'Если обойтись без крупных покупок, денег должно хватить до выплаты.';
-  if(near(v))return 'На обычные покупки денег хватит, но крупные траты могут оставить тебя без запаса.';
-  if(f.withLargePace===f.usualPace)return 'При привычном темпе должен остаться запас. Новые крупные покупки могут изменить предсказание.';
+  if(near(v))return 'На обычные покупки хватит, а крупные траты могут съесть запас.';
+  if(f.withLargePace===f.usualPace)return 'При привычном темпе останется запас. Крупные покупки могут изменить прогноз.';
   return 'При привычном темпе денег должно хватить даже с крупными покупками.';
 }
 function fcWhisperRefresh(f){
@@ -2229,7 +2229,7 @@ function fcSheet(){
   }
   h='<h3 class="fc-heading" id="fc-title"><span class="fc-celestial" aria-hidden="true"><span>☾</span>✦<span>☽</span></span>Предсказание</h3>'+
     '<div class="fc-sparks" aria-hidden="true"><i>✦</i><i>·</i><i>✧</i></div>';
-  var days=diffDays(T,f.nd),until='<div class="fc-period"><p class="fc-date">До '+dt+'</p><p class="fc-until">· '+days+' '+plw(days,'день','дня','дней')+'</p></div>';
+  var days=diffDays(T,f.nd),until='<div class="fc-period"><p class="fc-date">Остаток к '+dt+'</p><p class="fc-until">· '+days+' '+plw(days,'день','дня','дней')+'</p></div>';
   var context='<div class="fc-context">'+fcContextHtml(f)+'</div>';
   var whisper=f.kn>=5&&!f.fxGap?'<div class="fc-whisper"><b>✧ Шёпот судьбы ✧</b><p aria-live="polite">'+esc(fcWhisperText(f,!!(sh.fcCards&&sh.fcCards.usual&&sh.fcCards.large)))+'</p></div>':'';
   openSheet(h+until+context+body+whisper+fcFutureHtml(f)+foot.replace('class="btns"','class="btns fc-close"'));

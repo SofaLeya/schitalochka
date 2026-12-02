@@ -258,7 +258,18 @@ html.bigtext{zoom:1.14}
 }
 .fc-celestial{display:flex;justify-content:center;align-items:center;gap:16px;font:400 21px/1 Georgia,serif;margin:4px 0 10px}
 .fc-celestial span:first-child,.fc-celestial span:last-child{color:#d6ad91}
-.fc-date{margin:0 0 2px;text-align:center;font-size:clamp(13px,4.1vw,19px);line-height:1.25}
+.fc-date{margin:0;text-align:center;font-size:clamp(13px,4.1vw,19px);line-height:1.25}
+.fc-context{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid color-mix(in srgb,var(--fc-accent) 32%,transparent);border-radius:11px;background:color-mix(in srgb,var(--fc-accent) 12%,var(--fc-night));font-size:clamp(11px,3.3vw,14px)}
+.fc-context-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.fc-context-row span{min-width:0;overflow-wrap:anywhere}
+.fc-context-row b{flex:0 1 auto;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.fc-context-row:first-child b{color:var(--fc-gold);font-size:1.15em}
+.fc-until{font-size:12px;line-height:1.2;text-align:center;color:#dfccec;margin:0}
+.fc-whisper{text-align:center;padding:5px 8px;line-height:1.35;color:var(--fc-text);font-size:13px}
+.fc-whisper b{display:block;color:var(--fc-gold);font:600 19px/1.1 Forecast Serif,Georgia,serif;margin-bottom:4px}
+.fc-whisper p{margin:0}
+.fc-shortfall{max-width:94%;text-align:center;white-space:normal}
+@media(max-height:700px){.sheet.fc-magic{gap:7px;padding-top:12px}.fc-celestial{margin:1px 0 5px;font-size:17px}.sheet.fc-magic .fc-heading{font-size:clamp(28px,8.5vw,39px)}}
 .fc-sparks{position:absolute;inset:0;z-index:-1;pointer-events:none}
 .fc-sparks i{position:absolute;color:var(--fc-gold);font:10px/1 Georgia,serif}
 .fc-sparks i:nth-child(1){top:6%;left:22%}
@@ -1922,9 +1933,21 @@ function fcPace(netForecast){
   // остальные покупки крупные от половины дневного лимита (не ниже экв. 1000 ₽).
   // Прежний порог очень крупных покупок и кассовый режим не меняем.
   var largeMin=Math.max(lc(1000),lim?lim/2:0),large=0;
+  // The regular two-card forecast uses elapsed calendar days since the first
+  // real observation, including quiet days. Keep evidence count and the
+  // irregular cash forecast separate: missing history is not proof of zero spending.
+  var first=null,span=0;
+  if(netForecast){
+    S.entries.forEach(function(x){if(!x.demo&&!x.skip&&x.date<T&&(!first||x.date<first))first=x.date});
+    (S.noSpend||[]).forEach(function(d){if(d<T&&(!first||d<first))first=d});
+  }
   var kn=0,all=0,base=0,hugeS=0;
   for(var i=1;i<=14;i++){var dd=iso(addDays(parse(T),-i)),wd=parse(dd).getDay(),l0=S.entries.filter(function(x){return x.date===dd&&!x.demo});
-    if(!l0.length&&!nsM[dd])continue;if(perOn(dd))continue;kn++;
+    if(perOn(dd))continue;
+    var known=l0.length>0||!!nsM[dd];
+    if(known)kn++;
+    if(netForecast?first&&dd>=first:known)span++;
+    if(!known)continue;
     life(l0).forEach(function(x){
       if(x.type==='e'&&!x.skip){
         if(pl.some(function(q){return q.cat===x.cat&&+q.wd===wd}))return;
@@ -1932,7 +1955,8 @@ function fcPace(netForecast){
         var v=(netForecast?netOf(x,LK):receivedNetOf(x,LK))*amt/x.amt;if(v>=huge){hugeS+=v;return}
         all+=v;if(!EV[x.cat]&&v>=largeMin)large+=v;if(EV[x.cat]||v<big)base+=v}
       else if(x.type==='i'&&x.cat==='refund'&&!x.skip&&!LK.linked[x.id]&&isLiveId(accOf(x))){all-=x.amt;base-=x.amt}})}
-  return {kn:kn,pace:kn?Math.max(0,all/kn):0,paceB:kn?Math.max(0,base/kn):0,usualPace:kn?Math.max(0,(all-large)/kn):0,withLargePace:kn?Math.max(0,(all+hugeS)/kn):0,largeMin:largeMin,hugeS:hugeS,huge:huge,pl:pl}}
+  var den=netForecast?span:kn;
+  return {kn:kn,calendarDays:span,pace:den?Math.max(0,all/den):0,paceB:den?Math.max(0,base/den):0,usualPace:den?Math.max(0,(all-large)/den):0,withLargePace:den?Math.max(0,(all+hugeS)/den):0,largeMin:largeMin,hugeS:hugeS,huge:huge,pl:pl}}
 /* Список ожидаемых поступлений, учтённых в fcCalc/cashUntil (даты, названия, суммы; allSave → 0 ₽ на жизнь).
    Граница nd не входит: cashUntil пропускает e.date>=nd. */
 function fcIncList(nd){
@@ -2014,7 +2038,7 @@ function fcCalc(){
   }catch(e){}}
   var dl=Math.max(0,diffDays(T,nd)-1),pc=0,prow=pl.map(function(q){var n=0;for(var j=1;j<=dl;j++)if(addDays(parse(T),j).getDay()===+q.wd)n++;var c=n*q.amt*(q.half?0.5:1);pc+=c;return {q:q,n:n,c:c}});
   var pending=fcPendingRefunds(),avail=fxGap?0:balance()-due+inc+pending,pace=P.pace,paceB=P.paceB,incs=fcIncList(nd);
-  return {nd:nd,dl:dl,kn:kn,avail:avail,due:due,inc:inc,incs:incs,pending:pending,pace:pace,paceB:paceB,usualPace:P.usualPace,withLargePace:P.withLargePace,usualLeft:fxGap?0:avail-P.usualPace*dl-pc,withLargeLeft:fxGap?0:avail-P.withLargePace*dl-pc,largeMin:P.largeMin,left:fxGap?0:avail-pace*dl-pc,leftB:fxGap?0:avail-paceB*dl-pc,pc:pc,prow:prow,hugeS:hugeS,huge:huge,fxGap:fxGap}}
+  return {nd:nd,dl:dl,kn:kn,calendarDays:P.calendarDays,avail:avail,due:due,inc:inc,incs:incs,pending:pending,pace:pace,paceB:paceB,usualPace:P.usualPace,withLargePace:P.withLargePace,usualLeft:fxGap?0:avail-P.usualPace*dl-pc,withLargeLeft:fxGap?0:avail-P.withLargePace*dl-pc,largeMin:P.largeMin,left:fxGap?0:avail-pace*dl-pc,leftB:fxGap?0:avail-paceB*dl-pc,pc:pc,prow:prow,hugeS:hugeS,huge:huge,fxGap:fxGap}}
 function fcPlansHtml(prow,irr){
   var form=sh.fcForm,editing=form?prow.find(function(o){return o.q.id===sh.fcEdit}):null;
   var q=editing?editing.q:{cat:'prod',amt:'',wd:1,half:false};
@@ -2096,8 +2120,8 @@ var FC_CARD_ORNAMENT='<svg viewBox="0 0 140 202" aria-hidden="true" fill="none" 
 function fcCardResult(value){
   var zero=fcResultText(value)==='примерно в ноль',shortfall=value<0&&!zero;
   var amount=(shortfall?'−':'~')+(zero?money(0):fcRound(Math.abs(value)));
-  return {label:(shortfall?'Не хватит ':'')+amount,html:
-    (shortfall?'<span class="fc-shortfall">Не хватит</span>':'')+
+  return {label:(shortfall?'Может не хватить ':'')+amount,html:
+    (shortfall?'<span class="fc-shortfall">Может не хватить</span>':'')+
     '<span class="fc-card-amount" style="--fc-length:'+amount.length+'">'+esc(amount)+'</span>'};
 }
 function fcCard(key,label,value){
@@ -2110,6 +2134,29 @@ function fcCard(key,label,value){
     '<span class="fc-card-turn" aria-hidden="true"><span class="fc-face fc-back">'+FC_CARD_ORNAMENT+caption+'</span>'+
     '<span class="fc-face fc-front"><img class="fc-art" src="assets/prediction/'+key+'.png" alt=""><span class="fc-value">'+
     result.html+'</span></span></span></button>';
+}
+function fcContextHtml(f){
+  function row(label,value){return '<div class="fc-context-row"><span>'+label+'</span><b>'+value+'</b></div>'}
+  var h=row('Свободные деньги сейчас',money(balance()));
+  if(f.due)h+=row('Предстоящие платежи','−'+money(f.due));
+  if(f.inc)h+=row('Поступления до выплаты','+'+money(f.inc));
+  if(f.pending)h+=row('Ожидаемые возвраты','+'+money(f.pending));
+  return h;
+}
+function fcWhisperText(f,revealed){
+  if(!revealed)return 'Открой обе карты, чтобы узнать подсказку.';
+  var u=f.usualLeft,v=f.withLargeLeft,near=function(n){return fcResultText(n)==='примерно в ноль'};
+  if(u<0&&!near(u))return 'Даже без крупных покупок денег может не хватить. Попробуй немного снизить ежедневные траты.';
+  if(near(u))return 'Без крупных покупок можно дотянуть до выплаты, но запас почти не останется.';
+  if(v<0&&!near(v))return 'Если обойтись без крупных покупок, денег должно хватить до выплаты.';
+  if(near(v))return 'На обычные покупки денег хватит, но крупные траты могут оставить тебя без запаса.';
+  if(f.withLargePace===f.usualPace)return 'При привычном темпе должен остаться запас. Новые крупные покупки могут изменить предсказание.';
+  return 'При привычном темпе денег должно хватить даже с крупными покупками.';
+}
+function fcWhisperRefresh(f){
+  var el=document.querySelector('#ov .fc-whisper p');if(!el)return;
+  f=f||fcCalc();if(!f)return;
+  el.textContent=fcWhisperText(f,!!(sh&&sh.fcCards&&sh.fcCards.usual&&sh.fcCards.large));
 }
 function fcSheet(){
   var f=fcCalc(),h='<h3>🔮 Предсказание</h3>',foot='<div class="btns"><button type="button" class="btn" data-a="close">Понятно</button></div>';
@@ -2124,13 +2171,17 @@ function fcSheet(){
   if(!f&&hasIncomeSchedule()){openSheet(h+'<p>Нет ближайших запланированных поступлений. Проверь график доходов или включи режим нерегулярного дохода.</p><div class="btns"><button type="button" class="btn ghost" data-a="editIncomeCalendar">График доходов</button><button type="button" class="btn" data-a="close">Закрыть</button></div><button type="button" class="btn ghost" data-a="irrOn">Доход нерегулярный</button>');return}
   if(!f){openSheet(h+'<p>Чтобы предсказать, сколько останется к зарплате, нужны дни зарплаты.</p><div class="f"><label for="fc_pd">Дни зарплаты</label><input id="fc_pd" inputmode="numeric" placeholder="например: 10, 25"></div><div class="btns"><button type="button" class="btn ghost" data-a="close">Закрыть</button><button type="button" class="btn" data-a="fcPd">Сохранить</button></div><button type="button" class="btn ghost" style="width:100%;margin-top:10px" data-a="irrOn">Доход нерегулярный (смены, почасовая)</button>');return}
   var dt=dlabel(f.nd),body;
-  if(f.kn<5)body='<p>Пока мало записей: нужно хотя бы 5 дней за последние 2 недели. Записывай траты (или отмечай «Сегодня без трат»), и предсказание появится.</p>';
+  if(f.fxGap)body='<p class="fine">Пока не получается предсказать остаток: не хватает курса валюты для будущих платежей.</p>';
+  else if(f.kn<5)body='<p>Пока мало записей: нужно хотя бы 5 дней за последние 2 недели. Записывай траты (или отмечай «Сегодня без трат»), и предсказание появится.</p>';
   else{
     body='<div class="fc-cards">'+fcCard('usual','Вдали от',f.usualLeft)+fcCard('large','Во власти',f.withLargeLeft)+'</div>';
   }
   h='<h3 class="fc-heading" id="fc-title"><span class="fc-celestial" aria-hidden="true"><span>☾</span>✦<span>☽</span></span>Предсказание</h3>'+
     '<p class="fc-date">Сколько останется к '+dt+'?</p><div class="fc-sparks" aria-hidden="true"><i>✦</i><i>·</i><i>✧</i></div>';
-  openSheet(h+body+fcFutureHtml(f)+foot.replace('class="btns"','class="btns fc-close"'));
+  var days=diffDays(T,f.nd),until='<p class="fc-until">До выплаты: '+days+' '+plw(days,'день','дня','дней')+'</p>';
+  var context='<div class="fc-context">'+fcContextHtml(f)+'</div>';
+  var whisper=f.kn>=5&&!f.fxGap?'<div class="fc-whisper"><b>✧ Шёпот судьбы ✧</b><p aria-live="polite">'+esc(fcWhisperText(f,!!(sh.fcCards&&sh.fcCards.usual&&sh.fcCards.large)))+'</p></div>':'';
+  openSheet(h+until+context+body+whisper+fcFutureHtml(f)+foot.replace('class="btns"','class="btns fc-close"'));
   var sheet=document.querySelector('#ov .sheet');
   sheet.classList.add('fc-magic');
   fcApplyFutureTheme();
@@ -2248,6 +2299,8 @@ function fcRefreshAfterPlan(){
   sheet.querySelector('[data-a=fcPlansOpen]>span').textContent='Мои планы · '+(S.fcPlans||[]).length;
   if(sh.fcIrr){sheet.querySelector('.fc-irregular').innerHTML=fcIrrBody();return}
   var f=fcCalc(),summary=sheet.querySelector('.fc-future-summary');
+  var context=sheet.querySelector('.fc-context');if(context&&f)context.innerHTML=fcContextHtml(f);
+  fcWhisperRefresh(f);
   if(summary){summary.innerHTML=fcFutureSummary(f);fcApplyFutureTheme()}
   sheet.querySelectorAll('.fc-card').forEach(function(card){
     var result=fcCardResult(card.dataset.v==='usual'?f.usualLeft:f.withLargeLeft);
@@ -6419,6 +6472,7 @@ document.addEventListener('click',function(ev){
     sh.fcCards[v]=flipped;
     b.setAttribute('aria-pressed',flipped);
     b.setAttribute('aria-label',b.dataset.label+(flipped?' · '+b.dataset.result:''));
+    fcWhisperRefresh();
   }
   else if(a==='fcPlansOpen')fcPlansOpen();
   else if(a==='fcPlansClose')fcPlansClose();

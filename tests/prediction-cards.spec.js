@@ -70,12 +70,13 @@ for (const [width, theme, currency, value, amount] of cases) {
     const sheet = page.locator('#ov .sheet.fc-magic');
     const cards = sheet.locator('.fc-card');
     await expect(cards).toHaveCount(2);
-    await expect(sheet.locator('.fc-until')).toHaveText('До выплаты: 9 дней');
+    await expect(sheet.locator('.fc-date')).toHaveText('До 25 ноября · 9 дней');
     await expect(sheet.locator('.fc-context')).toContainText('Свободные деньги сейчас');
     await expect(sheet.locator('.fc-whisper p')).toHaveText('Открой обе карты, чтобы узнать подсказку.');
     await expect(cards.locator('.fc-back .fc-card-caption')).toHaveCount(2);
     await expect(cards.locator('.fc-front .fc-card-caption')).toHaveCount(0);
     await expect(cards.first().locator('.fc-back .fc-card-caption')).toHaveCSS('font-family', /Forecast Serif/);
+    await page.evaluate(() => document.fonts.ready);
     const initial = await cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
     expect(initial[0].width).toBeCloseTo(initial[1].width, 1);
     expect(initial[0].height).toBeCloseTo(initial[1].height, 1);
@@ -154,6 +155,103 @@ for (const [width, theme, currency, value, amount] of cases) {
     for(const card of await cards.all())await expect(card).toHaveAttribute('aria-pressed','true');
   });
 }
+
+const mobileForecasts = [
+  [320, 600, 'puff', 'CHF', -123456789012, true],
+  [360, 640, 'slime', 'USD', 123456789012, true],
+  [390, 844, 'rat', 'AMD', 1234567, false],
+  [412, 915, 'cat', 'EUR', -1234567, false],
+  [430, 932, 'cher', 'RUB', 0, true],
+];
+
+async function expectCollapsedForecastToFit(sheet) {
+  // Дожидаемся подъёма окна и переворота карт. Мерцание звёзд бесконечное.
+  await sheet.evaluate(async el => {
+    await document.fonts.ready;
+    await Promise.all([...el.querySelectorAll('img')].map(img => img.decode()));
+    const motions = el.getAnimations({subtree: true})
+      .filter(animation => Number.isFinite(animation.effect.getComputedTiming().endTime));
+    await Promise.all(motions.map(animation => animation.finished));
+  });
+
+  expect(await sheet.evaluate(el => ({
+    horizontal: el.scrollWidth - el.clientWidth,
+    vertical: el.scrollHeight - el.clientHeight,
+    scrollTop: el.scrollTop,
+  }))).toEqual({horizontal: 0, vertical: 0, scrollTop: 0});
+  await expect(sheet).toBeInViewport({ratio: 1});
+  await expect(sheet.locator('.fc-future')).toHaveJSProperty('open', false);
+
+  const sections = sheet.locator(
+    '.fc-heading, .fc-date, .fc-context, .fc-card, .fc-whisper, .fc-future > summary, .fc-close .btn'
+  );
+  await expect(sections).toHaveCount(8);
+  for (const section of await sections.all()) {
+    await expect(section).toBeInViewport({ratio: 1});
+  }
+  expect(await sheet.locator('.fc-card').evaluateAll(cards => cards.every(card => {
+    const selector = card.getAttribute('aria-pressed') === 'true'
+      ? '.fc-art, .fc-card-amount, .fc-shortfall'
+      : '.fc-back > svg, .fc-card-caption';
+    const bounds = card.getBoundingClientRect();
+    return [...card.querySelectorAll(selector)].every(content => {
+      const range = document.createRange();
+      range.selectNodeContents(content);
+      const rect = content.matches('.fc-card-amount') ? range.getBoundingClientRect() : content.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && rect.left >= bounds.left - 1 &&
+        rect.right <= bounds.right + 1 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+    });
+  }))).toBe(true);
+}
+
+test.describe('Свёрнутое предсказание на телефоне', () => {
+  test.use({isMobile: true, hasTouch: true, reducedMotion: 'no-preference'});
+
+  for (const [width, height, theme, currency, value, withUpcoming] of mobileForecasts) {
+    test(`все элементы помещаются при ${width} × ${height} до и после переворота`, async ({page}) => {
+      await page.setViewportSize({width, height});
+      await seedForecast(page, {theme, currency, value});
+      if (withUpcoming) {
+        await page.evaluate(() => {
+          const data = JSON.parse(localStorage.getItem('podkopka-v1'));
+          Object.assign(data, {
+            simple: false,
+            planFrom: '2026-11-01',
+            incomes: [
+              {id: 'advance', day: 20, amt: 2736, name: 'Премия'},
+              {id: 'salary', day: 25, amt: 50000, name: 'Зарплата'},
+            ],
+            payAllSave: {20: 'rules'},
+            rules: [{id: 'saving', day: 20, acc: 'save', amt: 2736, name: 'Копилка'}],
+            recur: [],
+            entries: [{id: 'shared', type: 'e', acc: 'a1', amt: 1000, split: 500, cat: 'cafe', date: '2026-11-15'}],
+          });
+          data.accounts.push({id: 'save', type: 'save', start: 0});
+          localStorage.setItem('podkopka-v1', JSON.stringify(data));
+        });
+        await page.reload();
+      }
+
+      await page.locator('[data-a=fcOpen]').click();
+      const sheet = page.getByRole('dialog', {name: /Предсказание/});
+      const cards = sheet.locator('.fc-card');
+      const labels = ['Свободные деньги сейчас'];
+      if (withUpcoming) labels.push('Предстоящие платежи', 'Поступления до выплаты', 'Ожидаемые возвраты');
+      await expect(sheet.locator('.fc-context-row > span')).toHaveText(labels);
+      await expect(sheet.locator('.fc-date')).toHaveText('До 25 ноября · 9 дней');
+      await expectCollapsedForecastToFit(sheet);
+
+      await cards.first().click();
+      await expect(cards.first()).toHaveAttribute('aria-pressed', 'true');
+      await expectCollapsedForecastToFit(sheet);
+      await cards.last().click();
+      await expect(cards.last()).toHaveAttribute('aria-pressed', 'true');
+      await expectCollapsedForecastToFit(sheet);
+      await sheet.getByRole('button', {name: 'Понятно'}).click();
+      await expect(sheet).toBeHidden();
+    });
+  }
+});
 
 test('шрифт, иллюстрации и PNG-иконки прогноза загружаются при первом открытии без сети', async ({browser, baseURL}) => {
   const context = await browser.newContext({baseURL, serviceWorkers: 'allow'});

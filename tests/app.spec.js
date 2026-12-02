@@ -727,7 +727,7 @@ test('предсказание: сколько останется к зарпл�
   await page.click('[data-a=fcOpen]');
   const sheet = page.locator('#ov .sheet');
   await expect(sheet).toHaveClass(/fc-magic/);
-  await expect(sheet.locator('.fc-date')).toHaveText('Сколько останется к 25 ноября?');
+  await expect(sheet.locator('.fc-date')).toHaveText('До 25 ноября · 9 дней');
   await expect(sheet.locator('#fc_wif')).toHaveCount(0);
   const usual = sheet.getByRole('button', { name: /^Вдали от крупных трат/ });
   const large = sheet.getByRole('button', { name: /^Во власти крупных трат/ });

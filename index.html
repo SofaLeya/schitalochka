@@ -252,36 +252,58 @@ html.bigtext{zoom:1.14}
     linear-gradient(var(--fc-night),#160e21);
 }
 .sheet.fc-magic>*{flex-shrink:0;min-width:0}
-.sheet.fc-magic .fc-heading{
-  color:var(--fc-gold);font:700 clamp(30px,10vw,48px)/.95 Forecast Serif,Georgia,serif;
-  text-align:center;margin-bottom:0;
+.sheet.fc-prediction{
+  --fc-safe-top:max(8px,env(safe-area-inset-top,0px));
+  --fc-safe-bottom:max(8px,env(safe-area-inset-bottom,0px));
+  --fc-available-height:calc(100vh - var(--fc-safe-top) - var(--fc-safe-bottom));
+  width:100%;max-height:var(--fc-available-height);
+  margin:0 max(8px,env(safe-area-inset-right,0px)) var(--fc-safe-bottom) max(8px,env(safe-area-inset-left,0px));
+  padding:12px clamp(8px,2.7vw,13px) 9px;
+  gap:clamp(5px,calc(var(--fc-available-height) * .01),8px);overscroll-behavior:contain;
 }
-.fc-celestial{display:flex;justify-content:center;align-items:center;gap:16px;font:400 21px/1 Georgia,serif;margin:4px 0 10px}
+@supports(height:100dvh){
+  .sheet.fc-prediction{--fc-available-height:calc(100dvh - var(--fc-safe-top) - var(--fc-safe-bottom))}
+}
+@media(max-height:700px){.sheet.fc-magic.fc-plans-panel{gap:7px}}
+.sheet.fc-prediction .fc-heading{
+  color:var(--fc-gold);
+  font:700 clamp(1.75rem,min(9.4vw,calc(var(--fc-available-height) * .055)),2.75rem)/.95 Forecast Serif,Georgia,serif;
+  text-align:center;margin-bottom:0;padding-bottom:0;
+}
+.fc-celestial{display:flex;justify-content:center;align-items:center;gap:16px;font:400 clamp(16px,calc(var(--fc-available-height) * .027),21px)/1 Georgia,serif;margin:0 0 3px}
 .fc-celestial span:first-child,.fc-celestial span:last-child{color:#d6ad91}
-.fc-date{margin:0;text-align:center;font-size:clamp(13px,4.1vw,19px);line-height:1.25}
-.fc-context{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid color-mix(in srgb,var(--fc-accent) 32%,transparent);border-radius:11px;background:color-mix(in srgb,var(--fc-accent) 12%,var(--fc-night));font-size:clamp(11px,3.3vw,14px)}
-.fc-context-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.fc-date{margin:0;text-align:center;color:#dfccec;font-size:clamp(.8125rem,3.8vw,1.0625rem);line-height:1.2}
+.fc-context{display:flex;flex-direction:column;gap:2px;padding:5px 8px;border:1px solid color-mix(in srgb,var(--fc-accent) 32%,transparent);border-radius:11px;background:color-mix(in srgb,var(--fc-accent) 12%,var(--fc-night));font-size:clamp(.75rem,3.3vw,.875rem);line-height:1.25}
+.fc-context-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0}
 .fc-context-row span{min-width:0;overflow-wrap:anywhere}
 .fc-context-row b{flex:0 1 auto;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.fc-context-row:first-child b{color:var(--fc-gold);font-size:1.15em}
-.fc-until{font-size:12px;line-height:1.2;text-align:center;color:#dfccec;margin:0}
-.fc-whisper{text-align:center;padding:5px 8px;line-height:1.35;color:var(--fc-text);font-size:13px}
-.fc-whisper b{display:block;color:var(--fc-gold);font:600 19px/1.1 Forecast Serif,Georgia,serif;margin-bottom:4px}
-.fc-whisper p{margin:0}
+.fc-context-row:first-child b{color:var(--fc-gold);font-size:1.1em}
+.fc-whisper{text-align:center;padding:1px 5px;line-height:1.25;color:var(--fc-text);font-size:clamp(.75rem,3.3vw,.875rem)}
+.fc-whisper b{display:block;color:var(--fc-gold);font:600 clamp(1rem,4.7vw,1.1875rem)/1.1 Forecast Serif,Georgia,serif;margin-bottom:2px}
+/* Reserve room for the revealed whisper so it doesn't push the cards when they turn. */
+.fc-whisper p{margin:0;min-height:3.85em;display:grid;align-content:center}
 .fc-shortfall{max-width:94%;text-align:center;white-space:normal}
-@media(max-height:700px){.sheet.fc-magic{gap:7px;padding-top:12px}.fc-celestial{margin:1px 0 5px;font-size:17px}.sheet.fc-magic .fc-heading{font-size:clamp(28px,8.5vw,39px)}}
 .fc-sparks{position:absolute;inset:0;z-index:-1;pointer-events:none}
 .fc-sparks i{position:absolute;color:var(--fc-gold);font:10px/1 Georgia,serif}
 .fc-sparks i:nth-child(1){top:6%;left:22%}
 .fc-sparks i:nth-child(2){top:18%;right:6%;animation-delay:-3s}
 .fc-sparks i:nth-child(3){bottom:12%;left:8%;animation-delay:-5s}
-.fc-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.sheet.fc-prediction .fc-cards{
+  --fc-card-width:clamp(7.5rem,calc(var(--fc-available-height) * .25),12.5rem);
+  /* Give the cards the remaining height when collapsed. Keep the text and controls at their natural size. */
+  flex:0 1 auto;min-height:10.5rem;container-type:size;
+  align-self:center;width:min(100%,calc(var(--fc-card-width) * 2 + 8px));aspect-ratio:6/5;
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:8px;
+}
+.sheet.fc-prediction:has(.fc-future[open]) .fc-cards{flex-shrink:0}
 .fc-card{
-  position:relative;display:block;min-width:0;aspect-ratio:326/616;padding:0;
+  position:relative;display:block;min-width:0;width:min(100%,60cqh);aspect-ratio:3/5;
+  align-self:center;justify-self:end;padding:0;
   border:0;border-radius:14px;background:none;color:var(--fc-gold);
   perspective:900px;container-type:inline-size;
   font-family:Forecast Serif,Georgia,serif;
 }
+.fc-card + .fc-card{justify-self:start}
 .fc-card-turn{position:absolute;inset:0;transform-style:preserve-3d}
 .fc-card[aria-pressed=true] .fc-card-turn{transform:rotateY(180deg)}
 .fc-face{
@@ -291,11 +313,11 @@ html.bigtext{zoom:1.14}
   background:#271634;backface-visibility:hidden;
 }
 .fc-card-turn{border-radius:inherit}
-.fc-front{transform:rotateY(180deg);grid-template-rows:66% 34%;overflow:hidden}
-.fc-art{display:block;width:100%;height:100%;min-height:0;padding:3px 3% 0;object-fit:contain}
-.fc-value{display:flex;min-width:0;padding:0 5%;align-items:center;justify-content:center;flex-direction:column}
-.fc-card-amount{white-space:nowrap;font-size:min(21cqi,calc(165cqi / var(--fc-length)));line-height:.95;font-weight:500}
-.fc-shortfall{font:600 8cqi/1.1 Forecast Serif,Georgia,serif;color:#ffd0bb}
+.fc-front{transform:rotateY(180deg);grid-template-rows:minmax(0,1fr) auto;overflow:hidden}
+.fc-art{display:block;width:100%;height:100%;min-height:0;padding:4px 3% 0;object-fit:contain;object-position:center bottom}
+.fc-value{display:flex;min-width:0;padding:4px 5% 6px;gap:2px;align-items:center;justify-content:center;flex-direction:column}
+.fc-card-amount{max-width:100%;text-align:center;overflow-wrap:anywhere;font-size:clamp(.75rem,calc(165cqi / var(--fc-length)),21cqi);line-height:1.04;font-weight:500}
+.fc-shortfall{font:600 clamp(.6875rem,8cqi,1rem)/1.1 Forecast Serif,Georgia,serif;color:#ffd0bb}
 .fc-card-caption{
   align-self:center;text-align:center;font-size:12.5cqi;line-height:.88;font-variant:small-caps;
   font-weight:600;padding-bottom:3%;white-space:nowrap;
@@ -350,8 +372,7 @@ html.bigtext{zoom:1.14}
 .fc-plans-body .list .grow{min-width:0;overflow-wrap:anywhere}
 .fc-irregular{display:contents}
 
-.sheet.fc-magic .fc-close{margin-top:8px}
-.sheet.fc-magic .fc-close .btn{width:100%;font-size:clamp(15px,4.7vw,20px);background:var(--fc-accent);color:#190f26;border-radius:12px}
+.sheet.fc-prediction .fc-close .btn{width:100%;min-height:44px;padding:7px 12px;font-size:clamp(.9375rem,4.3vw,1.125rem);background:var(--fc-accent);color:#190f26;border-radius:12px}
 @media(prefers-reduced-motion:no-preference){
   .fc-card-turn{transition:transform .5s ease-in-out}
   .fc-sparks i{animation:fc-twinkle 8s ease-in-out infinite}
@@ -2170,20 +2191,20 @@ function fcSheet(){
   sh.fcIrr=0;
   if(!f&&hasIncomeSchedule()){openSheet(h+'<p>Нет ближайших запланированных поступлений. Проверь график доходов или включи режим нерегулярного дохода.</p><div class="btns"><button type="button" class="btn ghost" data-a="editIncomeCalendar">График доходов</button><button type="button" class="btn" data-a="close">Закрыть</button></div><button type="button" class="btn ghost" data-a="irrOn">Доход нерегулярный</button>');return}
   if(!f){openSheet(h+'<p>Чтобы предсказать, сколько останется к зарплате, нужны дни зарплаты.</p><div class="f"><label for="fc_pd">Дни зарплаты</label><input id="fc_pd" inputmode="numeric" placeholder="например: 10, 25"></div><div class="btns"><button type="button" class="btn ghost" data-a="close">Закрыть</button><button type="button" class="btn" data-a="fcPd">Сохранить</button></div><button type="button" class="btn ghost" style="width:100%;margin-top:10px" data-a="irrOn">Доход нерегулярный (смены, почасовая)</button>');return}
-  var dt=dlabel(f.nd),body;
+  var days=diffDays(T,f.nd),body;
   if(f.fxGap)body='<p class="fine">Пока не получается предсказать остаток: не хватает курса валюты для будущих платежей.</p>';
   else if(f.kn<5)body='<p>Пока мало записей: нужно хотя бы 5 дней за последние 2 недели. Записывай траты (или отмечай «Сегодня без трат»), и предсказание появится.</p>';
   else{
     body='<div class="fc-cards">'+fcCard('usual','Вдали от',f.usualLeft)+fcCard('large','Во власти',f.withLargeLeft)+'</div>';
   }
   h='<h3 class="fc-heading" id="fc-title"><span class="fc-celestial" aria-hidden="true"><span>☾</span>✦<span>☽</span></span>Предсказание</h3>'+
-    '<p class="fc-date">Сколько останется к '+dt+'?</p><div class="fc-sparks" aria-hidden="true"><i>✦</i><i>·</i><i>✧</i></div>';
-  var days=diffDays(T,f.nd),until='<p class="fc-until">До выплаты: '+days+' '+plw(days,'день','дня','дней')+'</p>';
+    '<p class="fc-date">До '+dlabel(f.nd)+' · '+days+' '+plw(days,'день','дня','дней')+'</p>'+
+    '<div class="fc-sparks" aria-hidden="true"><i>✦</i><i>·</i><i>✧</i></div>';
   var context='<div class="fc-context">'+fcContextHtml(f)+'</div>';
   var whisper=f.kn>=5&&!f.fxGap?'<div class="fc-whisper"><b>✧ Шёпот судьбы ✧</b><p aria-live="polite">'+esc(fcWhisperText(f,!!(sh.fcCards&&sh.fcCards.usual&&sh.fcCards.large)))+'</p></div>':'';
-  openSheet(h+until+context+body+whisper+fcFutureHtml(f)+foot.replace('class="btns"','class="btns fc-close"'));
+  openSheet(h+context+body+whisper+fcFutureHtml(f)+foot.replace('class="btns"','class="btns fc-close"'));
   var sheet=document.querySelector('#ov .sheet');
-  sheet.classList.add('fc-magic');
+  sheet.classList.add('fc-magic','fc-prediction');
   fcApplyFutureTheme();
   sheet.setAttribute('aria-labelledby','fc-title');
 }

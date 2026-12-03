@@ -48,7 +48,7 @@ test('stage1: kinds, planModes, archive and manual overrides', async ({ page }) 
       balSame: bal0 === bal1,
       incomeVac: migrated.incomeVac,
       kinds: ['tk', 'ip', 'npd', 'freelance', 'side', 'passive', 'other'].map(incomeKindLabel),
-      payKeyAuto: payKey(rows.find(r => r.id === 'auto'))
+      payKeyAuto: payKey(rows.find(r => sourceRootId(r) === 'auto'))
     };
   });
   expect(result.hasAuto).toBe(true);
@@ -64,7 +64,7 @@ test('stage1: kinds, planModes, archive and manual overrides', async ({ page }) 
   expect(result.balSame).toBe(true);
   expect(result.incomeVac).toEqual({ v: 1 });
   expect(result.kinds[0]).toContain('Трудовой');
-  expect(result.payKeyAuto).toBe('auto');
+  expect(result.payKeyAuto).toMatch(/^auto@2026-07#/);
 });
 
 test('stage1: multiple sources same day, overrides, received income preserved', async ({ page }) => {

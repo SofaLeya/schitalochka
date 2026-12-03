@@ -242,9 +242,10 @@ test('new income form shows basic questions and keeps advanced options available
  await expect(page.locator('#is_name')).toBeVisible();
  await expect(page.locator('#is_amount')).toBeVisible();
  await expect(page.locator('#is_freq')).toBeVisible();
- await expect(page.locator('#is_kind')).toBeHidden();
- await page.locator('#is_advanced summary').click();
  await expect(page.locator('#is_kind')).toBeVisible();
+ await expect(page.locator('#is_planMode')).toBeVisible();
+ await page.locator('#is_advanced summary').click();
+ await expect(page.locator('#is_taxmode')).toBeVisible();
  await page.selectOption('#is_taxmode','gross');
  await expect(page.locator('label[for=is_amount]')).toContainText('До налогов');
  await page.selectOption('#is_freq','weekly');

@@ -82,11 +82,12 @@ test('income form: always-visible shift toggle, collapsed taxes, preview shows o
   await expect(page.locator('#is_shiftbox')).toBeVisible();
   await expect(page.locator('#is_shiftbox')).toContainText('Если день выплаты — выходной или праздник');
   await expect(page.locator('#is_shifthint')).toContainText('Деньги ожидаются в указанную дату');
-  await expect(page.locator('#is_advanced')).not.toHaveAttribute('open', /.*/);
-  await expect(page.locator('#is_advanced summary')).toHaveText('Вид работы и налоги');
-  await expect(page.locator('#is_kind')).toBeHidden();
-  await page.locator('#is_advanced summary').click();
   await expect(page.locator('#is_kind')).toBeVisible();
+  await expect(page.locator('#is_planMode')).toBeVisible();
+  await expect(page.locator('#is_advanced')).not.toHaveAttribute('open', /.*/);
+  await expect(page.locator('#is_advanced summary')).toHaveText('Налоги и уточнения');
+  await page.locator('#is_advanced summary').click();
+  await expect(page.locator('#is_taxmode')).toBeVisible();
   await page.fill('#is_name', 'Зарплата');
   await page.fill('#is_amount', '1200');
   await page.selectOption('#is_freq', 'monthly');

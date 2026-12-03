@@ -149,7 +149,7 @@ test('S6-4: S5 suite size was 4/4 (report typo 4/5); backup migrate + dayLimit +
       s5tests: 4
     };
   });
-  expect(r.vac).toEqual({ v: 4 });
+  expect(r.vac).toEqual({ v: 5 });
   expect(r.entry).toBe(500);
   expect(r.nat).toBe(100);
   expect(r.base).toBe(Math.round(100 * r.rate * 100) / 100);

@@ -1329,8 +1329,8 @@ function migrate(o){
   }else delete o.payAllSave;
   (o.incomes||[]).forEach(function(r){delete r.allSave;delete r.allSaveRest});
   /* Универсальные доходы / отпуска: маркер схемы; поля на source — ленивые, без автосоздания источников. */
-  if(!o.incomeVac||typeof o.incomeVac!=='object')o.incomeVac={v:4};
-  else if(!o.incomeVac.v||o.incomeVac.v<4)o.incomeVac.v=4;
+  if(!o.incomeVac||typeof o.incomeVac!=='object')o.incomeVac={v:5};
+  else if(!o.incomeVac.v||o.incomeVac.v<5)o.incomeVac.v=5;
   if(!o.ui||typeof o.ui!=='object')o.ui={};
   /* Этап 2: prefs раскладки; старые payAllSave остаются источником mode=all. */
   if(!o.payoutPrefs||typeof o.payoutPrefs!=='object'||Array.isArray(o.payoutPrefs))o.payoutPrefs={};
@@ -4466,6 +4466,17 @@ function haN(v){return lc(v).toLocaleString('ru-RU').replace(/[\s\u202f]/g,' ')}
 function haOpts(){return [['','любая'],['lt300','до '+haN(300)],['lt500','до '+haN(500)],['500_2000',haN(500)+'–'+haN(2000)],['gt2000','от '+haN(2000)],['gt10000','от '+haN(10000)]]}
 var hd=null,HAOPT=[],HSKOPT=[['','все записи'],['skip','только «не в тратах»'],['split','только «делю с кем-то»']];
 function fdate(d){var x=parse(d);return x.getDate()+' '+MONTHS_G[x.getMonth()].slice(0,3)}
+function fdateY(d){var x=parse(d);return x.getDate()+' '+MONTHS_G[x.getMonth()].slice(0,3)+' '+x.getFullYear()}
+function vacYear(){S.ui=S.ui||{};var y=+(S.ui.vacYear||T.slice(0,4));return y>=2000&&y<=2100?y:+T.slice(0,4)}
+function vacYearSet(y){S.ui=S.ui||{};S.ui.vacYear=+y;save();itab='vac';render()}
+function vacYearSegHtml(cur,action){
+  var y0=+T.slice(0,4),years=[y0-1,y0,y0+1],seen={};
+  (S.periods||[]).forEach(function(p){if(p&&p.from){var yy=+p.from.slice(0,4);if(yy>=y0-2&&yy<=y0+2)years.push(yy)}});
+  years=years.filter(function(y){if(seen[y])return false;seen[y]=1;return true}).sort(function(a,b){return a-b});
+  return '<div class="seg" role="group" aria-label="Год">'+years.map(function(y){
+    return '<button type="button" data-a="'+action+'" data-v="'+y+'" class="'+(+cur===y?'on':'')+'">'+y+'</button>';
+  }).join('')+'</div>';
+}
 function hdLabel(k){var D=hd||{};
   if(k==='per')return D.from||D.to?(D.from?fdate(D.from):'…')+' – '+(D.to?fdate(D.to):'…'):'любой';
   if(k==='c')return D.c?(D.c==='__t'?'Переводы':(CMAP[D.c]||{}).name||(ICATS.filter(function(c){return c.id===D.c})[0]||{}).name||''):'все';
@@ -5972,10 +5983,10 @@ function viewIncomesTab(ym){
     else{pend++;var d=r.scheduled||itemDate('i',r,ym);if(d>=T&&(!next||d<next.d))next={d:d,amt:ib,n:r.name}}
   });
   var sum='<div class="card" style="gap:8px"><h2>Ожидаемые поступления</h2>'+
-    '<div class="row"><div class="grow fine">За месяц</div><span class="amt in">≈ '+money(exp)+'</span></div>'+
+    '<button type="button" class="row" data-a="incMonthDetail" data-ym="'+esc(ym)+'" style="width:100%;text-align:left;cursor:pointer"><div class="grow fine">За месяц · детали</div><span class="amt in">≈ '+money(exp)+'</span></button>'+
     '<div class="row"><div class="grow fine">Ближайшее</div><span class="fine">'+(next?dlabel(next.d)+' · ≈ '+money(next.amt):'—')+'</span></div>'+
     '<div class="row"><div class="grow fine">Подтверждено / ожидается</div><span class="fine">'+conf+' / '+pend+'</span></div>'+
-    '<div class="tiprow"><span class="fine">О прогнозе</span>'+tipBtn('incTab')+'</div>'+tipBox('incTab','Это ожидаемые суммы из источников. Баланс меняется только после «Пришло». Режим «Только учёт» не предлагает будущие выплаты. Статистика попадает в дневной бюджет только если включено «влиять на бюджет».')+
+    '<div class="tiprow"><span class="fine">О прогнозе</span>'+tipBtn('incTab')+'</div>'+tipBox('incTab','Это ожидаемые суммы из источников. Баланс меняется только после «Пришло». Режим «Только учёт» не предлагает будущие выплаты. Статистика попадает в дневной бюджет только если включено «влиять на бюджет». Досрочные выплаты следующего месяца (например январь в декабре) показываются по дате поступления.')+
     '</div>';
   var list=active.length?active.map(function(r){
     if(r.source)return sourcePlanRow(r,ym);
@@ -5986,7 +5997,7 @@ function viewIncomesTab(ym){
   }).join('')+'</details>':'';
   return sum+'<div class="card"><h2>Источники</h2>'+list+'</div>'+arch+
     '<div class="btns"><button class="btn ghost" data-a="newPlan" data-k="i">Добавить источник</button>'+
-    '<button class="btn ghost" data-a="yearForecast">Год '+T.slice(0,4)+'</button></div>';
+    '<button class="btn ghost" data-a="yearForecast">Год '+vacYear()+'</button></div>';
 }
 function vacActiveSources(){return (S.incomes||[]).filter(function(r){return r&&r.source&&!r.sourceParent&&!incomeSourceArchived(r)})}
 function vacSrcChecksHtml(selected,policies){
@@ -6037,20 +6048,52 @@ function vacConfirmDraft(pid){
 }
 function vacMoreSheet(pid){
   var per=(S.periods||[]).find(function(p){return p.id===pid});if(!per)return;
-  var pack=vacPeriodTotals(per),t=pack.totals;
-  openSheet('<h3>Отпуск '+fdate(per.from)+' – '+fdate(per.to)+'</h3>'+
+  var pack=vacPeriodTotals(per),t=pack.totals,chg=vacChargedDays(per.from,per.to);
+  var planNote=(pack.sources||[]).some(function(s){
+    var src=(S.incomes||[]).find(function(x){return x.id===s.id});
+    return src&&perEstForSource(per,src).fromPlan;
+  });
+  openSheet('<h3>Отпуск '+fdateY(per.from)+' – '+fdateY(per.to)+'</h3>'+
     (per.status==='draft'?'<p class="fine">Черновик · не в подтверждённых итогах</p>':'')+
+    '<div class="row"><div class="grow fine">Списываемых дней</div><span class="fine">'+chg+'</span></div>'+
     '<div class="row"><div class="grow fine">Зарплата без отпуска</div><span class="amt">'+money(t.salaryWo)+'</span></div>'+
     '<div class="row"><div class="grow fine">Зарплата с отпуском</div><span class="amt">'+money(t.salaryWith)+'</span></div>'+
     '<div class="row"><div class="grow fine">Отпускные</div><span class="amt in">'+money(t.vacPay)+'</span></div>'+
     '<div class="row"><div class="grow fine">Разница в доходе</div><span class="amt '+(t.diff<0?'out':'')+'">'+money(t.diff)+'</span></div>'+
+    (planNote?'<p class="fine">Отпускные по плановой оценке оклада: истории заработка недостаточно.</p>':'')+
     '<div class="list" style="margin-top:8px">'+pack.sources.map(function(s){
-      return '<div class="row" style="align-items:flex-start"><div class="grow"><div class="t" style="font-size:14px">'+esc(s.name)+'</div><div class="s">'+(REST_POLICY[s.policy]||s.policy)+(s.vacPay?' · отпускные '+money(s.vacPay):'')+'</div></div><span class="amt '+(s.diff<0?'out':'')+'">'+money(s.diff)+'</span></div>';
+      return '<div class="row" style="align-items:flex-start"><div class="grow"><div class="t" style="font-size:14px">'+esc(s.name)+'</div><div class="s">'+(REST_POLICY[s.policy]||s.policy)+(s.vacPay?' · отпускные '+money(s.vacPay):'')+(s.salaryWo!=null?' · потеря '+money(s.salaryWo-s.salaryWith):'')+'</div></div><span class="amt '+(s.diff<0?'out':'')+'">'+money(s.diff)+'</span></div>';
     }).join('')+'</div>'+
     '<div class="btns">'+
       (per.status==='draft'?'<button type="button" class="btn" data-a="vacConfirm" data-id="'+per.id+'">Подтвердить</button>':'')+
       '<button type="button" class="btn ghost" data-a="vacEdit" data-id="'+per.id+'">Изменить</button>'+
       '<button type="button" class="btn ghost" data-a="close">Закрыть</button></div>');
+}
+function incMonthDetailSheet(ym){
+  ym=ym||T.slice(0,7);
+  var rows=incomeRows(ym).slice().sort(function(a,b){return String(a.scheduled||'').localeCompare(String(b.scheduled||''))});
+  function payType(r){
+    if(r.vacPay)return 'отпускные';
+    if(r.bonusId)return 'премия';
+    if(r.statsForecast)return 'статпрогноз';
+    var p=null,root=sourceRootId(r),src=root&&(S.incomes||[]).find(function(x){return x.id===root});
+    p=src&&src.source;
+    if(p&&p.freq==='twice'&&r.slot===0)return 'аванс';
+    if(p&&p.freq==='twice'&&r.slot===1)return 'окончательный расчёт';
+    return 'выплата';
+  }
+  var list=rows.length?rows.map(function(r){
+    var period=r.sourceYM||ym,amt=incomeBaseExpected(r,period);
+    var root=sourceRootId(r),src=root&&(S.incomes||[]).find(function(x){return x.id===root});
+    return '<div class="row" style="align-items:flex-start;padding-block:8px;border-top:1px solid var(--line)"><div class="grow">'+
+      '<div class="t" style="font-size:14px">'+esc(dlabel(r.scheduled||itemDate('i',r,ym)))+' · '+esc((src&&src.name)||r.name||'Доход')+'</div>'+
+      '<div class="s">'+esc(payType(r))+' · период '+esc(period)+'</div></div>'+
+      '<span class="amt in">'+money(amt)+'</span></div>';
+  }).join(''):'<p class="empty">Нет ожидаемых выплат в этом месяце.</p>';
+  openSheet('<h3>Поступления · '+esc(ym)+'</h3>'+
+    '<p class="fine">Дата выплаты, сумма, работодатель, тип и период заработка. Досрочный перенос (январь→декабрь) — нормальное поведение календаря.</p>'+
+    '<div class="list">'+list+'</div>'+
+    '<button type="button" class="btn ghost" data-a="close">Закрыть</button>');
 }
 function vacPickSheet(){
   var all=vacActiveSources();
@@ -6142,10 +6185,12 @@ function yearIncomeForecast(year,opts){
 function yearForecastSheet(){
   S.ui=S.ui||{};
   var st=S.ui.yearFc||{expect:'base',rest:'with',basis:'cash'};
-  var y=+T.slice(0,4);
+  if(st.year==null)st.year=vacYear();
   function renderBody(){
+    var y=+st.year||vacYear();
     var fc=yearIncomeForecast(y,st),max=1;fc.months.forEach(function(m){if(m.amt>max)max=m.amt});
-    return '<div class="seg" role="group">'+[['base','Базовый'],['expected','Ожидаемый']].map(function(x){
+    return vacYearSegHtml(y,'yearFcYear')+
+    '<div class="seg" role="group">'+[['base','Базовый'],['expected','Ожидаемый']].map(function(x){
       return '<button type="button" data-a="yearFcExpect" data-v="'+x[0]+'" class="'+(st.expect===x[0]?'on':'')+'">'+x[1]+'</button>';
     }).join('')+'</div>'+
     '<div class="seg" role="group">'+[['with','С отпуском'],['without','Без отпуска']].map(function(x){
@@ -6154,7 +6199,7 @@ function yearForecastSheet(){
     '<div class="seg" role="group">'+[['cash','По поступлению'],['accrual','По начислению']].map(function(x){
       return '<button type="button" data-a="yearFcBasis" data-v="'+x[0]+'" class="'+(st.basis===x[0]?'on':'')+'">'+x[1]+'</button>';
     }).join('')+'</div>'+
-    '<div class="row"><div class="grow fine">Совокупно</div><span class="amt in">'+money(fc.total)+'</span></div>'+
+    '<div class="row"><div class="grow fine">Совокупно · '+y+'</div><span class="amt in">'+money(fc.total)+'</span></div>'+
     '<div class="row"><div class="grow fine">В среднем / мес</div><span class="amt">'+money(fc.avg)+'</span></div>'+
     '<div class="row"><div class="grow fine">Зарплата / прочее</div><span class="amt">'+money(fc.salary)+'</span></div>'+
     '<div class="row"><div class="grow fine">Отпускные</div><span class="amt in">'+money(fc.vacPay)+'</span></div>'+
@@ -6166,71 +6211,82 @@ function yearForecastSheet(){
     '<div class="card" style="gap:6px"><h2 style="font-size:15px">По источникам</h2>'+
       (fc.sources.length?fc.sources.map(function(s){return '<div class="row"><div class="grow t" style="font-size:14px">'+esc(s.name)+'</div><span class="amt in">'+money(s.amt)+'</span></div>'}).join(''):'<p class="empty">Нет источников</p>')+
     '</div>'+
-    '<p class="fine">Базовый — без неподтверждённых. Ожидаемый — с премиями и статпрогнозом. Отпускные не дублируют зарплату за те же дни. Статистика в дневном бюджете только при «влиять на бюджет».</p>';
+    '<p class="fine">Базовый — без неподтверждённых. Ожидаемый — с премиями и статпрогнозом. Отпускные не дублируют зарплату за те же дни. Досрочные январские выплаты в декабре входят в «по поступлению».</p>';
   }
-  openSheet('<h3>Год '+y+'</h3><div id="year_fc_body">'+renderBody()+'</div><button type="button" class="btn ghost" data-a="close">Закрыть</button>');
+  openSheet('<h3>Годовой прогноз</h3><div id="year_fc_body">'+renderBody()+'</div><button type="button" class="btn ghost" data-a="close">Закрыть</button>');
   window._yearFcRender=function(){var el=document.getElementById('year_fc_body');if(el)el.innerHTML=renderBody()};
 }
 function yearFcSet(key,val){
   S.ui=S.ui||{};S.ui.yearFc=S.ui.yearFc||{expect:'base',rest:'with',basis:'cash'};
-  S.ui.yearFc[key]=val;save();
+  S.ui.yearFc[key]=val;
+  if(key==='year'){S.ui.vacYear=+val}
+  save();
   if(typeof window._yearFcRender==='function')window._yearFcRender();else yearForecastSheet();
 }
 
 function leaveBalEditSheet(srcId){
   var src=(S.incomes||[]).find(function(x){return x.id===srcId});if(!src||!src.source)return;
-  var y=+T.slice(0,4),auto=Math.max(0,leaveDaysYearOf(src.source)-leaveUsedInYear(srcId,y)+((+src.source.leaveBalanceAdj)||0));
-  var cur=leaveBalanceOf(srcId,y);
+  var y=vacYear(),st=leaveStatsOf(srcId,y);
+  var auto=Math.max(0,leaveDaysYearOf(src.source)-leaveUsedInYear(srcId,y)+((+src.source.leaveBalanceAdj)||0));
   openSheet('<h3>Остаток дней · '+esc(src.name)+'</h3>'+
-    '<p class="fine">Авторасчёт: '+auto+' из '+leaveDaysYearOf(src.source)+' (год '+y+'). Ручной остаток уменьшается при планировании отпуска.</p>'+
+    '<p class="fine">Норма '+st.norm+' дн./год · запланировано в '+y+': '+st.planned+' · автобез ручного пула: '+auto+'.</p>'+
+    '<p class="fine">Ручной пул — доступные дни; остаток = пул − все списания (не сбрасывается при смене года).</p>'+
     '<input type="hidden" id="lb_src" value="'+esc(srcId)+'">'+
-    '<div class="f"><label for="lb_val">Остаток дней</label><input id="lb_val" inputmode="numeric" value="'+cur+'"></div>'+
+    '<div class="f"><label for="lb_val">Осталось дней</label><input id="lb_val" inputmode="numeric" value="'+st.remaining+'"></div>'+
     '<label class="chk"><input type="checkbox" id="lb_auto"'+(src.source.leaveBalance==null?' checked':'')+'> Считать автоматически</label>'+
     '<div class="btns"><button type="button" class="btn" data-a="leaveBalSave">Сохранить</button><button type="button" class="btn ghost" data-a="close">Отмена</button></div>');
 }
 function leaveBalSave(){
   var id=(document.getElementById('lb_src')||{}).value,src=(S.incomes||[]).find(function(x){return x.id===id});if(!src||!src.source)return;
-  var auto=!!((document.getElementById('lb_auto')||{}).checked),y=+T.slice(0,4);
+  var auto=!!((document.getElementById('lb_auto')||{}).checked);
   if(auto)delete src.source.leaveBalance;
   else{
     var v=num((document.getElementById('lb_val')||{}).value);if(!(v>=0)){toast('Укажи остаток',true);return}
-    /* сохраняем пул = желаемый остаток + уже спланированные списания → при новом отпуске остаток уменьшается */
-    src.source.leaveBalance=Math.round(v)+leaveUsedInYear(id,y);
+    /* пул = желаемый остаток + все уже списанные дни */
+    src.source.leaveBalance=Math.round(v)+leaveUsedTotal(id);
   }
   save();closeSheet();itab='vac';render();toast('Остаток обновлён');
 }
 
 function viewVacationsTab(){
-  var hide=S.ui&&S.ui.hideVacations,year=+T.slice(0,4);
-  var periods=(S.periods||[]).filter(function(p){return p.kind==='vac'||p.kind==='unpaid'}).slice().sort(function(a,b){return a.from<b.from?-1:1});
+  var hide=S.ui&&S.ui.hideVacations,year=vacYear();
+  var periodsAll=(S.periods||[]).filter(function(p){return p.kind==='vac'||p.kind==='unpaid'}).slice().sort(function(a,b){return a.from<b.from?-1:1});
+  var periods=periodsAll.filter(function(p){return String(p.from).slice(0,4)===String(year)||String(p.to).slice(0,4)===String(year)});
   var planned=periods.filter(function(p){return p.status!=='draft'});
   var employers=employerSources();
   var near=planned.filter(function(p){return p.to>=T})[0]||planned[0];
   var vacPaySum=0,diffSum=0,chargedSum=0;
   planned.forEach(function(p){var t=vacPeriodTotals(p).totals;vacPaySum+=t.vacPay;diffSum+=t.diff;chargedSum+=vacChargedDays(p.from,p.to)});
-  var sum='<div class="card" style="gap:10px"><h2>Сводка · '+year+'</h2>';
+  var sum='<div class="card" style="gap:10px"><h2>Сводка</h2>'+vacYearSegHtml(year,'vacYear')+
+    '<div class="fine">Год '+year+'</div>';
   if(employers.length){
-    sum+='<div class="row"><div class="grow fine">Ближайший</div><span class="fine">'+(near?fdate(near.from)+' – '+fdate(near.to):'—')+'</span></div>'+
+    sum+='<div class="row"><div class="grow fine">Ближайший</div><span class="fine">'+(near?fdateY(near.from)+' – '+fdateY(near.to):'—')+'</span></div>'+
       '<div class="row"><div class="grow fine">Запланировано</div><span class="fine">'+chargedSum+' дн. · без черновиков</span></div>'+
       '<div class="row"><div class="grow fine">Отпускные ≈</div><span class="amt in">'+money(vacPaySum)+'</span></div>'+
       '<div class="row"><div class="grow fine">Разница в доходе</div><span class="amt '+(diffSum<0?'out':'')+'">'+money(diffSum)+'</span></div>'+
-      '<div class="fine" style="margin-top:4px">Остаток дней по работодателям</div>'+
-      employers.map(function(s){return '<div class="row"><div class="grow t" style="font-size:14px">'+esc(s.name)+'</div><span class="fine">'+leaveBalanceOf(s.id,year)+' из '+leaveDaysYearOf(s.source)+' дн.</span><button type="button" class="btn ghost sm" data-a="leaveBalEdit" data-id="'+s.id+'" aria-label="Остаток">✎</button></div>'}).join('')+
-      '<p class="fine" style="margin:0">Счётчики и отпускные — у источников с оплачиваемым отпуском. Черновики не входят в подтверждённые итоги.</p>';
+      '<div class="fine" style="margin-top:4px">Дни отпуска по работодателям</div>'+
+      employers.map(function(s){
+        var st=leaveStatsOf(s.id,year);
+        return '<div class="row" style="align-items:flex-start"><div class="grow"><div class="t" style="font-size:14px">'+esc(s.name)+'</div>'+
+          '<div class="s">доступно '+st.available+' · план '+st.planned+' · осталось '+st.remaining+' · норма '+st.norm+'/год</div></div>'+
+          '<button type="button" class="btn ghost sm" data-a="leaveBalEdit" data-id="'+s.id+'" aria-label="Остаток">✎</button></div>';
+      }).join('')+
+      '<p class="fine" style="margin:0">Праздники по ст. 112 не списываются; перенесённые выходные списываются. Черновики не в итогах.</p>';
   }else{
     sum+='<p class="fine" style="margin:0">Нет трудового договора: упрощённый режим без остатка дней. Эффект — по политике каждого источника (пауза / пропорция / без изменений).</p>'+
-      (near?'<div class="row"><div class="grow fine">Ближайший отдых</div><span class="fine">'+fdate(near.from)+' – '+fdate(near.to)+'</span></div>':'');
+      (near?'<div class="row"><div class="grow fine">Ближайший отдых</div><span class="fine">'+fdateY(near.from)+' – '+fdateY(near.to)+'</span></div>':'');
   }
   sum+='</div>';
   var list=periods.length?periods.map(function(p){
     var tot=vacPeriodTotals(p).totals,st=p.status==='draft'?'<span class="fine">черновик</span>':'<span class="fine">запланирован</span>';
-    return '<div class="row" style="align-items:flex-start;padding-block:8px;border-top:1px solid var(--line)"><div class="grow"><div class="t">'+esc(fdate(p.from)+' – '+fdate(p.to))+' · '+vacSpanDays(p.from,p.to)+' дн.</div>'+
+    var chg=vacChargedDays(p.from,p.to);
+    return '<div class="row" style="align-items:flex-start;padding-block:8px;border-top:1px solid var(--line)"><div class="grow"><div class="t">'+esc(fdateY(p.from)+' – '+fdateY(p.to))+' · спис. '+chg+' дн.</div>'+
       '<div class="s">'+(tot.vacPay?('отпускные '+money(tot.vacPay)+' · '):'без отпускных · ')+'разница '+money(tot.diff)+'</div>'+
       '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+st+
       '<button type="button" class="btn sm ghost" data-a="vacMore" data-id="'+p.id+'">Подробнее</button>'+
       '<button type="button" class="btn sm danger" data-a="perDel" data-id="'+p.id+'" aria-label="Удалить">✕</button></div></div></div>';
-  }).join(''):'<p class="empty">Пока нет периодов отдыха. Добавь отпуск или отдых без оплаты.</p>';
-  return sum+'<div class="card" style="gap:8px"><h2>Периоды отдыха</h2>'+list+
+  }).join(''):'<p class="empty">В '+year+' нет периодов отдыха. Добавь отпуск или выбери другой год.</p>';
+  return sum+'<div class="card" style="gap:8px"><h2>Периоды отдыха · '+year+'</h2>'+list+
     '<div class="btns"><button type="button" class="btn" data-a="vacAdd">Добавить отпуск</button>'+
     '<button type="button" class="btn ghost" data-a="vacPick">Подобрать даты</button></div>'+
     '<label class="chk"><input type="checkbox" data-a="toggleHideVac" '+(hide?'checked':'')+'> Скрыть вкладку «Отпуска»</label>'+
@@ -6912,7 +6968,7 @@ function incomeSourceSheet(){
  '<p class="fine" style="margin:0">Для любого источника: что происходит с доходом в период отдыха.</p></div>'+
  '<div class="f isGroup" id="is_tkextra"><div class="isTitle">Ставка, календарь, аванс и премии</div>'+
  '<div class="two">'+field('rateShare','Доля ставки',inp('rateShare',p.rateShare==null?1:p.rateShare))+field('fullRate','Тариф полной ставки',inp('fullRate',p.fullRateSalary||''))+'</div>'+
- '<div class="two" id="is_leavebox">'+field('leaveDays','Дней отпуска в году',inp('leaveDays',p.leaveDaysYear||28))+field('leaveBal','Ручной остаток дней',inp('leaveBal',p.leaveBalance!=null?Math.max(0,+p.leaveBalance-leaveUsedInYear(sh.id||'',+T.slice(0,4))):''))+'</div>'+
+ '<div class="two" id="is_leavebox">'+field('leaveDays','Дней отпуска в году',inp('leaveDays',p.leaveDaysYear||28))+field('leaveBal','Ручной остаток дней',inp('leaveBal',p.leaveBalance!=null?Math.max(0,+p.leaveBalance-leaveUsedTotal(sh.id||'')):''))+'</div>'+
  '<p class="fine" id="is_leavehint" style="margin:0">Остаток дней и отпускные — для ТК. Пустой «ручной остаток» = считать автоматически.</p>'+
  field('calendar','Производственный календарь',sel('calendar',[['ru','Россия (праздники и переносы)'],['none','Без переносов'],['custom','Свой (S.calCustom)']],p.calendar||'ru'))+
  '<div class="two" id="is_advbox">'+field('advMode','Аванс считать',sel('advMode',[['','Как в доле / по дням'],['pct','% от месячной'],['fixed','Фиксированная сумма']],(p.advance&&p.advance.mode)||''))+field('advVal','Значение аванса',inp('advVal',(p.advance&&p.advance.value)||''))+'</div>'+
@@ -7138,7 +7194,7 @@ function saveIncomeSource(){
  if(g('calendar'))p.calendar=v('calendar')||'ru';else if(prevSrc.calendar)p.calendar=prevSrc.calendar;
  if(g('leaveDays')){var ld=num(v('leaveDays'));if(ld>0)p.leaveDaysYear=Math.round(ld);else if(prevSrc.leaveDaysYear)p.leaveDaysYear=prevSrc.leaveDaysYear}
  else if(prevSrc.leaveDaysYear)p.leaveDaysYear=prevSrc.leaveDaysYear;
- if(g('leaveBal')){var lbRaw=String(v('leaveBal')||'').trim();if(lbRaw!==''&&Number.isFinite(num(lbRaw))){var usedLb=leaveUsedInYear(id,+T.slice(0,4));p.leaveBalance=Math.max(0,Math.round(num(lbRaw)))+usedLb}/* пусто = авто */}
+ if(g('leaveBal')){var lbRaw=String(v('leaveBal')||'').trim();if(lbRaw!==''&&Number.isFinite(num(lbRaw))){var usedLb=leaveUsedTotal(id);p.leaveBalance=Math.max(0,Math.round(num(lbRaw)))+usedLb}/* пусто = авто */}
  else if(prevSrc.leaveBalance!=null)p.leaveBalance=prevSrc.leaveBalance;
  if(g('restPolicy')){var rp=v('restPolicy');if(rp&&REST_POLICY[rp])p.restPolicy=rp;else if(prevSrc.restPolicy)p.restPolicy=prevSrc.restPolicy}
  else if(prevSrc.restPolicy)p.restPolicy=prevSrc.restPolicy;
@@ -7319,10 +7375,11 @@ function sourcePolicyForPeriod(per,src){
   if(per&&per.policies&&per.policies[id]&&REST_POLICY[per.policies[id]])return per.policies[id];
   return defaultRestPolicy(p);
 }
+/* Нерабочие праздничные дни по ст. 112 ТК РФ. Перенесённые выходные сюда не входят — они списываются из отпуска. */
+var RU_HOLIDAY_MD=['01-01','01-02','01-03','01-04','01-05','01-06','01-07','01-08','02-23','03-08','05-01','05-09','06-12','11-04'];
 function isPublicHoliday(d){
-  /* нерабочий праздник (не просто суббота/воскресенье) — не входит в число дней отпуска */
-  var w=parse(d).getDay();if(w===0||w===6)return false;
-  return !isWorkday(d);
+  if(!d||d.length<10)return false;
+  return RU_HOLIDAY_MD.indexOf(d.slice(5))>=0;
 }
 function vacSpanDays(from,to){var n=0,d=from;while(d<=to){n++;d=iso(addDays(parse(d),1))}return n}
 function vacChargedDays(from,to){var n=0,d=from;while(d<=to){if(!isPublicHoliday(d))n++;d=iso(addDays(parse(d),1))}return n}
@@ -7347,30 +7404,85 @@ function leaveUsedInYear(srcId,year){
   (S.leaveLog||[]).forEach(function(e){if(e&&e.sourceId===srcId&&String(e.year||'')===y)used+=(+e.days||0)});
   return used;
 }
-function leaveBalanceOf(srcId,year){
+function leaveUsedTotal(srcId){
+  /* Все списания по источнику — без обнуления при смене года (ручной пул не «отрастает»). */
+  var used=0;
+  (S.periods||[]).forEach(function(per){
+    if(!per||per.kind!=='vac'||per.status==='draft')return;
+    if(!periodAffectsSource(per,srcId))return;
+    var src=(S.incomes||[]).find(function(x){return x.id===srcId});if(!src)return;
+    if(sourcePolicyForPeriod(per,src)!=='paidLeave')return;
+    var d=per.from;while(d<=per.to){if(!isPublicHoliday(d))used++;d=iso(addDays(parse(d),1))}
+  });
+  (S.leaveLog||[]).forEach(function(e){if(e&&e.sourceId===srcId)used+=(+e.days||0)});
+  return used;
+}
+function leavePoolOf(srcId){
   var src=(S.incomes||[]).find(function(x){return x.id===srcId});if(!src||!src.source)return 0;
-  var y=year||+T.slice(0,4),used=leaveUsedInYear(srcId,y),adj=+(src.source.leaveBalanceAdj)||0;
-  /* leaveBalance хранит ручной пул (остаток+уже списанное); на экране — пул минус списания за год. */
-  if(src.source.leaveBalance!=null&&Number.isFinite(+src.source.leaveBalance))return Math.max(0,+src.source.leaveBalance-used+adj);
-  return Math.max(0,leaveDaysYearOf(src.source)-used+adj);
+  var adj=+(src.source.leaveBalanceAdj)||0;
+  if(src.source.leaveBalance!=null&&Number.isFinite(+src.source.leaveBalance))return Math.max(0,+src.source.leaveBalance+adj);
+  return Math.max(0,leaveDaysYearOf(src.source)+adj);
+}
+function leaveBalanceOf(srcId,year){
+  /* Осталось дней. Ручной leaveBalance — пул (доступно); минус все списания, не только выбранный год. */
+  var src=(S.incomes||[]).find(function(x){return x.id===srcId});if(!src||!src.source)return 0;
+  var adj=+(src.source.leaveBalanceAdj)||0;
+  if(src.source.leaveBalance!=null&&Number.isFinite(+src.source.leaveBalance))
+    return Math.max(0,+src.source.leaveBalance-leaveUsedTotal(srcId)+adj);
+  var y=year||+T.slice(0,4);
+  return Math.max(0,leaveDaysYearOf(src.source)-leaveUsedInYear(srcId,y)+adj);
+}
+function leaveStatsOf(srcId,year){
+  var y=year||+T.slice(0,4),src=(S.incomes||[]).find(function(x){return x.id===srcId});
+  var norm=src&&src.source?leaveDaysYearOf(src.source):28;
+  var planned=leaveUsedInYear(srcId,y);
+  var remaining=leaveBalanceOf(srcId,y);
+  var available=src&&src.source&&src.source.leaveBalance!=null&&Number.isFinite(+src.source.leaveBalance)
+    ?leavePoolOf(srcId):(remaining+planned);
+  return {year:y,norm:norm,available:available,planned:planned,remaining:remaining};
+}
+function sourceHistIds(src){
+  /* Корневой id + legacy secondId / sourceParent-дети — без дублей. */
+  if(!src)return [];
+  var ids=[src.id],seen=Object.create(null);seen[src.id]=1;
+  function add(id){if(!id||seen[id])return;seen[id]=1;ids.push(id)}
+  if(src.source&&src.source.secondId)add(src.source.secondId);
+  (S.incomes||[]).forEach(function(r){if(r&&r.sourceParent===src.id)add(r.id)});
+  return ids;
+}
+function entryBelongsToSource(iid,src){
+  iid=String(iid||'');if(!iid||!src)return false;
+  var ids=sourceHistIds(src),i;
+  for(i=0;i<ids.length;i++){
+    var id=ids[i];
+    if(iid===id||iid.indexOf(id+'@')===0||iid.indexOf(id+'~')===0)return true;
+  }
+  return false;
 }
 /* средний доход в месяц за последние 12 месяцев (только месяцы, где доход был), без возвратов */
 function avgMonthInc(){var cur=T.slice(0,7),tot=0,n=0;for(var k=1;k<=12;k++){var m=nextYM(cur,-k),v=S.entries.reduce(function(a,x){return a+(x.type==='i'&&!x.skip&&!x.demo&&x.cat!=='refund'&&x.date.slice(0,7)===m?x.amt:0)},0);if(v>0){tot+=v;n++}}
   if(!n){var plan=0;(S.incomes||[]).forEach(function(r){if(r.sourceParent||incomeSourceArchived(r))return;plan+=r.source?sourceNet(r.source):(+(r.amt)||0)});return plan}return tot/n}
-function avgMonthIncForSource(src){
-  if(!src)return avgMonthInc();
-  var cur=T.slice(0,7),tot=0,n=0,root=src.id;
+function avgMonthIncInfoForSource(src){
+  /* История для отпускных. Неполные месяцы (одна выплата из двух) не считаем полным заработком;
+     при короткой истории — явная плановая оценка sourceMonthNet. */
+  if(!src)return {am:avgMonthInc(),fromPlan:false,n:0};
+  var cur=T.slice(0,7),tot=0,n=0,plan=sourceMonthNet(src),p=src.source||{};
   for(var k=1;k<=12;k++){
     var m=nextYM(cur,-k),v=S.entries.reduce(function(a,x){
       if(x.type!=='i'||x.skip||x.demo||x.cat==='refund'||x.date.slice(0,7)!==m)return a;
-      var iid=String(x.iid||'');if(iid===root||iid.indexOf(root+'@')===0||iid.indexOf(root+'~')===0)return a+x.amt;
-      return a;
+      return entryBelongsToSource(x.iid,src)?a+x.amt:a;
     },0);
-    if(v>0){tot+=v;n++}
+    if(!(v>0))continue;
+    /* twice: меньше ~¾ плана — скорее одна выплата (аванс/окончаловка), не полный месяц */
+    if(p.freq==='twice'&&plan>0&&v<plan*0.75)continue;
+    tot+=v;n++;
   }
-  if(n)return tot/n;
-  var plan=sourceMonthNet(src);return plan>0?plan:avgMonthInc();
+  if(n>=3)return {am:tot/n,fromPlan:false,n:n};
+  if(plan>0)return {am:plan,fromPlan:true,n:n};
+  if(n>0)return {am:tot/n,fromPlan:false,n:n};
+  return {am:avgMonthInc(),fromPlan:true,n:0};
 }
+function avgMonthIncForSource(src){return avgMonthIncInfoForSource(src).am}
 function wdIn(ym){var a=ym.split('-'),n=dim(+a[0],+a[1]-1),c=0;for(var i=1;i<=n;i++)if(isWorkday(ym+'-'+p2(i)))c++;return c||1}
 function perEst(p){var am=avgMonthInc(),ad=am/29.3,miss={},days=0,d=p.from;
   while(d<=p.to){days++;if(isWorkday(d)){var ym=d.slice(0,7);miss[ym]=(miss[ym]||0)+1}d=iso(addDays(parse(d),1))}
@@ -7380,7 +7492,9 @@ function perEst(p){var am=avgMonthInc(),ad=am/29.3,miss={},days=0,d=p.from;
   var r100=function(v){return Math.round(v/100)*100};
   return {am:am,ad:ad,days:days,charged:charged,miss:miss,lossBy:lossBy,loss:r100(loss),pay:r100(pay),payDate:pd}}
 function perEstForSource(per,src){
-  var p=src&&src.source||{},pol=sourcePolicyForPeriod(per,src),am=avgMonthIncForSource(src),ad=am/29.3;
+  /* Отпускные — от среднего заработка (история/план). Потеря зарплаты — от актуального оклада и графика. */
+  var p=src&&src.source||{},pol=sourcePolicyForPeriod(per,src);
+  var avgInfo=avgMonthIncInfoForSource(src),am=avgInfo.am,ad=am/29.3,sal=sourceMonthNet(src);
   var days=vacSpanDays(per.from,per.to),charged=vacChargedDays(per.from,per.to);
   var miss={},missFirst={},missSecond={},d=per.from;
   while(d<=per.to){
@@ -7393,9 +7507,9 @@ function perEstForSource(per,src){
   }
   var lossBy={},lossByFirst={},lossBySecond={},loss=0;
   Object.keys(miss).forEach(function(ym){
-    var denom=sourceWdIn(ym,p),v=am*miss[ym]/denom;lossBy[ym]=v;loss+=v;
-    if(missFirst[ym])lossByFirst[ym]=am*missFirst[ym]/denom;
-    if(missSecond[ym])lossBySecond[ym]=am*missSecond[ym]/denom;
+    var denom=sourceWdIn(ym,p),v=sal*miss[ym]/denom;lossBy[ym]=v;loss+=v;
+    if(missFirst[ym])lossByFirst[ym]=sal*missFirst[ym]/denom;
+    if(missSecond[ym])lossBySecond[ym]=sal*missSecond[ym]/denom;
   });
   var pay=0;
   if(per.kind==='vac'&&pol==='paidLeave')pay=ad*charged;
@@ -7410,7 +7524,7 @@ function perEstForSource(per,src){
   var r100=function(v){return Math.round(v/100)*100};
   var rf={},rs={};Object.keys(lossByFirst||{}).forEach(function(k){rf[k]=r100(lossByFirst[k])});
   Object.keys(lossBySecond||{}).forEach(function(k){rs[k]=r100(lossBySecond[k])});
-  return {am:am,ad:ad,days:days,charged:charged,miss:miss,lossBy:lossBy,lossByFirst:rf,lossBySecond:rs,loss:r100(loss),pay:r100(pay),payDate:pd,policy:pol};
+  return {am:am,ad:ad,sal:sal,fromPlan:!!avgInfo.fromPlan,avgN:avgInfo.n||0,days:days,charged:charged,miss:miss,lossBy:lossBy,lossByFirst:rf,lossBySecond:rs,loss:r100(loss),pay:r100(pay),payDate:pd,policy:pol};
 }
 function vacPeriodTotals(per){
   var sources=[],salaryWo=0,salaryWith=0,vacPay=0,passive=0;
@@ -7824,6 +7938,9 @@ document.addEventListener('click',function(ev){
   else if(a==='yearFcExpect'){yearFcSet('expect',v)}
   else if(a==='yearFcRest'){yearFcSet('rest',v)}
   else if(a==='yearFcBasis'){yearFcSet('basis',v)}
+  else if(a==='yearFcYear'){yearFcSet('year',+v)}
+  else if(a==='vacYear'){vacYearSet(v)}
+  else if(a==='incMonthDetail'){incMonthDetailSheet(b.dataset.ym||v)}
   else if(a==='calLoad'){sh.cal=1;toast('Загружаю…');calLoad(+v)}
   else if(a==='tileAdd'){try{AndroidApp.tileRequestAdd()}catch(e){toast('Нужна новая версия приложения',true)}}
   else if(a==='amtMore'){var dm=readEntry();dm.amtMore=!dm.amtMore;entrySheet()}

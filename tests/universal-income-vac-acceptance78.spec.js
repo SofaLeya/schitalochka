@@ -6,7 +6,7 @@ const SYNTH_FN = `function synthScenario(){
   T='2027-03-15';S.rucal={};S.entries=[];S.ui={vacYear:2027};
   var netA=Math.round(132000*0.87*100)/100;
   S.incomes=[
-    {id:'empA',name:'Работодатель A',day:25,amt:netA,source:{kind:'tk',planMode:'auto',freq:'twice',basis:'month',amount:132000,net:false,tax:13,start:'2026-01-01',dates:[25,10],method:'fixed',share:40,shift:true,calendar:'ru',restPolicy:'paidLeave',leaveDaysYear:28,leaveBalance:39,secondId:'empA2'}},
+    {id:'empA',name:'Работодатель A',day:25,amt:netA,source:{kind:'tk',planMode:'auto',freq:'twice',basis:'month',amount:132000,net:false,tax:13,start:'2026-01-01',dates:[25,10],method:'days',days:[1,2,3,4,5],hours:8,share:40,shift:true,calendar:'ru',restPolicy:'paidLeave',leaveDaysYear:28,leaveBalance:39,secondId:'empA2'}},
     {id:'empA2',name:'A · окончательный',day:10,amt:Math.round(netA*0.6*100)/100,sourceParent:'empA'},
     {id:'empB',name:'Работодатель B',day:20,amt:5000,source:{kind:'tk',planMode:'auto',freq:'twice',basis:'month',amount:0,net:false,tax:13,start:'2026-01-01',dates:[20,5],method:'hours',days:[1,3],hours:2,share:50,rateShare:0.1,fullRateSalary:50000,shift:true,calendar:'ru',restPolicy:'paidLeave',leaveDaysYear:28,leaveBalance:39}}
   ];
@@ -105,17 +105,17 @@ test('A78-3: avg history includes secondId; incomplete month skipped; vacPay≠l
     const sal = sourceMonthNet(src);
     return {
       ids, info, short, est,
-      sal, netEq: Math.abs(sal - Math.round(132000 * 0.87 * 100) / 100) < 0.02,
-      lossUsesSal: est.sal === sal,
-      payFromAvg: est.am === info.am || est.fromPlan === true
+      sal, method: src.source.method,
+      payFromAvg: est.fromPlan || Math.abs(est.am - info.am) < 0.02
     };
   });
   expect(r.ids).toEqual(expect.arrayContaining(['empA', 'empA2']));
+  expect(r.method).toBe('days');
   expect(r.info.n).toBeGreaterThanOrEqual(3);
   expect(r.info.fromPlan).toBe(false);
   expect(r.short.fromPlan).toBe(true);
   expect(r.short.am).toBe(r.sal);
-  expect(r.lossUsesSal).toBe(true);
+  expect(r.est.payroll).toBe(true);
   expect(r.est.loss).toBeGreaterThan(0);
   expect(r.est.pay).toBeGreaterThan(0);
 });
@@ -204,4 +204,84 @@ test('A78-5: no double salary cut; detail/totals consistent; UI year + detail sh
   expect(logic.totPay).toBeGreaterThanOrEqual(logic.pay);
   expect(Math.round((logic.amtSum - logic.adjSum) * 100) / 100).toBe(Math.round(logic.natSum * 100) / 100);
   expect(logic.doubleCut).toBe(false);
+});
+
+test('A78-6: yearForecastSheet binds yearFc on first open; clicks persist after reopen', async ({ page }) => {
+  await probe(page, () => {
+    synthScenario();
+    S.onb = 1; S.setup = 1; S.demo = false; S.simple = false;
+    S.ui = { vacYear: 2027 };
+    delete S.ui.yearFc;
+    if (typeof closeSheet === 'function') closeSheet();
+    tab = 'plan'; itab = 'inc'; save(); render();
+    if (typeof closeSheet === 'function') closeSheet();
+    window.__openFc = function () { yearForecastSheet(); };
+    window.__fcState = function () { return S.ui && S.ui.yearFc ? JSON.parse(JSON.stringify(S.ui.yearFc)) : null; };
+    return { missing: !S.ui.yearFc };
+  });
+  await page.evaluate(() => window.__openFc());
+  await expect(page.locator('#year_fc_body')).toBeVisible();
+  let st = await page.evaluate(() => window.__fcState());
+  expect(st).toBeTruthy();
+  expect(st.year).toBe(2027);
+
+  await page.locator('[data-a="yearFcYear"][data-v="2026"]').click({ force: true });
+  await page.locator('[data-a="yearFcExpect"][data-v="expected"]').click({ force: true });
+  await page.locator('[data-a="yearFcRest"][data-v="without"]').click({ force: true });
+  await page.locator('[data-a="yearFcBasis"][data-v="accrual"]').click({ force: true });
+  st = await page.evaluate(() => window.__fcState());
+  expect(st).toMatchObject({ year: 2026, expect: 'expected', rest: 'without', basis: 'accrual' });
+  await expect(page.locator('[data-a="yearFcYear"][data-v="2026"].on')).toBeVisible();
+  await expect(page.locator('[data-a="yearFcExpect"][data-v="expected"].on')).toBeVisible();
+
+  await page.evaluate(() => { if (typeof closeSheet === 'function') closeSheet(); });
+  await page.evaluate(() => window.__openFc());
+  st = await page.evaluate(() => window.__fcState());
+  expect(st).toMatchObject({ year: 2026, expect: 'expected', rest: 'without', basis: 'accrual' });
+  await expect(page.locator('[data-a="yearFcYear"][data-v="2026"].on')).toBeVisible();
+  await expect(page.locator('[data-a="yearFcRest"][data-v="without"].on')).toBeVisible();
+  await expect(page.locator('[data-a="yearFcBasis"][data-v="accrual"].on')).toBeVisible();
+});
+
+test('A78-7: employer B hours — vac detail loss matches payrollExpected delta', async ({ page }) => {
+  const r = await probe(page, () => {
+    synthScenario();
+    S.periods = [S.periods.find(p => p.id === 'v2')];
+    T = '2027-06-15';
+    const src = S.incomes.find(x => x.id === 'empB');
+    const per = S.periods[0];
+    const est = perEstForSource(per, src);
+    const row = vacPeriodTotals(per).sources.find(s => s.id === 'empB');
+    /* 14.06.2027 — перенос праздника; в графике Пн/Ср остаётся 16.06 → слот second июля */
+    const payYms = Object.keys(est.payYms || {});
+    const full = payYms.reduce((a, ym) => a + (sourcePayrollMonthNet(src, ym, true) || 0), 0);
+    const cut = payYms.reduce((a, ym) => a + (sourcePayrollMonthNet(src, ym, false) || 0), 0);
+    const rows = payYms.flatMap(ym => incomeRows(ym).filter(x => sourceRootId(x) === 'empB' && !x.vacPay && (x.sourceYM || ym) === ym));
+    const nat = rows.reduce((a, x) => a + incomeNativeExpected(x, x.sourceYM || x.scheduled.slice(0, 7)), 0);
+    const amt = rows.reduce((a, x) => a + (+x.amt || 0), 0);
+    return {
+      uses: sourceUsesPayrollLeave(src.source),
+      payroll: !!est.payroll,
+      payYms,
+      loss: est.loss,
+      wo: row.salaryWo,
+      withAmt: row.salaryWith,
+      full, cut, nat, amt,
+      adj: rows.reduce((a, x) => a + perIncAdj(x, x.sourceYM || x.scheduled.slice(0, 7)), 0),
+      methodA: S.incomes.find(x => x.id === 'empA').source.method,
+      daysA: S.incomes.find(x => x.id === 'empA').source.days
+    };
+  });
+  expect(r.uses).toBe(true);
+  expect(r.payroll).toBe(true);
+  expect(r.methodA).toBe('days');
+  expect(r.daysA).toEqual([1, 2, 3, 4, 5]);
+  expect(r.payYms).toContain('2027-07');
+  expect(r.full).toBeGreaterThan(r.cut);
+  expect(r.wo).toBe(r.full);
+  expect(r.withAmt).toBe(r.cut);
+  expect(r.loss).toBe(Math.round((r.full - r.cut) / 100) * 100);
+  expect(r.nat).toBe(r.cut);
+  expect(r.amt).toBe(r.cut);
+  expect(r.adj).toBe(0);
 });

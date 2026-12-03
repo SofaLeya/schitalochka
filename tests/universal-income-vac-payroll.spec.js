@@ -128,8 +128,8 @@ test('VP-3: part-time 50k Mon/Wed 2h — only schedule days; payroll leave once'
       .reduce((a, x) => a + incomeNativeExpected(x, x.sourceYM || '2026-08'), 0);
     return { parts, adjSum, sumNat, sumFull, miss: parts.tot };
   });
-  /* 4 из 9 пн/ср: 50000*4/9 → 22222.… → 22200 */
-  expect(r.parts.tot).toBe(22200);
+  /* hours-норма как payrollExpected: 4×2ч из 21×8ч → 50000*8/168 → 2381 → 2400 */
+  expect(r.parts.tot).toBe(2400);
   expect(r.adjSum).toBe(0); /* payroll уже исключил дни — без повторного perIncAdj */
   expect(r.sumNat).toBeLessThan(r.sumFull);
   expect(r.sumNat).toBeGreaterThan(0);

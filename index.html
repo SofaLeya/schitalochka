@@ -2959,11 +2959,11 @@ function incomeActual(r,ym){
   var e=typeof incomeReceived==='function'?incomeReceived(r,ym):S.entries.filter(function(x){return x.iid===r.id&&x.type==='i'&&!x.skip&&x.date.slice(0,7)===ym});
   return e.length?e.reduce(function(a,x){return a+x.amt},0):null;
 }
-function payrollExpected(r,ym){
+function payrollExpected(r,ym,opts){
  var p=r.payroll;if(!p||!(p.gross>0)||!Array.isArray(p.days)||!p.days.length)return +r.amt||0;
  var m=p.part==='second'?nextYM(ym,-1):ym,a=m.split('-'),n=dim(+a[0],+a[1]-1),total=0,worked=0;
  var calSrc={calendar:p.calendar||'ru'},sd={'2026':['04-30','05-08','06-11','11-03'],'2027':['02-20','04-30','06-11','11-03']};
- var stdDay=+(p.stdHours>0?p.stdHours:8),root=sourceRootId(r);
+ var stdDay=+(p.stdHours>0?p.stdHours:8),root=sourceRootId(r),ignoreLeave=opts&&opts.ignoreLeave;
  for(var d=1;d<=n;d++){
    var dt=planned(m,d);if(!isPayWorkday(dt,calSrc))continue;
    var wd=parse(dt).getDay();
@@ -2975,10 +2975,28 @@ function payrollExpected(r,ym){
    if(p.mode==='hours')total+=stdDay-(short?1:0);else if(p.days.indexOf(wd)>=0)total++;
    if(p.days.indexOf(wd)<0||(p.part==='second'?d<=15:d>15))continue;
    /* день отпуска/больничного — не отработан; норма месяца (total) не сжимается */
-   if(root&&sourceDayOnLeave(dt,root))continue;
+   if(!ignoreLeave&&root&&sourceDayOnLeave(dt,root))continue;
    worked+=p.mode==='hours'?Math.max(0,(+p.hours||stdDay)-(short?1:0)):1;
  }
  return total?Math.round(p.gross*worked/total*(1-p.tax/100)):0;
+}
+function sourcePayrollProbeRow(src,part){
+  var p=src&&src.source;if(!p)return null;
+  var hrs=+p.hours||8,stdH=8,grossPay=(+p.fullRateSalary>0)?sourceGross(p):(+p.amount||0);
+  if(+p.fullRateSalary>0&&p.method==='hours'&&hrs>0&&hrs!==stdH)grossPay=+p.fullRateSalary;
+  var tax=p.net&&!(+p.fullRateSalary>0)?0:(+p.tax||0);
+  return {id:src.id,parent:src.id,payroll:{gross:grossPay,tax:tax,mode:p.method,days:p.days||[1,2,3,4,5],hours:hrs,stdHours:8,part:part,calendar:sourceCalendarMode(p)}};
+}
+function sourcePayrollMonthNet(src,ym,ignoreLeave){
+  /* Сумма слотов месяца ym тем же путём, что incomeRows → payrollExpected. */
+  if(!src||!src.source||!sourceUsesPayrollLeave(src.source))return null;
+  var dates=sourceDates(src.source,ym),sum=0,opts=ignoreLeave?{ignoreLeave:1}:null;
+  if(!dates.length)return 0;
+  dates.forEach(function(o){
+    var row=sourcePayrollProbeRow(src,o.slot===0?'first':'second');
+    if(row)sum+=payrollExpected(row,ym,opts);
+  });
+  return sum;
 }
 function incomeFor(r,ym){var v=incomeActual(r,ym);if(v!==null)return v;var b=incomeBaseExpected(r,ym);return Number.isFinite(b)?b:0}
 function fullPlan(){
@@ -6184,7 +6202,12 @@ function yearIncomeForecast(year,opts){
 }
 function yearForecastSheet(){
   S.ui=S.ui||{};
-  var st=S.ui.yearFc||{expect:'base',rest:'with',basis:'cash'};
+  /* Всегда один объект в S.ui.yearFc — иначе первый клик пишет в другой st и не сохраняется. */
+  if(!S.ui.yearFc||typeof S.ui.yearFc!=='object')S.ui.yearFc={expect:'base',rest:'with',basis:'cash',year:vacYear()};
+  var st=S.ui.yearFc;
+  if(st.expect==null)st.expect='base';
+  if(st.rest==null)st.rest='with';
+  if(st.basis==null)st.basis='cash';
   if(st.year==null)st.year=vacYear();
   function renderBody(){
     var y=+st.year||vacYear();
@@ -7492,7 +7515,7 @@ function perEst(p){var am=avgMonthInc(),ad=am/29.3,miss={},days=0,d=p.from;
   var r100=function(v){return Math.round(v/100)*100};
   return {am:am,ad:ad,days:days,charged:charged,miss:miss,lossBy:lossBy,loss:r100(loss),pay:r100(pay),payDate:pd}}
 function perEstForSource(per,src){
-  /* Отпускные — от среднего заработка (история/план). Потеря зарплаты — от актуального оклада и графика. */
+  /* Отпускные — от среднего (история/план). Потеря: payroll hours/days — как payrollExpected; иначе доля оклада по графику. */
   var p=src&&src.source||{},pol=sourcePolicyForPeriod(per,src);
   var avgInfo=avgMonthIncInfoForSource(src),am=avgInfo.am,ad=am/29.3,sal=sourceMonthNet(src);
   var days=vacSpanDays(per.from,per.to),charged=vacChargedDays(per.from,per.to);
@@ -7505,12 +7528,33 @@ function perEstForSource(per,src){
     }
     d=iso(addDays(parse(d),1));
   }
-  var lossBy={},lossByFirst={},lossBySecond={},loss=0;
-  Object.keys(miss).forEach(function(ym){
-    var denom=sourceWdIn(ym,p),v=sal*miss[ym]/denom;lossBy[ym]=v;loss+=v;
-    if(missFirst[ym])lossByFirst[ym]=sal*missFirst[ym]/denom;
-    if(missSecond[ym])lossBySecond[ym]=sal*missSecond[ym]/denom;
-  });
+  var lossBy={},lossByFirst={},lossBySecond={},loss=0,usePay=sourceUsesPayrollLeave(p),payYms={};
+  /* Payroll: 1–15 → аванс того же месяца; 16+ → окончательный следующего. lossBy — по месяцу заработка. */
+  Object.keys(missFirst).forEach(function(ym){payYms[ym]=1});
+  Object.keys(missSecond).forEach(function(ym){payYms[nextYM(ym,1)]=1});
+  if(usePay){
+    Object.keys(miss).forEach(function(ym){
+      var v=0,dF=0,dS=0;
+      if(missFirst[ym]){
+        var rowF=sourcePayrollProbeRow(src,'first');
+        dF=Math.max(0,(rowF?payrollExpected(rowF,ym,{ignoreLeave:1}):0)-(rowF?payrollExpected(rowF,ym,null):0));
+        v+=dF;lossByFirst[ym]=dF;
+      }
+      if(missSecond[ym]){
+        var pym=nextYM(ym,1),rowS=sourcePayrollProbeRow(src,'second');
+        dS=Math.max(0,(rowS?payrollExpected(rowS,pym,{ignoreLeave:1}):0)-(rowS?payrollExpected(rowS,pym,null):0));
+        v+=dS;lossBySecond[ym]=dS;
+      }
+      lossBy[ym]=v;loss+=v;
+    });
+    if(Object.keys(payYms).length)sal=Object.keys(payYms).reduce(function(a,ym){return a+(sourcePayrollMonthNet(src,ym,true)||0)},0);
+  }else{
+    Object.keys(miss).forEach(function(ym){
+      var denom=sourceWdIn(ym,p),v=sal*miss[ym]/denom;lossBy[ym]=v;loss+=v;
+      if(missFirst[ym])lossByFirst[ym]=sal*missFirst[ym]/denom;
+      if(missSecond[ym])lossBySecond[ym]=sal*missSecond[ym]/denom;
+    });
+  }
   var pay=0;
   if(per.kind==='vac'&&pol==='paidLeave')pay=ad*charged;
   else if(per.kind==='sick'&&(pol==='paidLeave'||pol==='prorate'))pay=ad*days*0.8;
@@ -7524,18 +7568,28 @@ function perEstForSource(per,src){
   var r100=function(v){return Math.round(v/100)*100};
   var rf={},rs={};Object.keys(lossByFirst||{}).forEach(function(k){rf[k]=r100(lossByFirst[k])});
   Object.keys(lossBySecond||{}).forEach(function(k){rs[k]=r100(lossBySecond[k])});
-  return {am:am,ad:ad,sal:sal,fromPlan:!!avgInfo.fromPlan,avgN:avgInfo.n||0,days:days,charged:charged,miss:miss,lossBy:lossBy,lossByFirst:rf,lossBySecond:rs,loss:r100(loss),pay:r100(pay),payDate:pd,policy:pol};
+  if(usePay)Object.keys(lossBy).forEach(function(k){lossBy[k]=r100(lossBy[k])});
+  return {am:am,ad:ad,sal:sal,fromPlan:!!avgInfo.fromPlan,avgN:avgInfo.n||0,payroll:!!usePay,days:days,charged:charged,miss:miss,payYms:payYms,lossBy:lossBy,lossByFirst:rf,lossBySecond:rs,loss:r100(loss),pay:r100(pay),payDate:pd,policy:pol};
 }
 function vacPeriodTotals(per){
   var sources=[],salaryWo=0,salaryWith=0,vacPay=0,passive=0;
   (S.incomes||[]).forEach(function(src){
     if(!src||!src.source||src.sourceParent||incomeSourceArchived(src))return;
     if(!periodAffectsSource(per,src.id))return;
-    var wo=sourceMonthNet(src),est=perEstForSource(per,src),pol=est.policy;
-    var withAmt=wo;
-    if(pol==='pause')withAmt=0;
-    else if(pol==='keep'||pol==='manual')withAmt=wo;
-    else withAmt=Math.max(0,wo-est.loss);
+    var est=perEstForSource(per,src),pol=est.policy,wo,withAmt;
+    var payKeys=est.payroll?Object.keys(est.payYms||{}):[];
+    if(est.payroll&&payKeys.length){
+      wo=payKeys.reduce(function(a,ym){return a+(sourcePayrollMonthNet(src,ym,true)||0)},0);
+      withAmt=payKeys.reduce(function(a,ym){return a+(sourcePayrollMonthNet(src,ym,false)||0)},0);
+    }else{
+      wo=sourceMonthNet(src);
+      withAmt=wo;
+      if(pol==='pause')withAmt=0;
+      else if(pol==='keep'||pol==='manual')withAmt=wo;
+      else withAmt=Math.max(0,wo-est.loss);
+    }
+    if(pol==='pause'&&est.payroll)withAmt=0;
+    if((pol==='keep'||pol==='manual')&&est.payroll)withAmt=wo;
     var vp=(per.status==='draft')?0:est.pay;
     sources.push({id:src.id,name:src.name,policy:pol,salaryWo:wo,salaryWith:withAmt,vacPay:vp,diff:withAmt+vp-wo});
     if(pol==='keep')passive+=wo;

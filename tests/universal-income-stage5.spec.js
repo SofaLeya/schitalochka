@@ -59,9 +59,12 @@ test('S5-pre: vac pick configurable + multi-source finance; edit/confirm/manual 
     S.periods[0].status = 'planned';
     S.periods[0].to = '2026-08-16';
     const after = vacPeriodTotals(S.periods[0]).totals.vacPay;
-    /* manual balance */
-    S.incomes[0].source.leaveBalance = 11;
+    /* manual balance: пул = желаемый остаток + уже списанное; отображение уменьшается с новым отпуском */
+    const used0 = leaveUsedInYear('job', 2026);
+    S.incomes[0].source.leaveBalance = 11 + used0;
     const bal = leaveBalanceOf('job', 2026);
+    S.periods.push({ id: 'v2', kind: 'vac', from: '2026-09-01', to: '2026-09-07', status: 'planned', sourceIds: ['job'], policies: { job: 'paidLeave' } });
+    const balAfter = leaveBalanceOf('job', 2026);
     delete S.incomes[0].source.leaveBalance;
     const auto = leaveBalanceOf('job', 2026);
     return {
@@ -69,7 +72,7 @@ test('S5-pre: vac pick configurable + multi-source finance; edit/confirm/manual 
       hasDiff: opts.every(o => typeof o.diff === 'number'),
       bestChg: best && best.chg,
       before, after,
-      bal, auto,
+      bal, balAfter, auto,
       polGig: defaultRestPolicy(S.incomes[1].source),
       polBank: defaultRestPolicy(S.incomes[2].source)
     };
@@ -80,6 +83,7 @@ test('S5-pre: vac pick configurable + multi-source finance; edit/confirm/manual 
   expect(r.before).toBe(0);
   expect(r.after).toBeGreaterThan(0);
   expect(r.bal).toBe(11);
+  expect(r.balAfter).toBeLessThan(r.bal);
   expect(r.auto).toBeLessThan(28);
   expect(r.polGig).toBe('pause');
   expect(r.polBank).toBe('keep');

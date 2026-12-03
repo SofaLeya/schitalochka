@@ -12,7 +12,7 @@ async function probe(page, scenario) {
   return page.evaluate(() => window.__s6());
 }
 
-test('S6-1: perIncAdj splits loss across twice payments; bonuses untouched', async ({ page }) => {
+test('S6-1: perIncAdj splits loss by month-half of missed days; bonuses untouched', async ({ page }) => {
   const r = await probe(page, () => {
     T = '2026-08-20'; S.rucal = {}; S.entries = [];
     S.incomes = [{
@@ -20,7 +20,7 @@ test('S6-1: perIncAdj splits loss across twice payments; bonuses untouched', asy
       source: {
         kind: 'tk', planMode: 'auto', freq: 'twice', basis: 'month',
         amount: 100000, net: true, tax: 0, start: '2026-01-01', dates: [25, 10],
-        method: 'fixed', share: 40, shift: false, calendar: 'none',
+        method: 'fixed', share: 40, shift: false, calendar: 'ru',
         restPolicy: 'paidLeave', leaveDaysYear: 28
       }
     }];
@@ -31,25 +31,25 @@ test('S6-1: perIncAdj splits loss across twice payments; bonuses untouched', asy
     const rows = incomeRows('2026-08').filter(x => sourceRootId(x) === 'job' && !x.vacPay && !x.bonusId);
     const a = rows.find(x => x.slot === 0), b = rows.find(x => x.slot === 1);
     const ym = (a && a.sourceYM) || '2026-08';
-    const tot = perIncAdjTotal('job', ym);
+    const parts = perIncLossParts('job', ym);
     const adj0 = perIncAdj(a, ym), adj1 = perIncAdj(b, ym);
     const n0 = incomeNativeExpected(a, ym), n1 = incomeNativeExpected(b, ym);
-    /* эталон: сумма долей = tot; каждая выплата уменьшена ровно на свою долю */
-    const raw0 = 40000, raw1 = 60000;
     S.incomes[0].source.bonuses = [
       { id: 'b1', name: 'B', kind: 'once', amountType: 'fixed', amount: 5000, confirmed: true, payDate: '2026-08-20' }
     ];
     const bonus = incomeRows('2026-08').find(x => x.bonusId === 'b1');
     const bonusNat = incomeNativeExpected(bonus, bonus.sourceYM || '2026-08');
-    return { tot, adj0, adj1, sum: adj0 + adj1, n0, n1, raw0, raw1, bonusNat, slots: rows.map(x => x.slot).sort() };
+    return { tot: parts.tot, first: parts.first, second: parts.second, adj0, adj1, n0, n1, bonusNat, slots: rows.map(x => x.slot).sort() };
   });
   expect(r.slots).toEqual([0, 1]);
-  expect(r.tot).toBeGreaterThan(0);
-  expect(r.sum).toBe(r.tot);
-  expect(r.adj0).toBe(Math.round(r.tot * 0.4 / 100) * 100);
-  expect(r.adj1).toBe(r.tot - r.adj0);
-  expect(r.n0).toBe(Math.max(0, r.raw0 - r.adj0));
-  expect(r.n1).toBe(Math.max(0, r.raw1 - r.adj1));
+  /* отпуск 3–16.08 → 10 раб.дней в 1-й половине: 100000*10/21 → 47600 */
+  expect(r.tot).toBe(47600);
+  expect(r.first).toBe(47600);
+  expect(r.second).toBe(0);
+  expect(r.adj0).toBe(47600);
+  expect(r.adj1).toBe(0);
+  expect(r.n0).toBe(0);
+  expect(r.n1).toBe(60000);
   expect(r.bonusNat).toBe(5000);
 });
 

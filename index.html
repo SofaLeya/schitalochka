@@ -1527,10 +1527,13 @@ function sourceWdIn(ym,p){
   for(var i=1;i<=n;i++){var dt=ym+'-'+p2(i);if(sourceScheduledOn(dt,p))c++}
   return c||1;
 }
-function sourceDayOnLeave(d,rootId){
+function sourceDayOnLeave(d,rootId,opts){
+  /* opts.period — только этот период (в т.ч. draft/подбор дат). Иначе бюджет: все не-draft. */
   if(!d||!rootId)return false;
-  return (S.periods||[]).some(function(per){
-    if(!per||per.status==='draft')return false;
+  var only=opts&&opts.period,list=only?[only]:(S.periods||[]);
+  return list.some(function(per){
+    if(!per)return false;
+    if(!only&&per.status==='draft')return false;
     if(per.kind!=='vac'&&per.kind!=='unpaid'&&per.kind!=='sick')return false;
     if(d<per.from||d>per.to)return false;
     if(!periodAffectsSource(per,rootId))return false;
@@ -2964,6 +2967,7 @@ function payrollExpected(r,ym,opts){
  var m=p.part==='second'?nextYM(ym,-1):ym,a=m.split('-'),n=dim(+a[0],+a[1]-1),total=0,worked=0;
  var calSrc={calendar:p.calendar||'ru'},sd={'2026':['04-30','05-08','06-11','11-03'],'2027':['02-20','04-30','06-11','11-03']};
  var stdDay=+(p.stdHours>0?p.stdHours:8),root=sourceRootId(r),ignoreLeave=opts&&opts.ignoreLeave;
+ var leaveOpts=(!ignoreLeave&&opts&&opts.period)?{period:opts.period}:null;
  for(var d=1;d<=n;d++){
    var dt=planned(m,d);if(!isPayWorkday(dt,calSrc))continue;
    var wd=parse(dt).getDay();
@@ -2975,7 +2979,7 @@ function payrollExpected(r,ym,opts){
    if(p.mode==='hours')total+=stdDay-(short?1:0);else if(p.days.indexOf(wd)>=0)total++;
    if(p.days.indexOf(wd)<0||(p.part==='second'?d<=15:d>15))continue;
    /* день отпуска/больничного — не отработан; норма месяца (total) не сжимается */
-   if(!ignoreLeave&&root&&sourceDayOnLeave(dt,root))continue;
+   if(!ignoreLeave&&root&&sourceDayOnLeave(dt,root,leaveOpts))continue;
    worked+=p.mode==='hours'?Math.max(0,(+p.hours||stdDay)-(short?1:0)):1;
  }
  return total?Math.round(p.gross*worked/total*(1-p.tax/100)):0;
@@ -2987,10 +2991,11 @@ function sourcePayrollProbeRow(src,part){
   var tax=p.net&&!(+p.fullRateSalary>0)?0:(+p.tax||0);
   return {id:src.id,parent:src.id,payroll:{gross:grossPay,tax:tax,mode:p.method,days:p.days||[1,2,3,4,5],hours:hrs,stdHours:8,part:part,calendar:sourceCalendarMode(p)}};
 }
-function sourcePayrollMonthNet(src,ym,ignoreLeave){
-  /* Сумма слотов месяца ym тем же путём, что incomeRows → payrollExpected. */
+function sourcePayrollMonthNet(src,ym,ignoreLeave,period){
+  /* Сумма слотов месяца ym тем же путём, что incomeRows → payrollExpected.
+     period — изолировать влияние одного периода (оценка отпуска); без него — бюджетный leave. */
   if(!src||!src.source||!sourceUsesPayrollLeave(src.source))return null;
-  var dates=sourceDates(src.source,ym),sum=0,opts=ignoreLeave?{ignoreLeave:1}:null;
+  var dates=sourceDates(src.source,ym),sum=0,opts=ignoreLeave?{ignoreLeave:1}:(period?{period:period}:null);
   if(!dates.length)return 0;
   dates.forEach(function(o){
     var row=sourcePayrollProbeRow(src,o.slot===0?'first':'second');
@@ -7534,15 +7539,15 @@ function perEstForSource(per,src){
   Object.keys(missSecond).forEach(function(ym){payYms[nextYM(ym,1)]=1});
   if(usePay){
     Object.keys(miss).forEach(function(ym){
-      var v=0,dF=0,dS=0;
+      var v=0,dF=0,dS=0,only={period:per};
       if(missFirst[ym]){
         var rowF=sourcePayrollProbeRow(src,'first');
-        dF=Math.max(0,(rowF?payrollExpected(rowF,ym,{ignoreLeave:1}):0)-(rowF?payrollExpected(rowF,ym,null):0));
+        dF=Math.max(0,(rowF?payrollExpected(rowF,ym,{ignoreLeave:1}):0)-(rowF?payrollExpected(rowF,ym,only):0));
         v+=dF;lossByFirst[ym]=dF;
       }
       if(missSecond[ym]){
         var pym=nextYM(ym,1),rowS=sourcePayrollProbeRow(src,'second');
-        dS=Math.max(0,(rowS?payrollExpected(rowS,pym,{ignoreLeave:1}):0)-(rowS?payrollExpected(rowS,pym,null):0));
+        dS=Math.max(0,(rowS?payrollExpected(rowS,pym,{ignoreLeave:1}):0)-(rowS?payrollExpected(rowS,pym,only):0));
         v+=dS;lossBySecond[ym]=dS;
       }
       lossBy[ym]=v;loss+=v;
@@ -7580,7 +7585,7 @@ function vacPeriodTotals(per){
     var payKeys=est.payroll?Object.keys(est.payYms||{}):[];
     if(est.payroll&&payKeys.length){
       wo=payKeys.reduce(function(a,ym){return a+(sourcePayrollMonthNet(src,ym,true)||0)},0);
-      withAmt=payKeys.reduce(function(a,ym){return a+(sourcePayrollMonthNet(src,ym,false)||0)},0);
+      withAmt=payKeys.reduce(function(a,ym){return a+(sourcePayrollMonthNet(src,ym,false,per)||0)},0);
     }else{
       wo=sourceMonthNet(src);
       withAmt=wo;

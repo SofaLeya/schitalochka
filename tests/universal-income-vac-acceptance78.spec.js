@@ -255,7 +255,7 @@ test('A78-7: employer B hours — vac detail loss matches payrollExpected delta'
     /* 14.06.2027 — перенос праздника; в графике Пн/Ср остаётся 16.06 → слот second июля */
     const payYms = Object.keys(est.payYms || {});
     const full = payYms.reduce((a, ym) => a + (sourcePayrollMonthNet(src, ym, true) || 0), 0);
-    const cut = payYms.reduce((a, ym) => a + (sourcePayrollMonthNet(src, ym, false) || 0), 0);
+    const cut = payYms.reduce((a, ym) => a + (sourcePayrollMonthNet(src, ym, false, per) || 0), 0);
     const rows = payYms.flatMap(ym => incomeRows(ym).filter(x => sourceRootId(x) === 'empB' && !x.vacPay && (x.sourceYM || ym) === ym));
     const nat = rows.reduce((a, x) => a + incomeNativeExpected(x, x.sourceYM || x.scheduled.slice(0, 7)), 0);
     const amt = rows.reduce((a, x) => a + (+x.amt || 0), 0);
@@ -284,4 +284,64 @@ test('A78-7: employer B hours — vac detail loss matches payrollExpected delta'
   expect(r.nat).toBe(r.cut);
   expect(r.amt).toBe(r.cut);
   expect(r.adj).toBe(0);
+});
+
+test('A78-8: two vacations same month — period-isolated loss; draft skipped in budget', async ({ page }) => {
+  const r = await probe(page, () => {
+    T = '2026-08-20'; S.rucal = {}; S.entries = [];
+    const src = {
+      kind: 'tk', planMode: 'auto', freq: 'twice', basis: 'month',
+      amount: 0, net: true, tax: 0, start: '2026-01-01', dates: [25, 10],
+      days: [1, 2, 3, 4, 5], hours: 8, method: 'days', shift: false, share: 50,
+      fullRateSalary: 100000, calendar: 'ru', restPolicy: 'paidLeave'
+    };
+    S.incomes = [{ id: 'job', name: 'Job', day: 25, source: src }];
+    const a = { id: 'va', kind: 'vac', from: '2026-08-03', to: '2026-08-07', status: 'planned', sourceIds: ['job'], policies: { job: 'paidLeave' } };
+    const b = { id: 'vb', kind: 'vac', from: '2026-08-10', to: '2026-08-14', status: 'planned', sourceIds: ['job'], policies: { job: 'paidLeave' } };
+    const draft = { id: 'vd', kind: 'vac', from: '2026-08-17', to: '2026-08-21', status: 'draft', sourceIds: ['job'], policies: { job: 'paidLeave' } };
+    S.periods = [a, b, draft];
+    const srcRow = S.incomes[0];
+    const estA = perEstForSource(a, srcRow);
+    const estB = perEstForSource(b, srcRow);
+    const estD = perEstForSource(draft, srcRow);
+    const totA = vacPeriodTotals(a).sources.find(s => s.id === 'job');
+    const totB = vacPeriodTotals(b).sources.find(s => s.id === 'job');
+    const payYms = Array.from(new Set([].concat(Object.keys(estA.payYms || {}), Object.keys(estB.payYms || {}))));
+    const full = payYms.reduce((s, ym) => s + (sourcePayrollMonthNet(srcRow, ym, true) || 0), 0);
+    const cutBoth = payYms.reduce((s, ym) => s + (sourcePayrollMonthNet(srcRow, ym, false) || 0), 0);
+    const cutA = payYms.reduce((s, ym) => s + (sourcePayrollMonthNet(srcRow, ym, false, a) || 0), 0);
+    const cutB = payYms.reduce((s, ym) => s + (sourcePayrollMonthNet(srcRow, ym, false, b) || 0), 0);
+    const cutDraftOnly = payYms.reduce((s, ym) => s + (sourcePayrollMonthNet(srcRow, ym, false, draft) || 0), 0);
+    const budgetAug = sourcePayrollMonthNet(srcRow, '2026-08', false);
+    const budgetNoDraft = (() => {
+      S.periods = [a, b];
+      const v = sourcePayrollMonthNet(srcRow, '2026-08', false);
+      S.periods = [a, b, draft];
+      return v;
+    })();
+    const leaveDraftDay = sourceDayOnLeave('2026-08-18', 'job');
+    const leaveDraftScoped = sourceDayOnLeave('2026-08-18', 'job', { period: draft });
+    return {
+      lossA: estA.loss, lossB: estB.loss, lossD: estD.loss,
+      woA: totA.salaryWo, withA: totA.salaryWith, woB: totB.salaryWo, withB: totB.salaryWith,
+      deltaA: full - cutA, deltaB: full - cutB, deltaBoth: full - cutBoth,
+      deltaDraft: full - cutDraftOnly,
+      budgetAug, budgetNoDraft, leaveDraftDay, leaveDraftScoped,
+      sumLoss: estA.loss + estB.loss
+    };
+  });
+  expect(r.lossA).toBeGreaterThan(0);
+  expect(r.lossB).toBeGreaterThan(0);
+  expect(r.lossD).toBeGreaterThan(0);
+  expect(r.lossA).toBe(Math.round(r.deltaA / 100) * 100);
+  expect(r.lossB).toBe(Math.round(r.deltaB / 100) * 100);
+  expect(r.withA).toBe(r.woA - r.deltaA);
+  expect(r.withB).toBe(r.woB - r.deltaB);
+  /* изолированные дельты ≈ совместный cut (±1 из-за round в payrollExpected); не 2× */
+  expect(Math.abs(r.deltaA + r.deltaB - r.deltaBoth)).toBeLessThanOrEqual(1);
+  expect(r.sumLoss).toBe(r.lossA + r.lossB);
+  expect(r.sumLoss).toBeLessThan(2 * Math.round(r.deltaBoth / 100) * 100);
+  expect(r.budgetAug).toBe(r.budgetNoDraft);
+  expect(r.leaveDraftDay).toBe(false);
+  expect(r.leaveDraftScoped).toBe(true);
 });

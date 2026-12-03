@@ -785,6 +785,60 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .wallet-detail .wd-month-grid b{display:block;font-size:clamp(17px,5vw,24px);overflow-wrap:anywhere;margin-top:2px}
 .wallet-detail .wd-group-label{font-weight:700}
 
+/* Доходы: компактная сводка и список денежных поступлений. */
+#app:has(.income-overview){row-gap:8px}
+.income-overview,.income-sources{display:grid;gap:7px;min-width:0}
+.income-month-nav button{width:44px;height:44px;flex:none}
+.income-month-nav b{text-align:center}
+.income-overview .income-hero{gap:5px;padding:10px 12px}
+.income-hero h2.lbl{font-size:14px;font-weight:650;text-transform:none;letter-spacing:0;color:inherit}
+.income-hero .big{font-size:clamp(28px,9vw,38px);overflow-wrap:anywhere}
+.income-split,.income-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.income-split div{display:grid;font-size:13px;overflow-wrap:anywhere}
+.income-split div:last-child{text-align:right}
+.income-split strong{font-size:15px}
+.income-progress{width:100%;height:6px;border:0;border-radius:20px;overflow:hidden;appearance:none;background:color-mix(in srgb,currentColor 30%,transparent);color:var(--heroink,var(--accent-ink))}
+.income-progress::-webkit-progress-bar{background:transparent}
+.income-progress::-webkit-progress-value{background:currentColor;border-radius:20px}
+.income-progress::-moz-progress-bar{background:currentColor;border-radius:20px}
+.income-early-note{font-size:13px}
+.income-overview .income-next{gap:4px;padding:9px 10px 8px}
+.income-next h2,.income-sources h2{color:var(--muted);font-size:13px;font-weight:700;text-transform:none;letter-spacing:0}
+.income-next-date{font-weight:750}
+.income-next .grow{overflow-wrap:anywhere}
+.income-next .amt,.income-source-card .amt,.income-payment .amt,.income-detail-foot .amt{white-space:normal;overflow-wrap:anywhere}
+.income-next .btn{margin-top:4px}
+.income-overdue{color:var(--warn);font-size:13px;font-weight:700}
+.income-sources h2{padding-inline:2px}
+.income-overview .income-source-card{display:flex;flex-direction:row;gap:7px;width:100%;min-height:48px;padding:6px 8px 6px 10px;text-align:left}
+.income-source-card .t,.income-source-card .s{display:block;overflow-wrap:anywhere}
+.income-source-card .s{font-size:12px}
+.income-source-value{max-width:45%;text-align:right}
+.income-chevron{color:var(--accent);font-size:23px;flex:none;line-height:1}
+.income-overview .btn,.income-detail-head .wallet-detail-close{min-height:44px}
+.income-overview .btn{padding:6px 8px;font-size:14px;line-height:1.2}
+.sheet.income-detail-sheet{
+  padding:0;gap:0;overflow:hidden;max-height:calc(min(100%,100dvh) - max(14px,env(safe-area-inset-top,0px)));
+  margin-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)
+}
+.income-detail-head{border-bottom:1px solid var(--line);padding-block:6px}
+.income-detail-head .wallet-detail-close{width:44px}
+.income-detail-body{gap:5px;padding:5px 10px 8px}
+.income-detail-section h4{justify-content:space-between;margin:0;font-size:14px;padding:2px 3px}
+.income-day h5{margin:0;padding:2px 4px;color:var(--muted);font-size:13px;font-weight:650}
+.income-day ul{list-style:none;padding-inline:8px;margin:0;background:var(--surface);border-radius:13px}
+.income-payment{align-items:flex-start;min-height:44px;padding-block:4px;line-height:1.25}
+.income-payment+.income-payment{border-top:1px solid var(--line)}
+.income-payment-value{max-width:45%;text-align:right}
+.income-payment .t{overflow-wrap:anywhere}
+.income-payment .s,.income-status,.income-early{font-size:13px}
+.income-early,.income-payment[data-status="overdue"] .income-status{color:var(--warn)}
+.income-status{color:var(--muted)}
+.income-payment[data-status="received"] .income-status{color:var(--in)}
+.income-detail-foot{flex:none;justify-content:space-between;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line)}
+.income-detail-foot .amt{font-size:19px;text-align:right}
+:root.cheer .income-overview .income-hero{color:var(--heroink)}
+:root.cheer .income-overview .income-hero h2.lbl{opacity:1}
 </style>
 
 <div id="app"></div>
@@ -5994,33 +6048,152 @@ var itab='pay'; /* pay | inc | vac — верхний seg Платежи|Дох�
 function incomeKindLabel(k){
   return ({tk:'Трудовой договор',ip:'ИП',npd:'Самозанятость',freelance:'Фриланс',side:'Подработка',passive:'Пассивный доход',other:'Другой доход'})[k]||'Доход';
 }
-function viewIncomesTab(ym){
-  var roots=(S.incomes||[]).filter(function(r){return !r.sourceParent});
-  var active=roots.filter(function(r){return !incomeSourceArchived(r)});
-  var archived=roots.filter(incomeSourceArchived);
-  var rows=incomeRows(ym),exp=0,got=0,next=null,conf=0,pend=0;
-  rows.forEach(function(r){
-    var ib=incomeBaseExpected(r,r.sourceYM||ym);if(Number.isFinite(ib))exp+=ib;
-    var rec=incomeReceived(r,r.sourceYM||ym);
-    if(rec.length){conf++;got+=rec.reduce(function(a,x){return a+x.amt},0)}
-    else{pend++;var d=r.scheduled||itemDate('i',r,ym);if(d>=T&&(!next||d<next.d))next={d:d,amt:ib,n:r.name}}
+var incomeViewMonth=null;
+function incomeMonthTitle(ym){
+  return cap(MONTHS[+ym.slice(5)-1])+' '+ym.slice(0,4);
+}
+function incomeViewMoney(amount,cur){
+  return amount.toLocaleString('ru-RU',{maximumFractionDigits:2})+' '+sym(cur);
+}
+function incomePaymentLabel(row,src){
+  if(row.vacPay)return 'Отпускные';
+  if(row.bonusId)return 'Премия';
+  if(src&&src.source&&src.source.freq==='twice'){
+    if(row.slot===0)return 'Первая часть зарплаты';
+    if(row.slot===1)return 'Остаток зарплаты';
+  }
+  if(!row.parent&&row.name)return row.name;
+  return 'Выплата';
+}
+/* The income screen uses the cash date. A saved receipt replaces one scheduled occurrence,
+   even when moving between months. Older receipts can have only the source id and date. */
+function incomeMonthOverview(ym){
+  var months=new Map(),paid=new Set(),rows=[];
+  function schedule(month){
+    if(!months.has(month)){
+      months.set(month,incomeRows(month).map(function(row){
+        return {row:row,date:itemDate('i',row,month),period:row.sourceYM||month};
+      }).filter(function(p){return /^\d{4}-\d{2}-\d{2}$/.test(p.date)&&p.date.slice(0,7)===month}));
+    }
+    return months.get(month);
+  }
+  function matchScore(entry,p,cashMonth){
+    var row=p.row;
+    if(entry.payYm&&entry.payYm!==p.period)return Infinity;
+    if(entry.iid===payKey(row))return 0;
+    var shiftedId=row.nominal&&p.period!==p.date.slice(0,7)&&row.id===entry.iid+'~'+row.nominal;
+    var exact=entry.iid===row.id||shiftedId;
+    if(!exact&&!incomeIidMatch(entry.iid,row))return Infinity;
+    var dateRank=entry.date===p.date?0:entry.date===row.nominal?1:2;
+    if(!entry.payYm&&dateRank===2){
+      if(!exact)return Infinity;
+      if(p.period!==cashMonth&&(p.date>entry.date||Math.abs(ymDiff(cashMonth,p.date.slice(0,7)))>1))return Infinity;
+    }
+    // A recorded period disambiguates reused ids. For older receipts, prefer a matching payday.
+    var rank=entry.payYm?(exact?0:4)+dateRank:dateRank*2+(exact?0:1);
+    return rank+Math.min(365,Math.abs(diffDays(entry.date,p.date)))/366;
+  }
+  function append(amount,date,period,src,label,state){
+    rows.push({amount:amount,date:date,period:period,name:src&&src.name||label,label:src?label:'',
+      state:state,early:period>date.slice(0,7)});
+  }
+  var plannedRows=schedule(ym);
+  (S.entries||[]).forEach(function(entry){
+    if(entry.type!=='i'||!entry.iid||entry.skip||entry.cat==='refund'||(entry.demo&&!S.demo)||!entry.date)return;
+    var cashMonth=entry.date.slice(0,7),anchor=entry.payYm||cashMonth;
+    if(cashMonth!==ym&&!plannedRows.some(function(p){return Number.isFinite(matchScore(entry,p,cashMonth))}))return;
+    var best=null,score=Infinity;
+    new Set([anchor,nextYM(anchor,-1),nextYM(anchor,1),cashMonth,ym]).forEach(function(month){
+      schedule(month).forEach(function(p){
+        var rank=matchScore(entry,p,cashMonth);
+        if(rank<score){best=p;score=rank}
+      });
+    });
+    if(best)paid.add(payKey(best.row));
+    if(cashMonth!==ym)return;
+    var src=sourceOwner(entry.iid)||(best&&sourceOwner(sourceRootId(best.row)));
+    var label=best?incomePaymentLabel(best.row,src):'Выплата';
+    if(!src)label=entry.note||label;
+    append(+entry.amt||0,entry.date,entry.payYm||(best&&best.period)||cashMonth,src,label,'received');
   });
-  var sum='<div class="card" style="gap:8px"><h2>Ожидаемые поступления</h2>'+
-    '<button type="button" class="row" data-a="incMonthDetail" data-ym="'+esc(ym)+'" style="width:100%;text-align:left;cursor:pointer"><div class="grow fine">За месяц · детали</div><span class="amt in">≈ '+money(exp)+'</span></button>'+
-    '<div class="row"><div class="grow fine">Ближайшее</div><span class="fine">'+(next?dlabel(next.d)+' · ≈ '+money(next.amt):'—')+'</span></div>'+
-    '<div class="row"><div class="grow fine">Подтверждено / ожидается</div><span class="fine">'+conf+' / '+pend+'</span></div>'+
-    '<div class="tiprow"><span class="fine">О прогнозе</span>'+tipBtn('incTab')+'</div>'+tipBox('incTab','Это ожидаемые суммы из источников. Баланс меняется только после «Пришло». Режим «Только учёт» не предлагает будущие выплаты. Статистика попадает в дневной бюджет только если включено «влиять на бюджет». Досрочные выплаты следующего месяца (например январь в декабре) показываются по дате поступления.')+
-    '</div>';
-  var list=active.length?active.map(function(r){
-    if(r.source)return sourcePlanRow(r,ym);
-    return planRow('i',r,ym,1);
-  }).join(''):'<p class="empty">Пока нет источников. Добавь работу, подработку или другой доход — это прогноз, а не деньги на счёте.</p>';
+  plannedRows.forEach(function(p){
+    var row=p.row;
+    if(paid.has(payKey(row))||markSkipped('i',row.id,ym)||markSkipped('i',row.id,p.period))return;
+    var amount=incomeBaseExpected(row,p.period);
+    if(amount===0)return;
+    var src=sourceOwner(sourceRootId(row));
+    append(amount,p.date,p.period,src,incomePaymentLabel(row,src),p.date<T?'overdue':'expected');
+  });
+  rows.sort(function(a,b){return a.date.localeCompare(b.date)});
+  var received=0,expected=0,early=[],overdue=0,missing=false,next=[];
+  rows.forEach(function(row){
+    if(row.early)early.push(row);
+    if(row.state==='overdue')overdue++;
+    if(row.state==='expected'&&(!next.length||next[0].date===row.date))next.push(row);
+    if(!Number.isFinite(row.amount)){missing=true;return}
+    if(row.state==='received')received+=row.amount;
+    else expected+=row.amount;
+  });
+  return {rows:rows,received:received,expected:expected,early:early,overdue:overdue,missing:missing,next:next};
+}
+function incomeOverviewAmount(row){
+  return Number.isFinite(row.amount)?incomeViewMoney(row.amount):'Нет курса';
+}
+function incomeOverviewSource(src){
+  var p=src.source,cur=incomeCur(src),amount=p?sourceNet(p):+src.amt||0;
+  var mode=incomePlanMode(p),unit='за выплату',condition=p?incomeKindLabel(p.kind):'Доход';
+  if(p&&p.kind==='tk')condition=sourceRateShare(p)===0.5?'Работа на полставки':'Работа';
+  var dateCount=p&&p.dates&&p.dates.length;
+  if(mode==='ledger'){amount=null;condition+=' · по поступлениям'}
+  else if(mode==='stats'){amount=statsSourceMonthly(src);cur=baseCur();unit='оценка в месяц'}
+  else if(p&&['hour','day','shift'].indexOf(p.basis)>=0)unit={hour:'за час',day:'за день',shift:'за смену'}[p.basis];
+  else if(p&&p.basis==='month')unit='обычно в месяц';
+  else if(!p||(['monthly','twice','dates'].indexOf(p.freq)>=0&&dateCount)){
+    amount*=p?dateCount:1;
+    unit='обычно в месяц';
+  }
+  if(mode==='auto'&&((p&&p.freq!=='irregular'&&(p.freq!=='once'||p.start))||(!p&&src.day)))condition+=' · '+incomeScheduleLabel(src);
+  return '<button type="button" class="card row income-source-card" aria-haspopup="dialog" data-a="editPlan" data-k="i" data-id="'+esc(src.id).replace(/"/g,'&quot;')+'">'+
+    '<span class="grow"><strong class="t">'+esc(src.name)+'</strong><span class="s">'+esc(condition)+'</span></span>'+
+    (amount===null?'':'<span class="income-source-value"><strong class="amt">'+incomeViewMoney(amount,cur)+'</strong><span class="s">'+unit+'</span></span>')+
+    '<span class="income-chevron" aria-hidden="true">›</span></button>';
+}
+function viewIncomesTab(ym){
+  var roots=configuredIncomeRoots();
+  var active=roots.filter(function(r){return !incomeSourceArchived(r)});
+  var archived=roots.filter(incomeSourceArchived),month=incomeMonthOverview(ym);
+  var total=month.received+month.expected,pct=total>0?Math.max(0,Math.min(100,Math.round(month.received/total*100))):0;
+  var nav='<div class="nav income-month-nav" role="group" aria-label="Выбор месяца">'+
+    '<button type="button" data-a="incomeMonth" data-v="-1" aria-label="Предыдущий месяц">‹</button>'+
+    '<b aria-live="polite">'+incomeMonthTitle(ym)+'</b>'+
+    '<button type="button" data-a="incomeMonth" data-v="1" aria-label="Следующий месяц">›</button></div>';
+  var early=month.early;
+  var earlyNote=early.length&&early.every(function(row){return row.period===early[0].period&&Number.isFinite(row.amount)})
+    ?'Из них '+incomeViewMoney(early.reduce(function(sum,row){return sum+row.amount},0))+' за '+MONTHS[+early[0].period.slice(5)-1].toLowerCase()+' досрочно'
+    :'Включены досрочные выплаты';
+  var summary='<section class="card hero income-hero" aria-labelledby="income-month-label">'+
+    '<h2 class="lbl" id="income-month-label">Доход за месяц на руки</h2>'+
+    '<strong class="big income-month-total">'+incomeViewMoney(total)+'</strong>'+
+    '<div class="income-split" aria-label="Выплаты за месяц">'+
+      '<div><span>Уже получено</span><strong>'+incomeViewMoney(month.received)+'</strong></div>'+
+      '<div><span>Ещё ожидается</span><strong>'+incomeViewMoney(month.expected)+'</strong></div></div>'+
+    '<progress class="income-progress" aria-label="Доля полученных выплат" max="100" value="'+pct+'"></progress>'+
+    (early.length?'<p class="income-early-note">'+earlyNote+'</p>':'')+
+    (month.missing?'<p class="income-early-note">Часть выплат без курса и не вошла в сумму</p>':'')+'</section>';
+  var upcoming=month.next.length?'<p class="income-next-date">'+dlabel(month.next[0].date)+'</p>'+
+    month.next.map(function(p){return '<div class="row"><span class="grow">'+esc(p.name)+'</span><strong class="amt in">'+incomeOverviewAmount(p)+'</strong></div>'}).join('')
+    :'<p class="fine">'+(!month.rows.length?'В этом месяце выплат нет':month.overdue?'Ближайших выплат нет':'Все выплаты месяца получены')+'</p>';
+  var next='<section class="card income-next"><h2>'+(month.next.length>1?'Ближайшие выплаты':'Ближайшая выплата')+'</h2>'+
+    upcoming+(month.overdue?'<p class="income-overdue">Просрочено · '+month.overdue+'</p>':'')+
+    '<button type="button" class="btn" aria-haspopup="dialog" data-a="incMonthDetail" data-ym="'+ym+'">Все выплаты · '+month.rows.length+'</button></section>';
+  var sources='<section class="income-sources" aria-labelledby="income-sources-label"><h2 id="income-sources-label">Источники</h2>'+
+    (active.length?active.map(incomeOverviewSource).join(''):'<p class="empty">Пока нет источников дохода.</p>')+'</section>';
   var arch=archived.length?'<details class="card" style="gap:6px"><summary class="fine" style="cursor:pointer">Архив · '+archived.length+'</summary>'+archived.map(function(r){
     return '<div class="row"><div class="grow"><div class="t">'+esc(r.name)+'</div><div class="s">архив · история сохранена</div></div><button type="button" class="btn ghost sm" data-a="unarchiveIncome" data-id="'+esc(r.id)+'">Вернуть</button></div>';
   }).join('')+'</details>':'';
-  return sum+'<div class="card"><h2>Источники</h2>'+list+'</div>'+arch+
-    '<div class="btns"><button class="btn ghost" data-a="newPlan" data-k="i">Добавить источник</button>'+
-    '<button class="btn ghost" data-a="yearForecast">Год '+vacYear()+'</button></div>';
+  return '<div class="income-overview">'+nav+summary+next+sources+arch+
+    '<div class="income-actions"><button type="button" class="btn ghost" data-a="newPlan" data-k="i">Добавить доход</button>'+
+    '<button type="button" class="btn ghost" data-a="yearForecast">Сколько получу за год?</button></div></div>';
 }
 function vacActiveSources(){return (S.incomes||[]).filter(function(r){return r&&r.source&&!r.sourceParent&&!incomeSourceArchived(r)})}
 function vacSrcChecksHtml(selected,policies){
@@ -6093,30 +6266,40 @@ function vacMoreSheet(pid){
       '<button type="button" class="btn ghost" data-a="close">Закрыть</button></div>');
 }
 function incMonthDetailSheet(ym){
-  ym=ym||T.slice(0,7);
-  var rows=incomeRows(ym).slice().sort(function(a,b){return String(a.scheduled||'').localeCompare(String(b.scheduled||''))});
-  function payType(r){
-    if(r.vacPay)return 'отпускные';
-    if(r.bonusId)return 'премия';
-    if(r.statsForecast)return 'статпрогноз';
-    var p=null,root=sourceRootId(r),src=root&&(S.incomes||[]).find(function(x){return x.id===root});
-    p=src&&src.source;
-    if(p&&p.freq==='twice'&&r.slot===0)return 'аванс';
-    if(p&&p.freq==='twice'&&r.slot===1)return 'окончательный расчёт';
-    return 'выплата';
+  ym=ym||incomeViewMonth||T.slice(0,7);
+  var month=incomeMonthOverview(ym);
+  function section(received){
+    var groups=new Map();
+    month.rows.filter(function(p){return (p.state==='received')===received}).forEach(function(p){
+      if(!groups.has(p.date))groups.set(p.date,[]);
+      groups.get(p.date).push(p);
+    });
+    if(!groups.size)return '';
+    var list=Array.from(groups,function(group){
+      var date=group[0],payments=group[1];
+      return '<div class="income-day"><h5><time datetime="'+date+'">'+dlabel(date)+'</time></h5><ul>'+
+        payments.map(function(p){
+          var status={received:'Получено',expected:'Ожидается',overdue:'Просрочено'}[p.state];
+          return '<li class="row income-payment" data-status="'+p.state+'"><div class="grow">'+
+            '<strong class="t">'+esc(p.name)+'</strong>'+(p.label&&p.label!==p.name?'<div class="s">'+esc(p.label)+'</div>':'')+
+            (p.early?'<div class="income-early">За '+MONTHS[+p.period.slice(5)-1].toLowerCase()+' · досрочно</div>':'')+'</div>'+
+            '<div class="income-payment-value"><strong class="amt'+(received?' in':'')+'">'+incomeOverviewAmount(p)+'</strong>'+
+            '<div class="income-status">'+status+'</div></div></li>';
+        }).join('')+'</ul></div>';
+    }).join('');
+    return '<section class="income-detail-section"><h4 class="row"><span>'+(received?'Уже получено':'Ещё ожидается')+'</span>'+
+      '<strong>'+incomeViewMoney(received?month.received:month.expected)+'</strong></h4>'+list+'</section>';
   }
-  var list=rows.length?rows.map(function(r){
-    var period=r.sourceYM||ym,amt=incomeBaseExpected(r,period);
-    var root=sourceRootId(r),src=root&&(S.incomes||[]).find(function(x){return x.id===root});
-    return '<div class="row" style="align-items:flex-start;padding-block:8px;border-top:1px solid var(--line)"><div class="grow">'+
-      '<div class="t" style="font-size:14px">'+esc(dlabel(r.scheduled||itemDate('i',r,ym)))+' · '+esc((src&&src.name)||r.name||'Доход')+'</div>'+
-      '<div class="s">'+esc(payType(r))+' · период '+esc(period)+'</div></div>'+
-      '<span class="amt in">'+money(amt)+'</span></div>';
-  }).join(''):'<p class="empty">Нет ожидаемых выплат в этом месяце.</p>';
-  openSheet('<h3>Поступления · '+esc(ym)+'</h3>'+
-    '<p class="fine">Дата выплаты, сумма, работодатель, тип и период заработка. Досрочный перенос (январь→декабрь) — нормальное поведение календаря.</p>'+
-    '<div class="list">'+list+'</div>'+
-    '<button type="button" class="btn ghost" data-a="close">Закрыть</button>');
+  var content=month.rows.length?section(true)+section(false):'<p class="empty">В этом месяце выплат нет.</p>';
+  openSheet('<header class="wallet-detail-head income-detail-head"><div><h3 id="income-detail-title">Все выплаты</h3>'+
+    '<p class="fine">'+incomeMonthTitle(ym)+'</p></div><button type="button" class="wallet-detail-close" data-a="close" aria-label="Закрыть список выплат">×</button></header>'+
+    '<div class="wallet-detail-body income-detail-body" role="region" aria-label="Список выплат" tabindex="0">'+content+'</div>'+
+    '<footer class="row income-detail-foot"><div>Итого на руки'+(month.missing?'<p class="fine">Без выплат, для которых нет курса</p>':'')+'</div>'+
+    '<strong class="amt in">'+incomeViewMoney(month.received+month.expected)+'</strong></footer>');
+  var sheet=document.querySelector('#ov .sheet');
+  sheet.classList.add('income-detail-sheet');
+  sheet.setAttribute('aria-labelledby','income-detail-title');
+  sheet.querySelector('[data-a="close"]').focus({preventScroll:true});
 }
 function vacPickSheet(){
   var all=vacActiveSources();
@@ -6359,7 +6542,7 @@ function viewPlan(){
   var segP='<div class="seg" role="group" aria-label="Раздел платежей">'+[['m','Месяц'],['p','План']].map(function(x){return '<button type="button" data-a="ptab" data-v="'+x[0]+'" aria-pressed="'+(ptab===x[0])+'" class="'+(ptab===x[0]?'on':'')+'">'+x[1]+'</button>'}).join('')+'</div>';
   var fxNote=recurFxBanner();
   var head='<div class="top"><h1>'+(itab==='inc'?'Доходы':itab==='vac'?'Отпуска':'Платежи')+'</h1>'+topBtns()+'</div>'+segTop;
-  if(itab==='inc')return head+viewIncomesTab(ym);
+  if(itab==='inc')return head+viewIncomesTab(incomeViewMonth||ym);
   if(itab==='vac')return head+viewVacationsTab();
   head+=segP+fxNote;
   if(ptab!=='p'){
@@ -7999,6 +8182,12 @@ document.addEventListener('click',function(ev){
   else if(a==='yearFcBasis'){yearFcSet('basis',v)}
   else if(a==='yearFcYear'){yearFcSet('year',+v)}
   else if(a==='vacYear'){vacYearSet(v)}
+  else if(a==='incomeMonth'){
+    incomeViewMonth=nextYM(incomeViewMonth||T.slice(0,7),+v);
+    render();
+    var monthButton=document.querySelector('[data-a="incomeMonth"][data-v="'+v+'"]');
+    if(monthButton)monthButton.focus({preventScroll:true});
+  }
   else if(a==='incMonthDetail'){incMonthDetailSheet(b.dataset.ym||v)}
   else if(a==='calLoad'){sh.cal=1;toast('Загружаю…');calLoad(+v)}
   else if(a==='tileAdd'){try{AndroidApp.tileRequestAdd()}catch(e){toast('Нужна новая версия приложения',true)}}

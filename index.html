@@ -1499,6 +1499,37 @@ function applyIncomeOverride(row,p){
   if(ov.pinned)row.pinned=true;
   return row;
 }
+/* Legacy iid должен быть уникален даже при одинаковой дате (несколько ручных выплат). */
+function legacyOccId(root,occKey,date){
+  var slot=occKey&&String(occKey).indexOf('#')>=0?String(occKey).slice(String(occKey).indexOf('#')+1):String(date||'');
+  return String(root)+'~'+slot;
+}
+function sourceYmFromOccKey(oid,ov,date){
+  if(ov&&ov.sourceYM&&/^\d{4}-\d\d$/.test(ov.sourceYM))return ov.sourceYM;
+  var m=String(oid||'').match(/@(\d{4}-\d\d)#/);
+  if(m)return m[1];
+  return String(date||'').slice(0,7);
+}
+function occKeyFromOverrideId(root,oid,sym){
+  if(String(oid).indexOf('@')>=0)return String(oid);
+  var slot=String(oid).indexOf(String(root)+'~')===0?String(oid).slice(String(root).length+1):String(oid);
+  return makeOccKey(root,sym,slot);
+}
+/* Overrides, ушедшие дальше ±1 мес. от графика, и чисто ручные даты (в т.ч. в auto). */
+function emitOverrideOnlyRows(r,p,ym,seenOcc,out){
+  Object.keys(p.overrides||{}).forEach(function(oid){
+    var ov=p.overrides[oid];if(!ov||!ov.date)return;
+    var d=String(ov.date);if(d.slice(0,7)!==ym)return;
+    var sym=sourceYmFromOccKey(oid,ov,d);
+    var occ=occKeyFromOverrideId(r.id,oid,sym);
+    if(seenOcc[occ])return;
+    var row={id:legacyOccId(r.id,occ,d),parent:r.id,name:r.name+(ov.note?' · '+ov.note:' · вручную'),day:+d.slice(8),scheduled:d,nominal:ov.nominal||d,sourceYM:sym,amt:+ov.amt||0,sourceOccurrence:true,added:r.added,cur:incomeCur(r),acc:p.acc,occKey:occ};
+    applyIncomeOverride(row,p);
+    if(String(row.scheduled).slice(0,7)!==ym)return;
+    if(seenOcc[row.occKey])return;seenOcc[row.occKey]=1;
+    out.push(row);
+  });
+}
 function incomeRows(ym,definitions){
  var out=[],seenOcc=Object.create(null);
  (definitions||S.incomes||[]).forEach(function(r){
@@ -1533,20 +1564,11 @@ function incomeRows(ym,definitions){
    /* ledger — только факт; stats — каркас без прогноза в бюджете до этапа 5. */
    if(planMode==='ledger'||planMode==='stats')return;
    if(planMode==='manual'&&p.freq==='irregular'){
-     Object.keys(p.overrides||{}).forEach(function(oid){
-       var ov=p.overrides[oid],d=ov&&ov.date;if(!d)return;
-       var sym=(ov.sourceYM&&/^\d{4}-\d\d$/.test(ov.sourceYM))?ov.sourceYM:String(d).slice(0,7);
-       var occ=oid.indexOf('@')>=0?oid:makeOccKey(r.id,sym,oid);
-       var row={id:oid.indexOf('@')>=0?(r.id+'~'+d):oid,parent:r.id,name:r.name,day:+d.slice(8),scheduled:d,nominal:ov.nominal||d,sourceYM:sym,amt:+ov.amt||0,sourceOccurrence:true,added:r.added,cur:incomeCur(r),acc:p.acc,occKey:occ};
-       applyIncomeOverride(row,p);
-       if(String(row.scheduled).slice(0,7)!==ym)return;
-       if(seenOcc[row.occKey])return;seenOcc[row.occKey]=1;
-       out.push(row);
-     });
+     emitOverrideOnlyRows(r,p,ym,seenOcc,out);
      return;
    }
    var monthly=['monthly','twice','dates'].indexOf(p.freq)>=0;
-   /* Соседние месяцы: holiday-shift и ручной перенос даты между месяцами. */
+   /* Соседние месяцы: holiday-shift и близкий ручной перенос даты. */
    [nextYM(ym,-1),ym,nextYM(ym,1)].forEach(function(m){
      var dates=sourceDates(p,m),n=dates.length;
      dates.forEach(function(o){
@@ -1577,6 +1599,8 @@ function incomeRows(ym,definitions){
        out.push(row);
      });
    });
+   /* Дальний перенос даты и дополнительные ручные ожидания (в т.ч. в auto) — без «тихих» overrides. */
+   emitOverrideOnlyRows(r,p,ym,seenOcc,out);
  });
  return out;
 }
@@ -6185,11 +6209,11 @@ function ensureSourceOverrides(){
 function renderOverrideEditor(){
   var box=document.getElementById('is_ovbox'),list=document.getElementById('is_ov_list');if(!box||!list)return;
   var mode=(document.getElementById('is_planMode')||{}).value||'auto';
-  box.style.display=(mode==='manual'||mode==='auto')?'':'none';
-  if(mode!=='manual'&&mode!=='auto'){list.innerHTML='';return}
-  if(mode==='auto'){box.style.display=Object.keys(ensureSourceOverrides()).length?'':'none'}
+  var show=mode==='manual'||mode==='auto';
+  box.style.display=show?'':'none';
+  if(!show){list.innerHTML='';return}
   var ovs=ensureSourceOverrides(),keys=Object.keys(ovs);
-  if(!keys.length){list.innerHTML='<p class="fine" style="margin:0">Пока нет ручных ожиданий.</p>';return}
+  if(!keys.length){list.innerHTML='<p class="fine" style="margin:0">'+(mode==='auto'?'Дополнительное ожидание к графику (или перенос даты дальше соседнего месяца).':'Пока нет ручных ожиданий.')+'</p>';return}
   list.innerHTML=keys.sort(function(a,b){return String(ovs[a].date||'').localeCompare(String(ovs[b].date||''))}).map(function(k){
     var ov=ovs[k];
     return '<div class="row"><div class="grow"><div class="t">'+esc(dlabel(ov.date||''))+'</div><div class="s">'+money(+ov.amt||0)+(ov.note?' · '+esc(ov.note):'')+'</div></div>'+

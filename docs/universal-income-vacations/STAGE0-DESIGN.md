@@ -299,11 +299,12 @@ S.carry = [{ id, acc, amt, from, fromPayKey?, toPayKey?, note?, cur? }]
 
 ### 9.2. Архитектура
 
-- Ручные правки → occurrence ID.
+- Ручные правки → occurrence ID (`occKey` = `source@YYYY-MM#slot`, legacy `iid` отдельно и уникален).
 - Legacy `S.periods` vs новые с `sourceIds`.
 - Остатки дней: `(employerSourceId, asOfDate)` + журнал списаний.
 - Обратная совместимость `incomeRows` / `fullPlan`.
 - Автопополнение (этап 2): ключи выплат по occurrence, не только `day`.
+- Перенос даты выплаты дальше соседнего календарного месяца поддерживается через `overrides` + `emitOverrideOnlyRows` (occKey и `sourceYM` сохраняются). Дополнительные ручные ожидания в режиме `auto` тоже попадают в `incomeRows`, без «тихих» overrides.
 
 ---
 

@@ -55,17 +55,18 @@ test('VP-1: monthly salary — one loss; first-half vacation hits only first twi
       n1: incomeNativeExpected(t1, '2026-08')
     };
   });
-  /* 100000 * 10/21 → 47619.05 → r100 = 47600 */
+  /* 100000 * 10/21 → 47619.05 → r100 = 47600; spill 7600 на 2-й слот */
   expect(r.mAdj).toBe(47600);
   expect(r.mNat).toBe(100000 - 47600);
   expect(r.tot).toBe(47600);
   expect(r.first).toBe(47600);
   expect(r.second).toBe(0);
-  expect(r.t0).toBe(47600);
-  expect(r.t1).toBe(0);
-  expect(r.n0).toBe(40000 - 47600 < 0 ? 0 : 40000 - 47600); /* max(0,40000-47600)=0 */
+  expect(r.t0).toBe(40000); /* cap по базе аванса */
+  expect(r.t1).toBe(7600); /* непокрытый остаток → окончательный расчёт */
   expect(r.n0).toBe(0);
-  expect(r.n1).toBe(60000); /* вторая половина отработана полностью */
+  expect(r.n1).toBe(52400);
+  expect(r.n0 + r.n1).toBe(100000 - 47600);
+  expect(r.t0 + r.t1).toBe(47600);
 });
 
 test('VP-2: second-half vacation reduces only second slot; worked first half kept', async ({ page }) => {
@@ -156,6 +157,111 @@ test('VP-4: month-boundary vacation splits loss by earning month', async ({ page
   /* июл: 4/23*100000 → 17391 → 17400; авг: 5/21*100000 → 23810 → 23800 */
   expect(r.jul).toBe(17400);
   expect(r.aug).toBe(23800);
+});
+
+test('VP-6: weekly/biweekly/daily/custom — monthly loss split across occurrences, not full each', async ({ page }) => {
+  const r = await probe(page, () => {
+    T = '2026-08-20'; S.rucal = {}; S.entries = [];
+    S.periods = [{
+      id: 'vw', kind: 'vac', from: '2026-08-03', to: '2026-08-16', status: 'planned',
+      sourceIds: ['w', 'b', 'd', 'c'], policies: { w: 'paidLeave', b: 'paidLeave', d: 'paidLeave', c: 'paidLeave' }
+    }];
+    S.incomes = [
+      { id: 'w', name: 'W', day: 1, source: {
+        kind: 'tk', planMode: 'auto', freq: 'weekly', basis: 'month',
+        amount: 100000, net: true, tax: 0, start: '2026-08-03',
+        shift: false, calendar: 'ru', restPolicy: 'paidLeave'
+      }},
+      { id: 'b', name: 'B', day: 1, source: {
+        kind: 'tk', planMode: 'auto', freq: 'biweekly', basis: 'month',
+        amount: 100000, net: true, tax: 0, start: '2026-08-03',
+        shift: false, calendar: 'ru', restPolicy: 'paidLeave'
+      }},
+      { id: 'd', name: 'D', day: 1, source: {
+        kind: 'tk', planMode: 'auto', freq: 'daily', basis: 'month',
+        amount: 100000, net: true, tax: 0, start: '2026-08-01',
+        shift: false, calendar: 'ru', restPolicy: 'paidLeave'
+      }},
+      { id: 'c', name: 'C', day: 1, source: {
+        kind: 'tk', planMode: 'auto', freq: 'custom', unit: 'days', interval: 10, basis: 'month',
+        amount: 100000, net: true, tax: 0, start: '2026-08-01',
+        shift: false, calendar: 'ru', restPolicy: 'paidLeave'
+      }}
+    ];
+    function pack(id) {
+      const rows = incomeRows('2026-08').filter(x => sourceRootId(x) === id && !x.vacPay);
+      const tot = perIncLossParts(id, '2026-08').tot;
+      const adjs = rows.map(x => perIncAdj(x, x.sourceYM || '2026-08'));
+      const nats = rows.map(x => incomeNativeExpected(x, x.sourceYM || '2026-08'));
+      const adjSum = Math.round(adjs.reduce((a, v) => a + v, 0) * 100) / 100;
+      const natSum = Math.round(nats.reduce((a, v) => a + v, 0) * 100) / 100;
+      const amtSum = Math.round(rows.reduce((a, x) => a + (+x.amt || 0), 0) * 100) / 100;
+      return { n: rows.length, tot, adjSum, natSum, amtSum, maxAdj: Math.max.apply(null, adjs.concat([0])) };
+    }
+    return { w: pack('w'), b: pack('b'), d: pack('d'), c: pack('c') };
+  });
+  /* Авг 2026 с start 03: weekly 5; biweekly 3; daily 31; custom 10д: 1,11,21,31 → 4 */
+  function assertSplit(x, n) {
+    expect(x.n).toBe(n);
+    expect(x.tot).toBe(47600);
+    expect(x.adjSum).toBe(47600);
+    expect(x.natSum).toBe(Math.round((x.amtSum - x.tot) * 100) / 100);
+    expect(x.maxAdj).toBeLessThan(47600);
+  }
+  assertSplit(r.w, 5);
+  expect(r.w.amtSum).toBe(100000);
+  assertSplit(r.b, 3);
+  assertSplit(r.d, 31);
+  assertSplit(r.c, 4);
+});
+
+test('VP-7: payroll hours + pct/fixed advance — leave via perIncAdj with spill', async ({ page }) => {
+  const r = await probe(page, () => {
+    T = '2026-08-20'; S.rucal = {}; S.entries = [];
+    const base = {
+      kind: 'tk', planMode: 'auto', freq: 'twice', basis: 'month',
+      amount: 100000, net: true, tax: 0, start: '2026-01-01', dates: [25, 10],
+      method: 'hours', days: [1, 2, 3, 4, 5], hours: 8, share: 40,
+      shift: false, calendar: 'ru', restPolicy: 'paidLeave'
+    };
+    S.periods = [{
+      id: 'va', kind: 'vac', from: '2026-08-03', to: '2026-08-16', status: 'planned',
+      sourceIds: ['pAdv', 'fAdv'], policies: { pAdv: 'paidLeave', fAdv: 'paidLeave' }
+    }];
+    S.incomes = [
+      { id: 'pAdv', name: 'Pct', day: 25, source: Object.assign({}, base, { advance: { mode: 'pct', value: 40 } }) },
+      { id: 'fAdv', name: 'Fixed', day: 25, source: Object.assign({}, base, { advance: { mode: 'fixed', value: 40000 } }) }
+    ];
+    function pack(id) {
+      const rows = incomeRows('2026-08').filter(x => sourceRootId(x) === id && !x.vacPay);
+      const a0 = rows.find(x => x.slot === 0), a1 = rows.find(x => x.slot === 1);
+      const parts = perIncLossParts(id, '2026-08');
+      const adj0 = perIncAdj(a0, '2026-08'), adj1 = perIncAdj(a1, '2026-08');
+      const n0 = incomeNativeExpected(a0, '2026-08'), n1 = incomeNativeExpected(a1, '2026-08');
+      return {
+        usesPay: sourceUsesPayrollLeave(S.incomes.find(x => x.id === id).source),
+        tot: parts.tot, first: parts.first, second: parts.second,
+        amt0: a0 && a0.amt, amt1: a1 && a1.amt,
+        adj0, adj1, n0, n1, sum: n0 + n1, adjSum: adj0 + adj1
+      };
+    }
+    return { pct: pack('pAdv'), fixed: pack('fAdv') };
+  });
+  /* advance → не payroll-leave; потеря 47600, spill на 2-й слот */
+  expect(r.pct.usesPay).toBe(false);
+  expect(r.fixed.usesPay).toBe(false);
+  expect(r.pct.tot).toBe(47600);
+  expect(r.pct.amt0).toBe(40000);
+  expect(r.pct.amt1).toBe(60000);
+  expect(r.pct.adj0).toBe(40000);
+  expect(r.pct.adj1).toBe(7600);
+  expect(r.pct.sum).toBe(52400);
+  expect(r.pct.adjSum).toBe(47600);
+  expect(r.fixed.amt0).toBe(40000);
+  expect(r.fixed.adj0).toBe(40000);
+  expect(r.fixed.adj1).toBe(7600);
+  expect(r.fixed.sum).toBe(52400);
+  expect(r.fixed.adjSum).toBe(47600);
 });
 
 test('VP-5: day/shift/hour basis and irregular — no double cut; keep/pause', async ({ page }) => {

@@ -1329,8 +1329,8 @@ function migrate(o){
   }else delete o.payAllSave;
   (o.incomes||[]).forEach(function(r){delete r.allSave;delete r.allSaveRest});
   /* Универсальные доходы / отпуска: маркер схемы; поля на source — ленивые, без автосоздания источников. */
-  if(!o.incomeVac||typeof o.incomeVac!=='object')o.incomeVac={v:3};
-  else if(!o.incomeVac.v||o.incomeVac.v<3)o.incomeVac.v=3;
+  if(!o.incomeVac||typeof o.incomeVac!=='object')o.incomeVac={v:4};
+  else if(!o.incomeVac.v||o.incomeVac.v<4)o.incomeVac.v=4;
   if(!o.ui||typeof o.ui!=='object')o.ui={};
   /* Этап 2: prefs раскладки; старые payAllSave остаются источником mode=all. */
   if(!o.payoutPrefs||typeof o.payoutPrefs!=='object'||Array.isArray(o.payoutPrefs))o.payoutPrefs={};
@@ -1540,7 +1540,11 @@ function sourceDayOnLeave(d,rootId){
   });
 }
 function sourceUsesPayrollLeave(p){
-  return !!(p&&p.kind==='tk'&&p.freq==='twice'&&p.basis==='month'&&p.method&&p.method!=='fixed');
+  /* Календарный payroll (days/hours) уже вычел отпуск. Аванс pct/fixed идёт долей от net — нужен perIncAdj. */
+  if(!(p&&p.kind==='tk'&&p.freq==='twice'&&p.basis==='month'&&p.method&&p.method!=='fixed'))return false;
+  var adv=p.advance;
+  if(adv&&(adv.mode==='pct'||adv.mode==='fixed')&&+adv.value>0)return false;
+  return true;
 }
 function bonusAmountOf(b,p){
   if(!b)return 0;
@@ -7455,16 +7459,63 @@ function perIncLossParts(root,ym){
   return {tot:tot,first:first,second:second};
 }
 function perIncAdjTotal(root,ym){return perIncLossParts(root,ym).tot}
+function twiceSlotBases(p){
+  /* Базы слотов до perIncAdj — как в incomeRows (share / advance / short-day fullRate). */
+  if(!p)return [0,0];
+  var net=sourceNet(p);
+  if(p.kind==='tk'&&p.method&&p.method!=='fixed'&&p.basis==='month'){
+    var hrs=+p.hours||8;
+    if(+p.fullRateSalary>0&&p.method==='hours'&&hrs>0&&hrs!==8){
+      var g=+p.fullRateSalary;
+      net=p.net!==false?g:Math.round(g*(1-(+p.tax||0)/100)*100)/100;
+    }
+  }
+  var adv=p.advance;
+  if(adv&&adv.mode==='fixed'&&+adv.value>0){
+    var fv=Math.round(+adv.value*100)/100;
+    return [Math.min(fv,net),Math.max(0,Math.round((net-fv)*100)/100)];
+  }
+  if(adv&&adv.mode==='pct'&&+adv.value>0&&+adv.value<100){
+    return [Math.round(net*(+adv.value/100)*100)/100,Math.round(net*(1-+adv.value/100)*100)/100];
+  }
+  var sh=(+p.share>0&&+p.share<100)?+p.share/100:0.5;
+  return [Math.round(net*sh*100)/100,Math.round(net*(1-sh)*100)/100];
+}
+function spillHalfLoss(a0,a1,l0,l1){
+  /* Потеря половины → свой слот; непокрытый остаток → другой слот (в пределах базы). */
+  a0=+a0||0;a1=+a1||0;l0=+l0||0;l1=+l1||0;
+  var adj0=Math.min(a0,l0),rem0=l0-adj0;
+  var adj1=Math.min(a1,l1),rem1=l1-adj1;
+  var x=Math.min(Math.max(0,a1-adj1),rem0);adj1+=x;rem0-=x;
+  x=Math.min(Math.max(0,a0-adj0),rem1);adj0+=x;rem1-=x;
+  return [Math.round(adj0*100)/100,Math.round(adj1*100)/100];
+}
+function splitLossAcrossOccs(tot,n,idx){
+  if(!(n>1))return tot;
+  if(!(idx>=0&&idx<n))return Math.round(tot/n*100)/100;
+  var base=Math.floor(tot/n*100)/100,rest=Math.round((tot-base*(n-1))*100)/100;
+  return idx===n-1?rest:base;
+}
 function perIncAdj(r,ym){
   /* ym = период заработка. Payroll-календарь уже вычел отпуск из worked — повторно не вычитаем.
-     Для двух выплат — по половине месяца факта пропуска, не по доле аванса. */
+     twice: потеря по половине факта + spill на второй слот.
+     weekly/biweekly/daily/custom: доля месячной потери на каждую выплату периода, не целиком. */
   if(!r||r.vacPay||r.bonusId)return 0;
   var root=sourceRootId(r),src=root?(S.incomes||[]).find(function(x){return x.id===root}):null;
   if(src&&src.source&&sourceUsesPayrollLeave(src.source))return 0;
   var parts=perIncLossParts(root,ym);if(!(parts.tot>0))return 0;
-  if(!src||!src.source||src.source.freq!=='twice'||r.slot==null)return parts.tot;
-  if(r.slot===0)return parts.first;
-  if(r.slot===1)return parts.second;
+  var p=src&&src.source;
+  if(p&&p.freq==='twice'&&r.slot!=null){
+    var bases=twiceSlotBases(p),adjs=spillHalfLoss(bases[0],bases[1],parts.first,parts.second);
+    if(r.slot===0)return adjs[0];
+    if(r.slot===1)return adjs[1];
+    return parts.tot;
+  }
+  if(p&&['weekly','biweekly','daily','custom'].indexOf(p.freq)>=0){
+    var dates=sourceDates(p,ym),n=dates.length||1,idx=-1,nom=r.nominal||r.scheduled;
+    for(var i=0;i<dates.length;i++){if(dates[i].date===nom){idx=i;break}}
+    return splitLossAcrossOccs(parts.tot,n,idx);
+  }
   return parts.tot;
 }
 function emitVacPayRows(r,p,ym,seenOcc,out){

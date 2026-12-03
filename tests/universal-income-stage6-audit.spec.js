@@ -42,14 +42,16 @@ test('S6-1: perIncAdj splits loss by month-half of missed days; bonuses untouche
     return { tot: parts.tot, first: parts.first, second: parts.second, adj0, adj1, n0, n1, bonusNat, slots: rows.map(x => x.slot).sort() };
   });
   expect(r.slots).toEqual([0, 1]);
-  /* отпуск 3–16.08 → 10 раб.дней в 1-й половине: 100000*10/21 → 47600 */
+  /* отпуск 3–16.08 → 10 раб.дней в 1-й половине: 100000*10/21 → 47600; spill 7600 */
   expect(r.tot).toBe(47600);
   expect(r.first).toBe(47600);
   expect(r.second).toBe(0);
-  expect(r.adj0).toBe(47600);
-  expect(r.adj1).toBe(0);
+  expect(r.adj0).toBe(40000);
+  expect(r.adj1).toBe(7600);
   expect(r.n0).toBe(0);
-  expect(r.n1).toBe(60000);
+  expect(r.n1).toBe(52400);
+  expect(r.n0 + r.n1).toBe(100000 - 47600);
+  expect(r.adj0 + r.adj1).toBe(47600);
   expect(r.bonusNat).toBe(5000);
 });
 
@@ -147,7 +149,7 @@ test('S6-4: S5 suite size was 4/4 (report typo 4/5); backup migrate + dayLimit +
       s5tests: 4
     };
   });
-  expect(r.vac).toEqual({ v: 3 });
+  expect(r.vac).toEqual({ v: 4 });
   expect(r.entry).toBe(500);
   expect(r.nat).toBe(100);
   expect(r.base).toBe(Math.round(100 * r.rate * 100) / 100);

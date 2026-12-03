@@ -107,12 +107,12 @@ test('income UX: December breakdown, grouped dates, early January, settings and 
   const before = await page.evaluate(() => window.__incomeData());
   await expect(page.getByRole('heading', { name: 'Доход за месяц на руки' })).toBeVisible();
   await assertTotals(page, 47000, 98000);
-  await expect(page.locator('.income-hero')).toContainText(/47\s000 ₽ за январь досрочно/);
+  await expect(page.locator('.income-hero')).toContainText(/Январские выплаты досрочно · 47\s000 ₽/);
   const all = page.getByRole('button', { name: 'Все выплаты · 6' });
   await all.click();
   const dialog = await checkListSum(page, 47000, 98000);
   await expect(dialog.locator('.income-payment')).toHaveCount(6);
-  await expect(dialog.getByText('За январь · досрочно', { exact: true })).toHaveCount(2);
+  await expect(dialog.getByText('Январская выплата досрочно', { exact: true })).toHaveCount(2);
   await expect(dialog.locator('.income-day').first().getByRole('listitem')).toHaveCount(2);
   await dialog.getByRole('button', { name: 'Закрыть список выплат' }).click();
   const card = page.getByRole('button', { name: /Маяк/ });
@@ -141,7 +141,7 @@ test('income UX: actual amounts, overdue and skipped entries, all closest payout
   await page.getByRole('button', { name: 'Все выплаты · 6' }).click();
   const dialog = await checkListSum(page, 33000.25, 111000);
   await expect(dialog.locator('.income-payment[data-status=overdue]')).toContainText('Линия');
-  await expect(dialog.getByText('За январь · досрочно')).toHaveCount(2);
+  await expect(dialog.getByText('Январская выплата досрочно')).toHaveCount(2);
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.__lateIncome());
   await expect(page.locator('.income-month-nav')).toContainText('Январь 2027');
@@ -156,7 +156,7 @@ test('income UX: actual amounts, overdue and skipped entries, all closest payout
   await expect(next.getByText('Просрочено · 4')).toBeVisible();
   await page.getByRole('button', { name: 'Все выплаты · 5' }).click();
   await checkListSum(page, 33000.25, 77000);
-  await expect(dialog.getByText('За январь · досрочно')).toHaveCount(1);
+  await expect(dialog.getByText('Январская выплата досрочно')).toHaveCount(1);
 });
 
 test('income UX: confirming a payment in the existing flow moves it to received', async ({ page }) => {

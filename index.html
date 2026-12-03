@@ -6052,6 +6052,10 @@ var incomeViewMonth=null;
 function incomeMonthTitle(ym){
   return cap(MONTHS[+ym.slice(5)-1])+' '+ym.slice(0,4);
 }
+function incomeEarlyLabel(ym,count){
+  var stem=['Январск','Февральск','Мартовск','Апрельск','Майск','Июньск','Июльск','Августовск','Сентябрьск','Октябрьск','Ноябрьск','Декабрьск'][+ym.slice(5)-1];
+  return stem+(count>1?'ие выплаты досрочно':'ая выплата досрочно');
+}
 function incomeViewMoney(amount,cur){
   return amount.toLocaleString('ru-RU',{maximumFractionDigits:2})+' '+sym(cur);
 }
@@ -6169,7 +6173,7 @@ function viewIncomesTab(ym){
     '<button type="button" data-a="incomeMonth" data-v="1" aria-label="Следующий месяц">›</button></div>';
   var early=month.early;
   var earlyNote=early.length&&early.every(function(row){return row.period===early[0].period&&Number.isFinite(row.amount)})
-    ?'Из них '+incomeViewMoney(early.reduce(function(sum,row){return sum+row.amount},0))+' за '+MONTHS[+early[0].period.slice(5)-1].toLowerCase()+' досрочно'
+    ?incomeEarlyLabel(early[0].period,early.length)+' · '+incomeViewMoney(early.reduce(function(sum,row){return sum+row.amount},0))
     :'Включены досрочные выплаты';
   var summary='<section class="card hero income-hero" aria-labelledby="income-month-label">'+
     '<h2 class="lbl" id="income-month-label">Доход за месяц на руки</h2>'+
@@ -6282,7 +6286,7 @@ function incMonthDetailSheet(ym){
           var status={received:'Получено',expected:'Ожидается',overdue:'Просрочено'}[p.state];
           return '<li class="row income-payment" data-status="'+p.state+'"><div class="grow">'+
             '<strong class="t">'+esc(p.name)+'</strong>'+(p.label&&p.label!==p.name?'<div class="s">'+esc(p.label)+'</div>':'')+
-            (p.early?'<div class="income-early">За '+MONTHS[+p.period.slice(5)-1].toLowerCase()+' · досрочно</div>':'')+'</div>'+
+            (p.early?'<div class="income-early">'+incomeEarlyLabel(p.period,1)+'</div>':'')+'</div>'+
             '<div class="income-payment-value"><strong class="amt'+(received?' in':'')+'">'+incomeOverviewAmount(p)+'</strong>'+
             '<div class="income-status">'+status+'</div></div></li>';
         }).join('')+'</ul></div>';

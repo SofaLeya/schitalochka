@@ -62,7 +62,7 @@ test('stage1: kinds, planModes, archive and manual overrides', async ({ page }) 
   expect(result.week).toEqual(['2026-07-01', '2026-07-08', '2026-07-15', '2026-07-22', '2026-07-29']);
   expect(result.bi).toEqual(['2026-07-01', '2026-07-15', '2026-07-29']);
   expect(result.balSame).toBe(true);
-  expect(result.incomeVac).toEqual({ v: 2 });
+  expect(result.incomeVac).toEqual({ v: 3 });
   expect(result.kinds[0]).toContain('Трудовой');
   expect(result.payKeyAuto).toMatch(/^auto@2026-07#/);
 });
@@ -187,7 +187,7 @@ test('stage1: old backup without incomeVac still opens; occurrence ids stable', 
     const aug = incomeRows('2026-08').map(r => r.id).sort();
     return { vac: m.incomeVac, jul, aug, entry: m.entries[0].amt };
   });
-  expect(result.vac).toEqual({ v: 2 });
+  expect(result.vac).toEqual({ v: 3 });
   expect(result.entry).toBe(1000);
   expect(result.jul.length).toBeGreaterThanOrEqual(1);
   expect(result.jul.every(id => id === 'salary' || id === 'sal2' || id.indexOf('salary') === 0 || id.indexOf('sal2') === 0)).toBe(true);

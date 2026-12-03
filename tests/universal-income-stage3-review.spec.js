@@ -62,11 +62,13 @@ test('R3-2: monthly/quarterly/yearly bonuses with pay month and confirm', async 
     }];
     const allJun = incomeRows('2026-06').filter(x => sourceRootId(x) === 'job');
     const jun = allJun.filter(x => x.bonusId);
+    const sep = incomeRows('2026-09').filter(x => x.bonusId === 'q1');
     const dec = incomeRows('2026-12').filter(x => x.bonusId);
     const jul = incomeRows('2026-07').filter(x => x.bonusId === 'q1');
     const budgetJun = allJun.reduce((a, x) => a + (incomeBaseExpected(x, x.sourceYM || '2026-06') || 0), 0);
     return {
       jun: jun.map(x => ({ id: x.bonusId, amt: x.amt, prov: !!x.provisional, day: x.scheduled })),
+      sepQ: sep.length,
       dec: dec.map(x => ({ id: x.bonusId, amt: x.amt })),
       julQ: jul.length,
       budgetJun
@@ -74,8 +76,10 @@ test('R3-2: monthly/quarterly/yearly bonuses with pay month and confirm', async 
   });
   expect(r.jun.some(x => x.id === 'm1' && x.amt === 1000 && x.day === '2026-06-15')).toBe(true);
   expect(r.jun.some(x => x.id === 'q1' && x.amt === 5000 && x.prov)).toBe(true);
+  expect(r.sepQ).toBe(1); /* якорь июнь → повтор через 3 мес */
   expect(r.julQ).toBe(0);
   expect(r.dec.some(x => x.id === 'y1' && x.amt === 50000)).toBe(true);
+  expect(r.dec.some(x => x.id === 'q1')).toBe(true);
   /* зарплата 100000 + подтверждённая месячная 1000; квартальная не в бюджете */
   expect(r.budgetJun).toBe(101000);
 });
@@ -106,7 +110,7 @@ test('R3-3: clearing fullRateSalary and advance sticks on save', async ({ page }
   expect(r.amt).toBe(80000);
 });
 
-test('R3-4: hours + rateShare no double cut', async ({ page }) => {
+test('R3-4: hours + rateShare no double cut; keep real hours', async ({ page }) => {
   const r = await probe(page, () => {
     T = '2026-11-25'; S.rucal = {};
     const src = {
@@ -119,19 +123,45 @@ test('R3-4: hours + rateShare no double cut', async ({ page }) => {
     S.incomes = [{ id: 'job', name: 'Job', day: 25, source: src }];
     S.entries = [];
     const row = incomeRows('2026-11').find(x => sourceRootId(x) === 'job' && x.slot === 0);
-    const fullHours = payrollExpected({
-      id: 'f', payroll: { gross: 66000, tax: 13, mode: 'hours', days: [1, 2, 3, 4, 5], hours: 8, part: 'first', calendar: 'ru' }
+    const byRealHours = payrollExpected({
+      id: 'e', payroll: { gross: 132000, tax: 13, mode: 'hours', days: [1, 2, 3, 4, 5], hours: 4, part: 'first', calendar: 'ru' }
     }, '2026-11');
     const doubleCut = payrollExpected({
       id: 'd', payroll: { gross: 66000, tax: 13, mode: 'hours', days: [1, 2, 3, 4, 5], hours: 4, part: 'first', calendar: 'ru' }
     }, '2026-11');
-    return { gross, rowAmt: row && row.amt, fullHours, doubleCut, payHours: row && row.payrollHours };
+    /* независимый эталон: полный оклад 50000, пн/ср по 2 часа */
+    const side = {
+      kind: 'tk', planMode: 'auto', freq: 'twice', basis: 'month',
+      amount: 0, net: true, tax: 0, start: '2026-01-01', dates: [25, 10],
+      days: [1, 3], hours: 2, method: 'hours', shift: false, share: 50,
+      rateShare: 1, fullRateSalary: 50000, calendar: 'ru'
+    };
+    S.incomes = [{ id: 'side', name: 'Side', day: 25, source: side }];
+    const sideRow = incomeRows('2026-11').find(x => sourceRootId(x) === 'side' && x.slot === 0);
+    const sideOk = payrollExpected({
+      payroll: { gross: 50000, tax: 0, mode: 'hours', days: [1, 3], hours: 2, part: 'first', calendar: 'ru' }
+    }, '2026-11');
+    const sideForced8 = payrollExpected({
+      payroll: { gross: 50000, tax: 0, mode: 'hours', days: [1, 3], hours: 8, part: 'first', calendar: 'ru' }
+    }, '2026-11');
+    const sideDoubleShare = payrollExpected({
+      payroll: { gross: 5000, tax: 0, mode: 'hours', days: [1, 3], hours: 2, part: 'first', calendar: 'ru' }
+    }, '2026-11');
+    return {
+      gross, rowAmt: row && row.amt, byRealHours, doubleCut, payHours: row && row.payrollHours, rowGross: row && row.payrollGross,
+      sideAmt: sideRow && sideRow.amt, sideHrs: sideRow && sideRow.payrollHours, sideOk, sideForced8, sideDoubleShare
+    };
   });
   expect(r.gross).toBe(66000);
-  /* не должно быть двойного урезания hours=4 поверх rateShare */
-  expect(r.rowAmt).toBe(r.fullHours);
+  /* короткий день: полный оклад + реальные часы, без rateShare в gross */
+  expect(r.rowGross).toBe(132000);
+  expect(r.payHours).toBe(4);
+  expect(r.rowAmt).toBe(r.byRealHours);
   expect(r.rowAmt).toBeGreaterThan(r.doubleCut);
-  expect(r.payHours).toBe(8);
+  expect(r.sideHrs).toBe(2);
+  expect(r.sideAmt).toBe(r.sideOk);
+  expect(r.sideAmt).toBeLessThan(r.sideForced8);
+  expect(r.sideAmt).toBeGreaterThan(r.sideDoubleShare);
 });
 
 test('R3-5: calendar and advance applied inside payroll path', async ({ page }) => {

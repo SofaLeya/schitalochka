@@ -1522,26 +1522,40 @@ function bonusAmountOf(b,p){
 }
 function bonusDateInYm(b,ym){
   if(!b)return null;
-  if(b.payDate&&/^\d{4}-\d\d-\d\d$/.test(b.payDate)&&b.payDate.slice(0,7)===ym)return b.payDate;
-  if(b.kind==='month')return planned(ym,+(b.payDay||b.day||1));
-  if(b.kind==='quarter'){
-    if(b.payDate&&b.payDate.slice(0,7)===ym)return b.payDate;
-    var m=+ym.slice(5);if(m%3)return null;
-    return planned(ym,+(b.payDay||b.day||1));
+  var day=+(b.payDay||b.day||1);if(!(day>=1&&day<=31))day=1;
+  if(b.kind==='once'||!b.kind){
+    if(b.payDate&&/^\d{4}-\d\d-\d\d$/.test(b.payDate)&&b.payDate.slice(0,7)===ym)return b.payDate;
+    return null;
   }
-  if(b.kind==='year')return (b.payDate&&b.payDate.slice(0,7)===ym)?b.payDate:null;
+  if(b.kind==='month')return planned(ym,day);
+  if(b.kind==='quarter'){
+    if(b.payDate&&/^\d{4}-\d\d-\d\d$/.test(b.payDate)&&b.payDate.slice(0,7)===ym)return b.payDate;
+    var m=+ym.slice(5),want=+(b.payMonth||0);
+    if(want>=1&&want<=12){if(m!==want)return null;return planned(ym,day)}
+    /* без payMonth — конец квартала: 3,6,9,12 */
+    if(m%3)return null;
+    return planned(ym,day);
+  }
+  if(b.kind==='year'){
+    if(b.payDate&&/^\d{4}-\d\d-\d\d$/.test(b.payDate)&&b.payDate.slice(0,7)===ym)return b.payDate;
+    var ymWant=+(b.payMonth||12);if(+ym.slice(5)!==ymWant)return null;
+    return planned(ym,day);
+  }
   return null;
 }
 function emitBonusRows(r,p,ym,seenOcc,out){
   (p.bonuses||[]).forEach(function(b){
     if(!b||!b.id)return;
-    var pay=bonusDateInYm(b,ym);if(!pay)return;
-    var actual=pay,g;
-    if(p.shift&&sourceCalendarMode(p)!=='none')for(g=0;!isPayWorkday(actual,p)&&g<20;g++)actual=iso(addDays(parse(actual),-1));
-    if(String(actual).slice(0,7)!==ym)return;
-    var occ=makeOccKey(r.id,ym,'bonus:'+b.id);if(seenOcc[occ])return;seenOcc[occ]=1;
-    var amt=bonusAmountOf(b,p),confirmed=!!b.confirmed;
-    out.push({id:legacyOccId(r.id,occ,actual),parent:r.id,name:r.name+' · '+(b.name||'премия'),day:+actual.slice(8),scheduled:actual,nominal:pay,sourceYM:ym,amt:amt,sourceOccurrence:true,added:r.added,cur:incomeCur(r),acc:p.acc,occKey:occ,bonusId:b.id,bonusConfirmed:confirmed,provisional:!confirmed});
+    /* как у обычных выплат: номинал в соседних месяцах, показ в календарном месяце actual */
+    [nextYM(ym,-1),ym,nextYM(ym,1)].forEach(function(m){
+      var pay=bonusDateInYm(b,m);if(!pay)return;
+      var actual=pay,g;
+      if(p.shift&&sourceCalendarMode(p)!=='none')for(g=0;!isPayWorkday(actual,p)&&g<20;g++)actual=iso(addDays(parse(actual),-1));
+      if(String(actual).slice(0,7)!==ym)return;
+      var occ=makeOccKey(r.id,m,'bonus:'+b.id);if(seenOcc[occ])return;seenOcc[occ]=1;
+      var amt=bonusAmountOf(b,p),confirmed=!!b.confirmed;
+      out.push({id:legacyOccId(r.id,occ,actual),parent:r.id,name:r.name+' · '+(b.name||'премия'),day:+actual.slice(8),scheduled:actual,nominal:pay,sourceYM:m,amt:amt,sourceOccurrence:true,added:r.added,cur:incomeCur(r),acc:p.acc,occKey:occ,bonusId:b.id,bonusConfirmed:confirmed,provisional:!confirmed});
+    });
   });
 }
 function incomePlanMode(p){return (p&&p.planMode)||'auto'}
@@ -1659,17 +1673,28 @@ function incomeRows(ym,definitions){
        var row={id:id,parent:r.id,name:r.name+label,day:nominalDay,scheduled:actual,nominal:o.date,sourceYM:m,amt:0,sourceOccurrence:true,added:r.added,cur:incomeCur(r),acc:p.acc,occKey:makeOccKey(r.id,m,slotKey),slot:o.slot};
        var net=sourceNet(p),grossPay=(+p.fullRateSalary>0)?sourceGross(p):(+p.amount||0);
        if(p.freq==='twice'&&p.kind==='tk'&&p.method!=='fixed'&&p.basis==='month'){
-         row.payroll={gross:grossPay,tax:p.net&&!(+p.fullRateSalary>0)?0:(+p.tax||0),mode:p.method,days:p.days,hours:p.hours,part:o.slot===0?'first':'second'};
-         row.amt=payrollExpected(row,m);
-         row.payrollGross=grossPay;
-         delete row.payroll;
+         var adv=p.advance,cal=sourceCalendarMode(p);
+         var hrs=+p.hours||8,payHrs=hrs;
+         /* rateShare уже в gross — не урезать ещё раз укороченным рабочим днём */
+         if(+p.fullRateSalary>0&&sourceRateShare(p)!==1&&p.method==='hours')payHrs=8;
+         if(adv&&(adv.mode==='pct'||adv.mode==='fixed')&&+adv.value>0){
+           /* аванс pct/fixed — доля от месячного net; даты/календарь — через shift */
+           if(adv.mode==='fixed'){var fv=Math.round(+adv.value*100)/100;row.amt=o.slot===0?Math.min(fv,net):Math.max(0,Math.round((net-fv)*100)/100)}
+           else row.amt=net*(o.slot===0?+adv.value/100:1-+adv.value/100);
+           row.payrollUsed=1;row.payrollGross=grossPay;row.payrollHours=payHrs;
+         }else{
+           row.payroll={gross:grossPay,tax:p.net&&!(+p.fullRateSalary>0)?0:(+p.tax||0),mode:p.method,days:p.days,hours:payHrs,stdHours:8,part:o.slot===0?'first':'second',calendar:cal};
+           row.amt=payrollExpected(row,m);
+           row.payrollGross=grossPay;row.payrollHours=payHrs;row.payrollUsed=1;
+           delete row.payroll;
+         }
        }else if(p.basis==='month'){
          if(p.freq==='custom'&&p.unit==='months'&&p.interval>1)row.amt=net*p.interval;
          else if(p.freq==='custom'&&p.unit!=='months'&&p.interval*(p.unit==='weeks'?7:1)>31)row.amt=net*p.interval*(p.unit==='weeks'?7:1)/30.4375;
          else if(p.freq==='twice'){
-           var adv=p.advance;
-           if(adv&&adv.mode==='fixed'&&+adv.value>0){var fv=Math.round(+adv.value*100)/100;row.amt=o.slot===0?Math.min(fv,net):Math.max(0,Math.round((net-fv)*100)/100)}
-           else if(adv&&adv.mode==='pct'&&+adv.value>0&&+adv.value<100){row.amt=net*(o.slot===0?+adv.value/100:1-+adv.value/100)}
+           var adv2=p.advance;
+           if(adv2&&adv2.mode==='fixed'&&+adv2.value>0){var fv2=Math.round(+adv2.value*100)/100;row.amt=o.slot===0?Math.min(fv2,net):Math.max(0,Math.round((net-fv2)*100)/100)}
+           else if(adv2&&adv2.mode==='pct'&&+adv2.value>0&&+adv2.value<100){row.amt=net*(o.slot===0?+adv2.value/100:1-+adv2.value/100)}
            else row.amt=net*(o.slot===0?p.share/100:1-p.share/100);
          }
          else row.amt=n?net/n:0;
@@ -2875,14 +2900,19 @@ function incomeActual(r,ym){
 function payrollExpected(r,ym){
  var p=r.payroll;if(!p||!(p.gross>0)||!Array.isArray(p.days)||!p.days.length)return +r.amt||0;
  var m=p.part==='second'?nextYM(ym,-1):ym,a=m.split('-'),n=dim(+a[0],+a[1]-1),total=0,worked=0;
- var sd={'2026':['04-30','05-08','06-11','11-03'],'2027':['02-20','04-30','06-11','11-03']};
+ var calSrc={calendar:p.calendar||'ru'},sd={'2026':['04-30','05-08','06-11','11-03'],'2027':['02-20','04-30','06-11','11-03']};
+ var stdDay=+(p.stdHours>0?p.stdHours:8);
  for(var d=1;d<=n;d++){
-   var dt=planned(m,d);if(!isWorkday(dt))continue;
-   var wd=dt==='2027-02-20'?1:parse(dt).getDay(),short=(sd[a[0]]||[]).indexOf(dt.slice(5))>=0;
+   var dt=planned(m,d);if(!isPayWorkday(dt,calSrc))continue;
+   var wd=parse(dt).getDay();
+   /* перенесённый рабочий день (как 2027-02-20) — считать пн для графика пн–пт */
+   if(calSrc.calendar==='ru'&&!isWorkday(dt)&&isPayWorkday(dt,calSrc))wd=1;
+   if(dt==='2027-02-20')wd=1;
+   var short=(sd[a[0]]||[]).indexOf(dt.slice(5))>=0;
    if(!sd[a[0]])short=['01-01','02-23','03-08','05-01','05-09','06-12','11-04'].indexOf(iso(addDays(parse(dt),1)).slice(5))>=0;
-   if(p.mode==='hours')total+=8-(short?1:0);else if(p.days.indexOf(wd)>=0)total++;
+   if(p.mode==='hours')total+=stdDay-(short?1:0);else if(p.days.indexOf(wd)>=0)total++;
    if(p.days.indexOf(wd)<0||(p.part==='second'?d<=15:d>15))continue;
-   worked+=p.mode==='hours'?Math.max(0,p.hours-(short?1:0)):1;
+   worked+=p.mode==='hours'?Math.max(0,(+p.hours||stdDay)-(short?1:0)):1;
  }
  return total?Math.round(p.gross*worked/total*(1-p.tax/100)):0;
 }
@@ -6573,8 +6603,10 @@ function incomeSourceSheet(){
  '<div class="two" id="is_advbox">'+field('advMode','Аванс считать',sel('advMode',[['','Как в доле / по дням'],['pct','% от месячной'],['fixed','Фиксированная сумма']],(p.advance&&p.advance.mode)||''))+field('advVal','Значение аванса',inp('advVal',(p.advance&&p.advance.value)||''))+'</div>'+
  '<p class="fine" style="margin:0">Премии — отдельные выплаты с собственным ключом. Неподтверждённые не входят в дневной бюджет.</p>'+
  '<div id="is_bonus_list" class="list"></div>'+
- '<div class="two"><div class="f"><label for="is_bn_name">Премия</label><input id="is_bn_name" value="" placeholder="Название"></div><div class="f"><label for="is_bn_amt">Сумма / %</label><input id="is_bn_amt" inputmode="decimal" value=""></div></div>'+
- '<div class="two"><div class="f"><label for="is_bn_date">Дата выплаты</label><input type="date" id="is_bn_date" value="'+esc(T)+'"></div><div class="f"><label for="is_bn_type">Тип суммы</label><select id="is_bn_type"><option value="fixed">Фикс</option><option value="pctSalary">% от оклада</option></select></div></div>'+
+ '<div class="two"><div class="f"><label for="is_bn_name">Премия</label><input id="is_bn_name" value="" placeholder="Название"></div><div class="f"><label for="is_bn_kind">Период</label><select id="is_bn_kind"><option value="once">Разовая</option><option value="month">Ежемесячная</option><option value="quarter">Квартальная</option><option value="year">Годовая</option></select></div></div>'+
+ '<div class="two"><div class="f"><label for="is_bn_amt">Сумма / %</label><input id="is_bn_amt" inputmode="decimal" value=""></div><div class="f"><label for="is_bn_type">Тип суммы</label><select id="is_bn_type"><option value="fixed">Фикс</option><option value="pctSalary">% от оклада</option></select></div></div>'+
+ '<div class="two"><div class="f" id="is_bn_datebox"><label for="is_bn_date">Дата выплаты</label><input type="date" id="is_bn_date" value="'+esc(T)+'"></div><div class="f" id="is_bn_daybox" hidden><label for="is_bn_day">Число выплаты</label><input id="is_bn_day" inputmode="numeric" value="15"></div></div>'+
+ '<div class="f" id="is_bn_monthbox" hidden><label for="is_bn_month">Месяц выплаты</label><select id="is_bn_month">'+[1,2,3,4,5,6,7,8,9,10,11,12].map(function(m){return '<option value="'+m+'">'+MONTHS[m-1]+'</option>'}).join('')+'</select><span class="fine">Для квартальной — месяц внутри года; для годовой — месяц выплаты.</span></div>'+
  '<label class="chk"><input type="checkbox" id="is_bn_ok"> Подтверждена</label>'+
  '<div class="btns" style="margin-top:0"><button type="button" class="btn ghost sm" data-a="bonusAdd">Добавить премию</button></div>'+
  '</div>'+
@@ -6613,9 +6645,21 @@ function ensureSourceBonuses(){
 function renderBonusEditor(){
   var box=document.getElementById('is_bonus_list');if(!box)return;
   var list=ensureSourceBonuses();
+  var kindL={once:'разовая',month:'ежемес.',quarter:'кварт.',year:'годовая'};
   box.innerHTML=list.length?list.map(function(b,i){
-    return '<div class="row" style="padding-block:6px"><div class="grow"><div class="t" style="font-size:14px">'+esc(b.name||'Премия')+'</div><div class="s">'+(b.confirmed?'подтверждена':'ожидается')+' · '+(b.payDate?dlabel(b.payDate):'—')+' · '+(b.amountType==='pctSalary'?(b.amount||0)+'%':money(+b.amount||0))+'</div></div><button type="button" class="btn ghost sm" data-a="bonusDel" data-v="'+i+'">Удалить</button></div>';
+    var when=b.kind==='once'||!b.kind?(b.payDate?dlabel(b.payDate):'—'):(b.kind==='month'?(b.payDay||15)+'-го':(b.kind==='year'?((b.payMonth||12)+' мес. / '+(b.payDay||1)+'-го'):((b.payMonth?b.payMonth+' мес. / ':'конец кв. / ')+(b.payDay||1)+'-го')));
+    return '<div class="row" style="padding-block:6px"><div class="grow"><div class="t" style="font-size:14px">'+esc(b.name||'Премия')+'</div><div class="s">'+(kindL[b.kind]||'разовая')+' · '+when+' · '+(b.amountType==='pctSalary'?(b.amount||0)+'%':money(+b.amount||0))+'</div></div><label class="chk" style="flex:none;margin:0" data-a="bonusOk" data-v="'+i+'"><input type="checkbox"'+(b.confirmed?' checked':'')+'> OK</label><button type="button" class="btn ghost sm" data-a="bonusDel" data-v="'+i+'">Удалить</button></div>';
   }).join(''):'<p class="fine" style="margin:0">Пока нет премий.</p>';
+  var kindEl=document.getElementById('is_bn_kind');
+  if(kindEl&&!kindEl._bnLive){kindEl._bnLive=1;kindEl.addEventListener('change',bonusFormLive)}
+  bonusFormLive();
+}
+function bonusFormLive(){
+  var kind=(document.getElementById('is_bn_kind')||{}).value||'once';
+  var db=document.getElementById('is_bn_datebox'),dy=document.getElementById('is_bn_daybox'),mb=document.getElementById('is_bn_monthbox');
+  if(db)db.hidden=kind!=='once';
+  if(dy)dy.hidden=kind==='once';
+  if(mb)mb.hidden=!(kind==='quarter'||kind==='year');
 }
 function renderOverrideEditor(){
   var box=document.getElementById('is_ovbox'),list=document.getElementById('is_ov_list');if(!box||!list)return;
@@ -6655,7 +6699,7 @@ function sourceFormConfig(){
  var cfg={kind:v('kind'),planMode:v('planMode')||'auto',freq:freq,basis:v('basis'),amount:num(v('amount')),net:v('taxmode')==='net',tax:v('taxmode')==='net'?0:num(v('tax')),start:v('start'),dates:freq==='dates'?v('many').split(',').map(function(x){return +x.trim()}):freq==='twice'?[+v('first'),+v('second')]:[+v('first')],interval:+v('interval'),unit:v('unit'),quantity:num(v('quantity')),share:num(v('share')),days:Array.from(document.querySelectorAll('input[name="is_wd"]:checked')).map(function(x){return +x.value}),hours:num(v('hours')),method:v('method'),shift:g('shift').checked,secondId:freq==='twice'?v('link'):'',cur:cur,acc:v('acc')||undefined};
  if(g('archived')&&g('archived').checked)cfg.archived=true;
  if(g('rateShare'))cfg.rateShare=num(v('rateShare'))||1;
- if(g('fullRate')&&num(v('fullRate'))>0)cfg.fullRateSalary=num(v('fullRate'));
+ if(g('fullRate')){var fr0=String(v('fullRate')||'').trim();if(fr0!==''&&num(fr0)>0)cfg.fullRateSalary=num(fr0)}
  if(g('calendar'))cfg.calendar=v('calendar')||'ru';
  if(g('advMode')&&v('advMode'))cfg.advance={mode:v('advMode'),value:num(v('advVal'))};
  if(sh&&sh.d&&sh.d.source&&sh.d.source.bonuses)cfg.bonuses=sh.d.source.bonuses;
@@ -6766,10 +6810,13 @@ function saveIncomeSource(){
  if(g('archived')&&g('archived').checked)p.archived=true;
  var ovs=(sh&&sh.d&&sh.d.source&&sh.d.source.overrides)||(r&&r.source&&r.source.overrides);
  if(ovs)p.overrides=ovs;
- var rs=num(v('rateShare'));if(rs>0&&rs<=2)p.rateShare=rs;else if(prevSrc.rateShare)p.rateShare=prevSrc.rateShare;
- var fr=num(v('fullRate'));if(fr>0)p.fullRateSalary=fr;else if(prevSrc.fullRateSalary)p.fullRateSalary=prevSrc.fullRateSalary;
- if(v('calendar'))p.calendar=v('calendar');else if(prevSrc.calendar)p.calendar=prevSrc.calendar;
- if(v('advMode'))p.advance={mode:v('advMode'),value:num(v('advVal'))};else if(prevSrc.advance)p.advance=prevSrc.advance;
+ var rs=num(v('rateShare'));if(g('rateShare')){if(rs>0&&rs<=2)p.rateShare=rs;else p.rateShare=1}
+ else if(prevSrc.rateShare)p.rateShare=prevSrc.rateShare;
+ if(g('fullRate')){var frRaw=String(v('fullRate')||'').trim(),fr=num(frRaw);if(frRaw!==''&&fr>0)p.fullRateSalary=fr;/* пустое = очистить, без restore */}
+ else if(prevSrc.fullRateSalary)p.fullRateSalary=prevSrc.fullRateSalary;
+ if(g('calendar'))p.calendar=v('calendar')||'ru';else if(prevSrc.calendar)p.calendar=prevSrc.calendar;
+ if(g('advMode')){var am=v('advMode');if(am)p.advance={mode:am,value:num(v('advVal'))};/* пустой mode = очистить advance */}
+ else if(prevSrc.advance)p.advance=prevSrc.advance;
  var bons=(sh&&sh.d&&sh.d.source&&sh.d.source.bonuses)||(r&&r.source&&r.source.bonuses);if(bons&&bons.length)p.bonuses=bons;
  if(r&&r.source&&r.source.stats)p.stats=r.source.stats;
  else if(planMode==='stats')p.stats={windowMonths:3,metric:'avg',affectBudget:false};
@@ -7125,13 +7172,18 @@ document.addEventListener('click',function(ev){
   else if(a==='ovSave'){addOrUpdateOverride((document.getElementById('is_ov_edit')||{}).value||'');}
   else if(a==='bonusAdd'){
     var nm=(document.getElementById('is_bn_name')||{}).value||'',am=num((document.getElementById('is_bn_amt')||{}).value||''),dt=(document.getElementById('is_bn_date')||{}).value||T,tp=(document.getElementById('is_bn_type')||{}).value||'fixed',ok=!!((document.getElementById('is_bn_ok')||{}).checked);
+    var kind=(document.getElementById('is_bn_kind')||{}).value||'once',payDay=+(document.getElementById('is_bn_day')||{}).value||15,payMonth=+(document.getElementById('is_bn_month')||{}).value||12;
     if(!nm.trim()){toast('Укажи название премии',true);return}
     if(!(am>0)){toast('Укажи сумму или процент',true);return}
-    ensureSourceBonuses().push({id:'bn'+Date.now().toString(36),name:nm.trim(),kind:'once',amountType:tp,amount:am,confirmed:ok,payDate:dt});
+    var b={id:'bn'+Date.now().toString(36),name:nm.trim(),kind:kind,amountType:tp,amount:am,confirmed:ok};
+    if(kind==='once')b.payDate=dt;
+    else{b.payDay=payDay;if(kind==='quarter'||kind==='year')b.payMonth=payMonth}
+    ensureSourceBonuses().push(b);
     var n=document.getElementById('is_bn_name'),a2=document.getElementById('is_bn_amt');if(n)n.value='';if(a2)a2.value='';
     renderBonusEditor();sourceFormLive();
   }
   else if(a==='bonusDel'){var L=ensureSourceBonuses();L.splice(+v,1);renderBonusEditor();sourceFormLive();}
+  else if(a==='bonusOk'){var L2=ensureSourceBonuses();var ck=b.tagName==='INPUT'?b:b.querySelector('input');if(L2[+v]){L2[+v].confirmed=!!(ck&&ck.checked);renderBonusEditor();sourceFormLive()}}
   else if(a==='ovEdit'){
     var ovs=ensureSourceOverrides(),ov=ovs[id];if(!ov)return;
     var de=document.getElementById('is_ov_date'),ae=document.getElementById('is_ov_amt'),ee=document.getElementById('is_ov_edit');

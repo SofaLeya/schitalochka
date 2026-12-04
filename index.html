@@ -4550,12 +4550,13 @@ function payDaySavings(receipts){
   return {pending:mark,all:all,some:some};
 }
 function payDayEarmarkedLive(d){return payDaySavings(payDayReceipts(d)).pending}
-/* Явный выбор «По плану / остаток на жизнь» для конкретной выплаты (occ prefs после poDo). Не day/src defaults. */
+/* Явный «остаток на жизнь» после poDo: occ mode:part + surplusPolicy:life.
+   Голый mode:part / surplusPolicy:rules (настройки, авто) tip не глушат. Не day/src defaults. */
 function payDayChoseLifeRemainder(receipts){
   return (receipts||payDayReceipts(T)).some(function(receipt){
     var occ=payKey(receipt.row);if(!occ)return false;
     var at=getPayoutPrefAt(occPrefKey(occ));
-    return !!(at&&at.mode==='part');
+    return !!(at&&at.mode==='part'&&at.surplusPolicy==='life');
   });
 }
 /* Безопасный излишек: null — считать нельзя (нет плана/горизонта/курса). Число — можно предложить. */

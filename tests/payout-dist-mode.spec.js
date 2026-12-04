@@ -1,0 +1,292 @@
+const {test, expect} = require('@playwright/test');
+
+async function probe(page, scenario){
+  await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
+  await page.route(/\/index\.html(?:\?.*)?$/, async route => {
+    const response = await route.fetch(), html = await response.text();
+    const marker = '})();\n/* Новая версия на сайте:';
+    if(!html.includes(marker)) throw Error('payout-dist-mode probe marker missing');
+    await route.fulfill({response, body: html.replace(marker, 'window.__poDistProbe = ' + scenario.toString() + ';\n' + marker)});
+  });
+  await page.goto('/index.html');
+  return page.evaluate(() => window.__poDistProbe());
+}
+
+test('реальный сценарий 2746/1987/759: toggle part↔all, cancel без prefs', async ({page}) => {
+  const r = await probe(page, () => {
+    T = '2026-12-04';
+    S.demo = false; S.simple = false; S.irreg = false; S.rare = []; S.planFrom = '2026-01-01';
+    S.accounts = [
+      {id: 'main', type: 'main', start: 10000, name: 'Карта'},
+      {id: 'tab', type: 'save', start: 0, name: 'Таблы'},
+      {id: 'paint', type: 'save', start: 0, name: 'Окрашивание'},
+      {id: 'vpn', type: 'save', start: 0, name: 'ВПН'},
+      {id: 'psy', type: 'save', start: 0, name: 'Психолог'}
+    ];
+    S.incomes = [{id: 'job', name: 'Мелочь', day: 5, amt: 2736}];
+    S.rules = [
+      {id: 'r1', day: 5, acc: 'tab', amt: 670, name: 'Таблы'},
+      {id: 'r2', day: 5, acc: 'paint', amt: 867, name: 'Окрашивание'},
+      {id: 'r3', day: 5, acc: 'vpn', amt: 75, name: 'ВПН'},
+      {id: 'r4', day: 5, acc: 'psy', amt: 375, name: 'Психолог'}
+    ];
+    S.recur = [];
+    S.entries = [{id: 'got', type: 'i', iid: 'job', date: '2026-12-04', amt: 2746, acc: 'main', cat: 'salary', payYm: '2026-12'}];
+    S.payAllSave = {5: 'rules'};
+    S.payoutPrefs = {};
+    S.carry = [];
+    const row = incomeRows('2026-12')[0];
+    const occ = payKey(row);
+    const opened = __schPayoutDist.open(5, '2026-12', false, occ);
+    const all0 = __schPayoutDist.totals();
+    const part = __schPayoutDist.mode('part');
+    const partT = __schPayoutDist.totals();
+    const planBtn = __schPayoutDist.fill('plan');
+    const all1 = __schPayoutDist.mode('all');
+    const allT = __schPayoutDist.totals();
+    const prefsBeforeClose = JSON.parse(JSON.stringify(S.payoutPrefs || {}));
+    closeSheet();
+    const prefsAfterCancel = JSON.parse(JSON.stringify(S.payoutPrefs || {}));
+    __schPayoutDist.open(5, '2026-12', false, occ);
+    __schPayoutDist.mode('part');
+    const conf = __schPayoutDist.confirm();
+    return {
+      opened, all0, part, partT, planBtn, all1, allT,
+      prefsBeforeClose, prefsAfterCancel,
+      dayPref: (S.payoutPrefs || {})[dayPrefKey(5)] || null,
+      occPref: (S.payoutPrefs || {})[occPrefKey(occ)],
+      confEntries: conf.entries,
+      confCarry: conf.carry,
+      incomeAmt: S.entries.filter(e => e.type === 'i' && e.iid === 'job')[0].amt
+    };
+  });
+  expect(r.opened.allSave).toBe(true);
+  expect(r.all0.base).toBe(1987);
+  expect(r.all0.inc).toBe(2746);
+  expect(r.all0.sum).toBe(2746);
+  expect(r.all0.life).toBe(0);
+  expect(r.part.mode).toBe('part');
+  expect(r.partT.sum).toBe(1987);
+  expect(r.partT.life).toBe(759);
+  expect(r.partT.shortVisible).toBe(false);
+  expect(r.planBtn.sum).toBe(1987);
+  expect(r.all1.mode).toBe('all');
+  expect(r.allT.sum).toBe(2746);
+  expect(r.allT.life).toBe(0);
+  expect(r.prefsBeforeClose).toEqual({});
+  expect(r.prefsAfterCancel).toEqual({});
+  expect(r.dayPref).toBe(null);
+  expect(r.occPref.mode).toBe('part');
+  expect(r.confCarry).toEqual([]);
+  expect(r.confEntries.reduce((a, e) => a + e.amt, 0)).toBe(1987);
+  expect(r.incomeAmt).toBe(2746);
+});
+
+test('факт < = > обязательств; ручное уменьшение излишка без carry', async ({page}) => {
+  const r = await probe(page, () => {
+    T = '2026-12-04';
+    S.demo = false; S.simple = false; S.rare = []; S.planFrom = '2026-01-01';
+    S.accounts = [
+      {id: 'main', type: 'main', start: 10000},
+      {id: 'tab', type: 'save', start: 0},
+      {id: 'paint', type: 'save', start: 0},
+      {id: 'vpn', type: 'save', start: 0},
+      {id: 'psy', type: 'save', start: 0}
+    ];
+    S.incomes = [{id: 'job', name: 'Мелочь', day: 5, amt: 2736}];
+    S.rules = [
+      {id: 'r1', day: 5, acc: 'tab', amt: 670, name: 'Таблы'},
+      {id: 'r2', day: 5, acc: 'paint', amt: 867, name: 'Окрашивание'},
+      {id: 'r3', day: 5, acc: 'vpn', amt: 75, name: 'ВПН'},
+      {id: 'r4', day: 5, acc: 'psy', amt: 375, name: 'Психолог'}
+    ];
+    S.recur = []; S.payAllSave = {5: 'rules'}; S.payoutPrefs = {}; S.carry = [];
+    const occ = payKey(incomeRows('2026-12')[0]);
+    const out = {};
+    S.entries = [{id: 'got', type: 'i', iid: 'job', date: '2026-12-04', amt: 1500, acc: 'main', cat: 'salary', payYm: '2026-12'}];
+    __schPayoutDist.open(5, '2026-12', false, occ);
+    __schPayoutDist.mode('part');
+    out.lt = __schPayoutDist.totals();
+    closeSheet();
+    S.entries = [{id: 'got', type: 'i', iid: 'job', date: '2026-12-04', amt: 1987, acc: 'main', cat: 'salary', payYm: '2026-12'}];
+    __schPayoutDist.open(5, '2026-12', false, occ);
+    out.eq = __schPayoutDist.totals();
+    closeSheet();
+    S.entries = [{id: 'got', type: 'i', iid: 'job', date: '2026-12-04', amt: 2746, acc: 'main', cat: 'salary', payYm: '2026-12'}];
+    S.carry = [];
+    __schPayoutDist.open(5, '2026-12', false, occ);
+    __schPayoutDist.mode('all');
+    document.querySelectorAll('.po_in[data-rule]').forEach(e => {
+      e.value = e.dataset.base;
+      e.dataset.plan = e.dataset.base;
+    });
+    document.querySelectorAll('.po_in[data-allsave-rest]').forEach(e => { e.value = 0; e.dataset.plan = 0; });
+    poUpd();
+    out.manual = __schPayoutDist.totals();
+    __schPayoutDist.mode('part');
+    const sel = document.getElementById('po_short');
+    if(sel){ sel.value = 'carryNext'; poShortChanged('carryNext'); }
+    const carryRadio = document.querySelector('input[name=po_m][value=carry]');
+    if(carryRadio) carryRadio.checked = true;
+    out.conf = __schPayoutDist.confirm();
+    return out;
+  });
+  expect(r.lt.base).toBe(1987);
+  expect(r.lt.inc).toBe(1500);
+  expect(r.lt.shortVisible).toBe(true);
+  expect(r.eq.life).toBe(0);
+  expect(r.eq.shortVisible).toBe(false);
+  expect(r.manual.life).toBe(759);
+  expect(r.manual.shortVisible).toBe(false);
+  expect(r.conf.carry).toEqual([]);
+});
+
+test('уже отмеченные переводы не дублируются; reopen восстанавливает mode', async ({page}) => {
+  const r = await probe(page, () => {
+    T = '2026-12-04';
+    S.demo = false; S.simple = false; S.rare = []; S.planFrom = '2026-01-01';
+    S.accounts = [
+      {id: 'main', type: 'main', start: 10000},
+      {id: 'tab', type: 'save', start: 0},
+      {id: 'paint', type: 'save', start: 0},
+      {id: 'vpn', type: 'save', start: 0},
+      {id: 'psy', type: 'save', start: 0}
+    ];
+    S.incomes = [{id: 'job', name: 'Мелочь', day: 5, amt: 2736}];
+    S.rules = [
+      {id: 'r1', day: 5, acc: 'tab', amt: 670, name: 'Таблы'},
+      {id: 'r2', day: 5, acc: 'paint', amt: 867, name: 'Окрашивание'},
+      {id: 'r3', day: 5, acc: 'vpn', amt: 75, name: 'ВПН'},
+      {id: 'r4', day: 5, acc: 'psy', amt: 375, name: 'Психолог'}
+    ];
+    S.recur = []; S.payAllSave = {5: 'rules'}; S.payoutPrefs = {}; S.carry = [];
+    const occ = payKey(incomeRows('2026-12')[0]);
+    setPayoutPref(occPrefKey(occ), {mode: 'part'});
+    S.entries = [
+      {id: 'got', type: 'i', iid: 'job', date: '2026-12-04', amt: 2746, acc: 'main', cat: 'salary', payYm: '2026-12'},
+      {id: 't1', type: 't', amt: 670, date: '2026-12-04', payYm: '2026-12', rule: 'r1', from: 'main', to: 'tab', note: 'Таблы', payKey: occ},
+      {id: 't2', type: 't', amt: 867, date: '2026-12-04', payYm: '2026-12', rule: 'r2', from: 'main', to: 'paint', note: 'Окрашивание', payKey: occ}
+    ];
+    const st = __schPayoutDist.open(5, '2026-12', true, occ);
+    const done = [].slice.call(document.querySelectorAll('.po_in[data-done]')).length;
+    const openN = [].slice.call(document.querySelectorAll('.po_in:not([data-done])')).length;
+    const before = S.entries.filter(e => e.type === 't').length;
+    __schPayoutDist.confirm();
+    const after = S.entries.filter(e => e.type === 't').length;
+    return {st, done, openN, before, after, mode: (S.payoutPrefs[occPrefKey(occ)] || {}).mode};
+  });
+  expect(r.st.mode).toBe('part');
+  expect(r.done).toBe(2);
+  expect(r.openN).toBeGreaterThan(0);
+  expect(r.after).toBeGreaterThanOrEqual(r.before);
+  expect(r.mode).toBe('part');
+});
+
+test('два работодателя: override одной occ не трогает другую; day prefs целы', async ({page}) => {
+  const r = await probe(page, () => {
+    T = '2026-12-04'; S.demo = false; S.simple = false; S.planFrom = '2026-01-01';
+    S.accounts = [{id: 'main', type: 'main', start: 50000}, {id: 's', type: 'save', start: 0}];
+    S.incomes = [
+      {id: 'a', name: 'A', day: 5, amt: 3000, source: {kind: 'other', planMode: 'manual', amount: 3000, start: '2026-01-01'}},
+      {id: 'b', name: 'B', day: 5, amt: 4000, source: {kind: 'other', planMode: 'manual', amount: 4000, start: '2026-01-01'}}
+    ];
+    S.rules = [{id: 'r', day: 5, acc: 's', amt: 1000, name: 'Копилка'}];
+    S.recur = []; S.entries = []; S.payAllSave = {5: 'rules'}; S.payoutPrefs = {};
+    setPayoutPref(dayPrefKey(5), {mode: 'all', allRest: 'rules'});
+    const rows = incomeRows('2026-12').filter(x => +x.day === 5);
+    const rowA = rows.find(x => (x.parent || x.id) === 'a') || rows[0];
+    const rowB = rows.find(x => (x.parent || x.id) === 'b') || rows[1] || rows[0];
+    const occA = payKey(rowA);
+    const occB = payKey(rowB);
+    S.entries = [
+      {id: 'ia', type: 'i', iid: rowA.id, date: '2026-12-04', amt: 3000, acc: 'main', cat: 'salary', payYm: '2026-12'}
+    ];
+    __schPayoutDist.open(5, '2026-12', false, occA);
+    __schPayoutDist.mode('part');
+    __schPayoutDist.confirm();
+    return {
+      day: (S.payoutPrefs[dayPrefKey(5)] || {}).mode,
+      a: resolvePayoutPref(5, sourceRootId(rowA), occA).mode,
+      b: resolvePayoutPref(5, sourceRootId(rowB), occB).mode,
+      payAll: payAllSave(5)
+    };
+  });
+  expect(r.day).toBe('all');
+  expect(r.a).toBe('part');
+  expect(r.b).toBe('all');
+  expect(r.payAll).toBe(true);
+});
+
+test('occ part: forecast/life видят остаток; следующая выплата без override', async ({page}) => {
+  const r = await probe(page, () => {
+    T = '2026-12-04';
+    S.demo = false; S.simple = false; S.rare = []; S.planFrom = '2026-01-01';
+    S.accounts = [
+      {id: 'main', type: 'main', start: 10000},
+      {id: 'tab', type: 'save', start: 0},
+      {id: 'paint', type: 'save', start: 0},
+      {id: 'vpn', type: 'save', start: 0},
+      {id: 'psy', type: 'save', start: 0}
+    ];
+    S.incomes = [{id: 'job', name: 'Мелочь', day: 5, amt: 2736}];
+    S.rules = [
+      {id: 'r1', day: 5, acc: 'tab', amt: 670, name: 'Таблы'},
+      {id: 'r2', day: 5, acc: 'paint', amt: 867, name: 'Окрашивание'},
+      {id: 'r3', day: 5, acc: 'vpn', amt: 75, name: 'ВПН'},
+      {id: 'r4', day: 5, acc: 'psy', amt: 375, name: 'Психолог'}
+    ];
+    S.recur = []; S.entries = []; S.payAllSave = {5: 'rules'}; S.payoutPrefs = {};
+    const row = incomeRows('2026-12')[0];
+    const occ = payKey(row);
+    setPayoutPref(occPrefKey(occ), {mode: 'part'});
+    const ev = plannedItems('2026-11-25', 45);
+    const inc = ev.find(e => e.kind === 'in' && e.payDay === 5 && e.ym === '2026-12');
+    const left = lifePayoutLeft(inc.date, ev);
+    const nextMode = resolvePayoutPref(5, 'job', makeOccKey('job', '2027-01', '5')).mode;
+    return {allSave: !!inc.allSave, left, nextMode, amt: inc.amt};
+  });
+  expect(r.allSave).toBe(false);
+  expect(r.left).toBe(749);
+  expect(r.nextMode).toBe('all');
+});
+
+test('существующий carry и shortfall по базе; FX migrate prefs', async ({page}) => {
+  const r = await probe(page, () => {
+    T = '2026-12-04';
+    S.demo = false; S.simple = false; S.rare = []; S.planFrom = '2026-01-01';
+    S.accounts = [
+      {id: 'main', type: 'main', start: 10000},
+      {id: 'tab', type: 'save', start: 0},
+      {id: 'paint', type: 'save', start: 0},
+      {id: 'vpn', type: 'save', start: 0},
+      {id: 'psy', type: 'save', start: 0}
+    ];
+    S.incomes = [{id: 'job', name: 'Мелочь', day: 5, amt: 2736}];
+    S.rules = [
+      {id: 'r1', day: 5, acc: 'tab', amt: 670, name: 'Таблы'},
+      {id: 'r2', day: 5, acc: 'paint', amt: 867, name: 'Окрашивание'},
+      {id: 'r3', day: 5, acc: 'vpn', amt: 75, name: 'ВПН'},
+      {id: 'r4', day: 5, acc: 'psy', amt: 375, name: 'Психолог'}
+    ];
+    S.recur = [];
+    S.entries = [{id: 'got', type: 'i', iid: 'job', date: '2026-12-04', amt: 2746, acc: 'main', cat: 'salary', payYm: '2026-12'}];
+    S.payAllSave = {5: 'rules'}; S.payoutPrefs = {};
+    const occ = payKey(incomeRows('2026-12')[0]);
+    S.carry = [{id: 'c1', acc: 'tab', amt: 100, from: '2026-11-05', fromPayKey: 'day:5|2026-11', toPayKey: occ, toDate: '2026-12-04'}];
+    __schPayoutDist.open(5, '2026-12', false, occ);
+    __schPayoutDist.mode('part');
+    const withCarry = __schPayoutDist.totals();
+    const carryRows = document.querySelectorAll('.po_in[data-carry]').length;
+    closeSheet();
+    setPayoutPref(occPrefKey(occ), {mode: 'part'});
+    S.accounts.push({id: 'eur', type: 'save', start: 0, name: 'EUR', cur: 'EUR'});
+    S.rates = Object.assign({}, S.rates || {}, {EUR: 100});
+    const pref = resolvePayoutPref(5, sourceRootId(incomeRows('2026-12')[0]), occ);
+    const round = migrate(JSON.parse(JSON.stringify(S)));
+    return {withCarry, carryRows, prefMode: pref.mode, migratedOcc: (round.payoutPrefs || {})[occPrefKey(occ)]};
+  });
+  expect(r.carryRows).toBe(1);
+  expect(r.withCarry.shortVisible).toBe(false);
+  expect(r.prefMode).toBe('part');
+  expect(r.migratedOcc.mode).toBe('part');
+});

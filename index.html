@@ -839,10 +839,12 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .income-detail-foot .amt{font-size:19px;text-align:right}
 :root.cheer .income-overview .income-hero{color:var(--heroink)}
 :root.cheer .income-overview .income-hero h2.lbl{opacity:1}
-.income-editor-sheet{position:relative}
+.sheet.income-editor-sheet{position:relative;overflow:hidden}
 .income-editor-sheet #income-editor-title{padding-right:48px}
 .income-editor-sheet .income-editor-close{position:absolute;top:10px;right:13px;width:44px;height:44px;font-size:25px;z-index:3}
-.income-editor-sheet #fm{gap:9px}
+.income-editor-sheet #fm{min-height:0;gap:0}
+.income-editor-body{display:flex;flex-direction:column;gap:9px;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:3px 3px 7px;margin-inline:-3px}
+.income-editor-body>*{flex-shrink:0}
 .income-editor-sheet .income-edit-section{gap:10px;min-width:0}
 .income-editor-sheet .income-edit-section:empty{display:none}
 .income-editor-sheet .income-kind-choices{border:0;padding:0;margin:0;min-width:0;gap:6px}
@@ -855,7 +857,10 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .income-editor-sheet .btn,.income-editor-sheet .income-kind-choices button{min-height:44px}
 .income-editor-sheet .isShift .seg button{min-height:44px}
 .income-editor-sheet .incomeForm .amtrow .curbtn{width:44px;min-width:44px;height:44px;min-height:44px}
-.income-editor-sheet .income-editor-actions{position:sticky;bottom:-1px;margin-block:0;padding-block:7px;background:var(--bg);z-index:2}
+.income-editor-sheet .income-editor-actions{flex:none;margin-block:0;padding-block:7px}
+.income-editor-sheet .income-work-date{display:flex;align-items:center;justify-content:space-between;text-align:left;background:var(--surface2);color:var(--ink);border:1px solid var(--line);font-size:15px;font-weight:500}
+.income-work-date svg{width:18px;height:18px;flex:none;color:var(--muted)}
+.income-work-date[data-empty=true] span{color:var(--muted)}
 .income-editor-sheet details.income-edit-section{padding:8px 10px;background:var(--surface2);border-radius:12px}
 .income-editor-sheet details[open]>summary{margin-bottom:9px}
 .income-editor-sheet .income-date-options{padding:9px 10px;background:var(--surface2);border-radius:12px}
@@ -6704,7 +6709,7 @@ document.addEventListener('touchstart',function(e){
   if(e.target.closest('input[type=range],textarea,.drag,[data-nosw]'))return;
   var pk=e.target.closest('#pk .pkb'),el=pk||e.target.closest('#ov .sheet');if(!el)return;
   var title=!pk&&!!e.target.closest('#ov .sheet > h3:first-child,#ov .wallet-detail-head h3');
-  var scroller=e.target.closest('.wallet-detail-body')||el;
+  var scroller=e.target.closest('.wallet-detail-body,.income-editor-body')||el;
   if(!title&&scroller.scrollTop>0)return;
   g={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),dy:0,drag:false,el:el,pk:!!pk,ov:pk?document.getElementById('pk'):document.getElementById('ov'),py:window.scrollY||0}},{passive:true});
 document.addEventListener('touchmove',function(e){
@@ -7383,7 +7388,11 @@ function incomeBuildForm(ui,p){
   take(fieldParent('name'),'pay');take(fieldParent('kind'),'pay');takeId('planfields','pay');takeId('taxrow','pay');takeId('taxhint','pay');
   pan.pay.insertAdjacentHTML('beforeend','<div class="note good" id="is_netPreview" aria-live="polite"></div>');
   var isModern=!!src&&!!src.source;
-  pan.dates.insertAdjacentHTML('beforeend',ui.field('workStart','Когда ты начал(а) работать?','<input type="date" id="is_workStart" value="'+incomeAttr(p.workStart||'')+'">','workStartbox'));
+  pan.dates.insertAdjacentHTML('beforeend','<div class="f" id="is_workStartbox">'+
+    '<label id="is_workStartLabel" for="is_workStartPick">Когда ты начал(а) работать?</label>'+
+    '<input type="date" hidden id="is_workStart" value="'+incomeAttr(p.workStart||'')+'">'+
+    '<button type="button" class="btn income-work-date" id="is_workStartPick" data-a="incomeWorkStart" aria-haspopup="dialog" aria-labelledby="is_workStartLabel is_workStartValue">'+
+    '<span id="is_workStartValue"></span>'+IC.cal+'</button></div>');
   takeId('freqgroup','dates');takeId('sharebox','dates');takeId('shiftbox','dates');
   take(fieldParent('calendar'),'dates');takeId('advbox','dates');takeId('linkbox','dates');
   pan.dates.insertAdjacentHTML('beforeend',ui.field('payrollSchedule','К какому месяцу относится остаток зарплаты?',ui.sel('payrollSchedule',[
@@ -7417,6 +7426,9 @@ function incomeBuildForm(ui,p){
   var preview=incomeGet('previewgroup');if(preview)form.appendChild(preview);
   var err=document.getElementById('f_err');form.appendChild(err);
   if(foot)foot.remove();
+  var body=document.createElement('div');body.className='income-editor-body';
+  while(form.firstChild)body.append(form.firstChild);
+  form.append(body);
   form.insertAdjacentHTML('beforeend','<div class="btns income-editor-actions">'+
     '<button type="button" class="btn ghost" data-a="incomeBack">Назад</button>'+
     '<button type="submit" class="btn">Продолжить</button></div>');
@@ -7459,7 +7471,7 @@ function incomeNavigate(view){
   btn.disabled=view==='kind'&&!sh.incomeKind;
   btn.textContent=wizard?(step===2?'Сохранить доход':'Продолжить'):'Сохранить раздел';
   document.getElementById('f_err').hidden=true;
-  document.querySelector('#ov .sheet').scrollTop=0;
+  form.querySelector('.income-editor-body').scrollTop=0;
   document.getElementById('income-editor-title').focus({preventScroll:true});
   sourceFormLive();
 }
@@ -7647,6 +7659,9 @@ function sourceFormLive(){
   incomeGet('datesbox').style.gridTemplateColumns=tw?'':'minmax(0,1fr)';
   hide('secondbox',!tw);hide('manybox',f!=='dates');hide('custombox',f!=='custom');
   hide('workStartbox',!tk);
+  var workStart=incomeVal('workStart');
+  incomeGet('workStartPick').dataset.empty=String(!workStart);
+  incomeGet('workStartValue').textContent=workStart?workStart.split('-').reverse().join('.'):'ДД.ММ.ГГГГ';
   var startEl=incomeGet('start');
   var useWorkStart=tk&&monthly&&!!incomeVal('workStart');
   if(useWorkStart&&wizard&&sh.incomeNew&&sh.incomeAnchor!==incomeVal('workStart')){startEl.value=incomeVal('workStart');sh.incomeAnchor=incomeVal('workStart')}
@@ -8396,7 +8411,7 @@ function delEntryUndo(id,alsoIds){
   var msg=alsoIds&&alsoIds.length?'Удалены покупка и возвраты':'Запись удалена';
   toast(msg,false,function(){var at=Math.min(ix,S.entries.length);removed.forEach(function(e,i){S.entries.splice(at+i,0,e)});save();render();toast('Записи возвращены')});
 }
-function showErr(m){var e=document.getElementById('f_err');if(e){e.textContent=m;e.hidden=false}}
+function showErr(m){var e=document.getElementById('f_err');if(e){e.textContent=m;e.hidden=false;if(e.closest('.income-editor-body'))e.scrollIntoView({block:'nearest'})}}
 
 function newDraft(type){return {type:type||'e',amt:'',cat:'',acc:defAcc(),from:'',to:'',date:T,note:'',cls:'need',manual:false,auto:false,clsManual:false}}
 
@@ -8611,6 +8626,7 @@ document.addEventListener('click',function(ev){
   }
   else if(a==='isCurShow'||a==='isCur'){if(sh&&sh.incomeView)incomeCurrency(a,v)}
   else if(a==='incomeKind'){incomeChooseKind(v)}
+  else if(a==='incomeWorkStart'){dpOpen(incomeGet('workStart'))}
   else if(a==='incomeSection'){incomeNavigate(v)}
   else if(a==='incomeBack'){incomeBack()}
   else if(a==='delPlan'){var _sn=JSON.stringify(S);if(sh.k==='x')S.rare=rareList().filter(function(e){return e.id!==sh.id});else if(sh.k==='r')S.recur=S.recur.filter(function(e){return e.id!==sh.id});else S.incomes=S.incomes.filter(function(e){return e.id!==sh.id&&e.sourceParent!==sh.id});save();closeSheet();render();undoSnap(_sn,'Удалено')}

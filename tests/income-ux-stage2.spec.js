@@ -81,6 +81,15 @@ const addIncome = page => page.getByRole('button', { name: 'Добавить д�
 const closeEditor = page => page.getByRole('button', { name: 'Закрыть форму дохода' });
 const state = page => page.evaluate(() => window.__stage2Read());
 
+async function chooseWorkStart(page, date) {
+  await page.locator('#is_workStartPick').click();
+  const calendar = page.locator('#pk');
+  const month = Number(date.slice(5, 7)) - 1;
+  await calendar.locator('[data-k=t]').click();
+  await calendar.locator('[data-m="' + month + '"]').click();
+  await calendar.locator('[data-d="' + date + '"]').click();
+}
+
 test('wizard keeps draft and estimates the first partial month for an employee', async ({ page }) => {
   await seed(page);
   await page.setViewportSize({ width: 320, height: 680 });
@@ -95,7 +104,7 @@ test('wizard keeps draft and estimates the first partial month for an employee',
   await page.fill('#is_rateShare', '0,6');
   await page.selectOption('#is_ratePreset', '0.5');
   await continueIncome(page);
-  await page.fill('#is_workStart', '2026-11-20');
+  await chooseWorkStart(page, '2026-11-20');
   await page.selectOption('#is_freq', 'twice');
   await page.fill('#is_first', '25');
   await page.fill('#is_second', '10');
@@ -107,6 +116,7 @@ test('wizard keeps draft and estimates the first partial month for an employee',
   await expect(page.locator('#is_ratePreset')).toHaveValue('0.5');
   await continueIncome(page);
   await expect(page.locator('#is_workStart')).toHaveValue('2026-11-20');
+  await expect(page.locator('#is_workStartValue')).toHaveText('20.11.2026');
   await expect(page.locator('#is_second')).toHaveValue('10');
   await continueIncome(page);
   await expect(page.getByRole('button', { name: /Сотрудник/ })).toBeVisible();
@@ -132,7 +142,7 @@ test('same-month remainder and a new-year remainder use the correct earning mont
   await openIncomeSection(page, 'dates');
   await page.fill('#is_first', '25');
   await page.fill('#is_second', '10');
-  await page.fill('#is_workStart', '2026-12-21');
+  await chooseWorkStart(page, '2026-12-21');
   await continueIncome(page);
   const [jan] = await page.evaluate(() => window.__stage2Rows(['2027-01']));
   expect(jan.find(payment => payment.id === 'balance')).toMatchObject({ id: 'balance', key: 'mayak@2027-01#1', date: '2027-01-10', earning: '2026-12', amount: 8217 });
@@ -176,7 +186,7 @@ test('unknown tax, amount and schedule never create expected payments', async ({
   await page.fill('#is_name', 'Сотрудник без графика');
   await page.fill('#is_amount', '50000');
   await continueIncome(page);
-  await page.fill('#is_workStart', '2026-11-20');
+  await chooseWorkStart(page, '2026-11-20');
   await page.selectOption('#is_freq', 'twice');
   await page.fill('#is_first', '25');
   await page.fill('#is_second', '10');
@@ -278,7 +288,7 @@ test('mobile editor fits 320–430px', async ({ page }, testInfo) => {
     await page.selectOption('#is_ratePreset', '0.5');
     await checkLayout(width, '2-income-amount');
     await continueIncome(page);
-    await page.fill('#is_workStart', '2026-11-20');
+    await chooseWorkStart(page, '2026-11-20');
     await page.selectOption('#is_freq', 'twice');
     await page.fill('#is_first', '25');
     await page.fill('#is_second', '10');
@@ -314,4 +324,72 @@ test('hourly payroll for a part-time monthly salary uses the applicable hours no
   const [sepFullRate, octFullRate] = await page.evaluate(() => window.__stage2Rows(['2026-09', '2026-10']));
   expect(sepFullRate.map(r => r.amount)).toEqual([8000]);
   expect(octFullRate.reduce((total, row) => total + row.amount, 0)).toBe(22000);
+});
+
+test.describe('income editor on a 320px phone', () => {
+  test.use({ locale: 'en-US', viewport: { width: 320, height: 568 } });
+
+  test('shows a Russian start date and keeps the last fields above the action bar', async ({ page }, testInfo) => {
+    await seed(page, stored());
+    await addIncome(page);
+    await startIncome(page, 'tk');
+    await page.fill('#is_name', 'Сотрудник');
+    await page.fill('#is_amount', '60000');
+    await continueIncome(page);
+    const date = page.locator('#is_workStartValue');
+    await expect(date).toHaveText('ДД.ММ.ГГГГ');
+    await chooseWorkStart(page, '2026-11-20');
+    await expect(date).toHaveText('20.11.2026');
+    await page.locator('#is_workStartPick').click();
+    await page.locator('#pk [data-k=clear]').click();
+    await expect(date).toHaveText('ДД.ММ.ГГГГ');
+    await chooseWorkStart(page, '2026-11-20');
+    await page.selectOption('#is_freq', 'twice');
+    await page.fill('#is_first', '25');
+    await page.fill('#is_second', '10');
+
+    async function checkLastField(selector) {
+      await waitSheetReady(page);
+      const field = page.locator(selector);
+      const bar = page.locator('.income-editor-actions');
+      const originalBar = await bar.boundingBox();
+      const bounds = await field.evaluate(el => {
+        const body = el.closest('.income-editor-body');
+        body.scrollTop = body.scrollHeight;
+        const fieldRect = el.getBoundingClientRect();
+        const bodyRect = body.getBoundingClientRect();
+        const footerRect = body.nextElementSibling.getBoundingClientRect();
+        const hit = document.elementFromPoint(fieldRect.x + fieldRect.width / 2, fieldRect.y + fieldRect.height / 2);
+        return {
+          scrolls: body.scrollTop > 0,
+          fieldExposed: fieldRect.top >= bodyRect.top && fieldRect.bottom <= footerRect.top && el.contains(hit),
+        };
+      });
+      expect(bounds).toEqual({ scrolls: true, fieldExposed: true });
+      expect(await bar.boundingBox()).toEqual(originalBar);
+      await field.click();
+      await expect(page.locator('#pk')).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+
+    await page.locator('#income-part-extras summary').click();
+    await checkLastField('#is_acc');
+    await page.locator('[data-a=incomeBack]').click();
+    await continueIncome(page);
+    await expect(date).toHaveText('20.11.2026');
+    await continueIncome(page);
+    const saved = await state(page);
+    expect(saved.incomes.find(income => income.name === 'Сотрудник').source.workStart).toBe('2026-11-20');
+
+    await page.locator('[data-a=editPlan][data-id=mayak]').click();
+    await openIncomeSection(page, 'savings');
+    await checkLastField('#is_svCarry');
+    if (process.env.INCOME_STAGE2_SCREENSHOTS) {
+      await expect(page.locator('#toast')).toBeHidden();
+      await page.screenshot({ path: testInfo.outputPath('6-source-savings-scrolled-320.png'), animations: 'disabled' });
+    }
+    await page.selectOption('#is_svCarry', 'nextLife');
+    await continueIncome(page);
+    expect((await state(page)).payoutPrefs['src:mayak'].carryTo).toEqual({ kind: 'nextLife' });
+  });
 });

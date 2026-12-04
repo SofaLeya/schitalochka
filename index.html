@@ -4914,9 +4914,10 @@ function fxTransferUncertainBanner(){
   return '<div class="note warn" data-fx="transfer"><b>Сверь остатки</b><span class="fine">У '+(n.length===1?'старого перевода':'старых переводов ('+n.length+')')+' в другой валюте нет зафиксированной суммы списания. Native-остаток не угадываю — сверь с банком (Кошелёк → Сверить с банком) или заново сохрани перевод с суммой в валюте счёта.</span></div>';
 }
 function expensePlanLine(x,LK){
-  var plan=lifeNetL([x],LK),free=cashLifeAmount(x);
+  /* «В план дня» — вклад в dayNet/lifeNet (с возвратами). «со свободных» — только если источники plan≠live, не из‑за возврата. */
+  var plan=lifeNetL([x],LK),free=cashLifeAmount(x),planGross=expensePortion(x,isPlanId);
   return '<div class="expense-plan">В план дня: '+esc(fundingMoney(plan))+
-    (Math.abs(plan-free)>0.005?' · со свободных денег: '+esc(fundingMoney(free)):'')+'</div>';
+    (Math.abs(planGross-free)>0.005?' · со свободных денег: '+esc(fundingMoney(free)):'')+'</div>';
 }
 function multiExpenseRow(x,LK,refund){
   var c=CMAP[x.cat]||CMAP.other;

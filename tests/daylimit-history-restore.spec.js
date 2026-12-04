@@ -604,6 +604,9 @@ test('restored level 6→7: stars stable across render, restart and sync',async(
 });
 
 test('real archive fixtures: fill Oct–Nov including 2026-11-24 as approx',async({page})=>{
+ // Seven archived snapshots drive gap filling, cycle repair and legacy progress recovery.
+ // The complete browser check has taken about 66 s locally with the regression suite running.
+ test.setTimeout(120_000);
  const data=loadRealArchive();
  const r=await probe(page,()=>{
   var packs=window.__phrData.packs,current=window.__phrData.current;

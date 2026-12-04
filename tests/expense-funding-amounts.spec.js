@@ -71,10 +71,11 @@ test('явные суммы: 2000 карта + 3000 копилка = одна п
   expect(r.life).toMatchObject({ life: 2000, cash: 2000, gross: 5000 });
 });
 
-test('недостаток средств и дубль счёта', async ({ page }) => {
+test('недостаток, дубль, нули/отрицательные; ручной режим не добирает молча', async ({ page }) => {
   await open(page, [
-    { id: 'main', name: 'Основная карта', type: 'main', start: 500 },
-    { id: 'beauty', name: 'Бьюти', type: 'save', start: 100 }
+    { id: 'main', name: 'Основная карта', type: 'main', start: 5000 },
+    { id: 'beauty', name: 'Бьюти', type: 'save', start: 100 },
+    { id: 'gifts', name: 'Подарки', type: 'save', start: 2000 }
   ]);
   const r = await page.evaluate(() => {
     const api = __efa.api();
@@ -84,11 +85,58 @@ test('недостаток средств и дубль счёта', async ({ pa
     const dup = api.plan({
       type: 'e', acc: 'main', fundingAccounts: ['beauty', 'beauty'], date: __efa.T()
     }, 100, null);
-    return { shortOk: short.ok, missing: short.plan.missing, dupErrors: dup.errors };
+    const neg = api.plan({
+      type: 'e', acc: 'main', fundingAccounts: ['beauty'], fundingAmounts: { beauty: -5 }, date: __efa.T()
+    }, 100, null);
+    const zero = api.plan({
+      type: 'e', acc: 'main', fundingAccounts: ['beauty'], fundingAmounts: { beauty: 0 }, date: __efa.T()
+    }, 100, null);
+    const over = api.plan({
+      type: 'e', acc: 'main', fundingAccounts: ['beauty'], fundingAmounts: { beauty: 6000 }, date: __efa.T()
+    }, 5000, null);
+    /* ручной: gifts в списке без суммы — не должен попасть в parts */
+    const manual = api.plan({
+      type: 'e', acc: 'main', fundingAccounts: ['gifts', 'beauty'], fundingAmounts: { gifts: 1000 }, date: __efa.T()
+    }, 5000, null);
+    /* явная сумма больше остатка — ошибка, не обрезка */
+    const noClip = api.plan({
+      type: 'e', acc: 'main', fundingAccounts: ['beauty'], fundingAmounts: { beauty: 500 }, date: __efa.T()
+    }, 5000, null);
+    return {
+      shortOk: short.ok, shortErr: short.errors, dupErrors: dup.errors,
+      neg: neg.errors, zero: zero.errors, over: over.errors,
+      manualParts: manual.parts.map(p => p.acc), manualRem: manual.primaryRemainder, manualCur: manual.primaryRemainderCur,
+      noClipParts: noClip.parts.filter(p => p.acc === 'beauty').map(p => p.amt), noClipErr: noClip.errors
+    };
   });
   expect(r.shortOk).toBe(false);
-  expect(r.missing).toBeGreaterThan(0);
   expect(r.dupErrors.some(e => /дважды/i.test(e))).toBe(true);
+  expect(r.neg.some(e => /отрицат/i.test(e))).toBe(true);
+  expect(r.zero.some(e => /больше нуля/i.test(e))).toBe(true);
+  expect(r.over.some(e => /больше покупки/i.test(e))).toBe(true);
+  expect(r.manualParts).toEqual(['main', 'gifts']);
+  expect(r.manualRem).toBe(4000);
+  expect(r.manualCur).toBe('RUB');
+  expect(r.noClipParts).toEqual([]);
+  expect(r.noClipErr.some(e => /Не хватает/i.test(e))).toBe(true);
+});
+
+test('авто-добор без fundingAmounts сохраняется; три источника', async ({ page }) => {
+  await open(page, [
+    { id: 'main', name: 'Основная карта', type: 'main', start: 100 },
+    { id: 'beauty', name: 'Бьюти', type: 'save', start: 40 },
+    { id: 'gifts', name: 'Подарки', type: 'save', start: 30 }
+  ]);
+  const r = await page.evaluate(() => {
+    const api = __efa.api();
+    const auto = api.plan({
+      type: 'e', acc: 'beauty', fundingAccounts: ['gifts', 'main'], date: __efa.T()
+    }, 100, null);
+    return { missing: auto.missing, parts: auto.parts.map(p => [p.acc, p.amt]), manual: auto.manual };
+  });
+  expect(r.manual).toBe(false);
+  expect(r.missing).toBe(0);
+  expect(r.parts).toEqual([['beauty', 40], ['gifts', 30], ['main', 30]]);
 });
 
 test('редактирование и удаление восстанавливают остатки', async ({ page }) => {

@@ -1,5 +1,5 @@
 /**
- * День зарплаты: безопасный излишек для «Отложить», а не весь balanceBefore.
+ * День зарплаты: безопасный излишек; факт поступления; prefs occ/src/day.
  */
 const { test, expect } = require('@playwright/test');
 
@@ -12,9 +12,11 @@ async function open(page, data) {
     const html = await res.text();
     if (!html.includes(MARKER)) throw new Error('probe marker missing');
     const probe = `window.__pps = {
-      snap(){return {T:T, free:Math.floor(balance()), before:Math.floor(balanceBefore(T)), spare:payPraiseSpare(), tip:payPraise(), earm:payDayEarmarkedLive(T), isPay:isPayDay(T)}},
+      snap(){return {T:T, free:Math.floor(balance()), before:Math.floor(balanceBefore(T)), spare:payPraiseSpare(), tip:payPraise(), earm:payDayEarmarkedLive(T), isPay:isPayDay(T), got:payDayIncomeReceived(T)}},
       setNote(st){S.payNote={d:T,st:st};saveLocal()},
-      burn(n){S.entries.push({id:'burn',type:'e',amt:n,cat:'prod',date:T,note:'burn',acc:'main'});saveLocal()}
+      burn(n){S.entries.push({id:'burn'+Date.now(),type:'e',amt:n,cat:'prod',date:T,note:'burn',acc:'main'});saveLocal()},
+      addIncome(e){S.entries.push(e);saveLocal()},
+      addTransfer(e){S.entries.push(e);saveLocal()}
     };\n`;
     await route.fulfill({ response: res, body: html.replace(MARKER, probe + MARKER) });
   });
@@ -30,10 +32,9 @@ function todayIso() {
   return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
 }
 
-test('allSave-зарплата: излишек ≤ 0, tip скрыт (не balanceBefore)', async ({ page }) => {
-  const T = todayIso();
+function baseState(T, extra) {
   const day = +T.slice(8);
-  await open(page, {
+  return Object.assign({
     v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: false,
     cur: 'RUB', dayLimit: 5000, planFrom: T.slice(0, 7) + '-01',
     accounts: [
@@ -41,91 +42,149 @@ test('allSave-зарплата: излишек ≤ 0, tip скрыт (не balan
       { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
     ],
     payDays: [day, 10],
-    payAllSave: { [day]: 'rules' },
     incomes: [{ id: 'sal', name: 'Зарплата', amt: 50000, day, acc: 'main' }],
     rules: [{ id: 'r1', name: 'В подушку', amt: 50000, day, acc: 'pig' }],
-    entries: [
-      { id: 'e1', type: 'i', amt: 50000, cat: 'salary', date: T, note: 'Зарплата', acc: 'main', iid: 'sal', payYm: T.slice(0, 7) }
-    ],
+    entries: [],
     recur: []
-  });
+  }, extra);
+}
 
-  const probe = await page.evaluate(() => window.__pps.snap());
-  expect(probe.isPay).toBe(true);
-  expect(probe.earm).toBeGreaterThan(0);
-  // Старый баг: balanceBefore предлагали целиком (часто > свободных после жизни).
-  expect(probe.spare).toBeLessThanOrEqual(0);
-  expect(probe.tip).toBeNull();
-  expect(probe.spare).toBeLessThan(probe.before);
-  await expect(page.locator('[data-a=payPut]')).toHaveCount(0);
-});
-
-test('есть запас — tip равен свежему spare; после сжигания пересчёт', async ({ page }) => {
+test('график доходов: без «Пришло» tip нет; после факта — считается', async ({ page }) => {
   const T = todayIso();
   const day = +T.slice(8);
-  await open(page, {
-    v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: false,
-    cur: 'RUB', dayLimit: 200, planFrom: T.slice(0, 7) + '-01',
-    accounts: [
-      { id: 'main', name: 'Основная', type: 'main', start: 30000 },
-      { id: 'pig', name: 'Подушка', type: 'save', start: 100 }
-    ],
-    payDays: [day],
-    incomes: [{ id: 'sal', name: 'Зарплата', amt: 10000, day, acc: 'main' }],
-    rules: [{ id: 'r1', name: 'В подушку', amt: 2000, day, acc: 'pig' }],
-    entries: [
-      { id: 'e1', type: 'e', amt: 100, cat: 'prod', date: T, note: 'хлеб', acc: 'main' }
-    ],
-    recur: []
-  });
+  await open(page, baseState(T, {
+    payAllSave: { [day]: 'rules' },
+    entries: [{ id: 'e0', type: 'e', amt: 10, cat: 'prod', date: T, note: 'x', acc: 'main' }]
+  }));
+  let s = await page.evaluate(() => window.__pps.snap());
+  expect(s.isPay).toBe(true);
+  expect(s.got).toBe(false);
+  expect(s.tip).toBeNull();
 
-  const first = await page.evaluate(() => window.__pps.snap());
-  expect(first.spare).toBeGreaterThan(0);
-  expect(first.tip.left).toBe(first.spare);
-
-  await page.evaluate(n => window.__pps.burn(n), Math.max(0, first.spare - 40));
-  const after = await page.evaluate(() => window.__pps.snap());
-  expect(after.spare).toBeLessThanOrEqual(40);
-  if (after.spare < 1) expect(after.tip).toBeNull();
-  else expect(after.tip.left).toBe(after.spare);
+  await page.evaluate(({ T, day }) => window.__pps.addIncome({
+    id: 'inc1', type: 'i', amt: 50000, cat: 'salary', date: T, note: 'Зарплата', acc: 'main', iid: 'sal', payYm: T.slice(0, 7)
+  }), { T, day });
+  s = await page.evaluate(() => window.__pps.snap());
+  expect(s.got).toBe(true);
+  expect(s.earm).toBeGreaterThan(0);
+  expect(s.spare == null || s.spare <= 0).toBe(true);
+  expect(s.tip).toBeNull();
 });
 
-test('после Пропустить / Отложить повторно не предлагаем', async ({ page }) => {
+test('allSave + уже разложено: не резервируем повторно', async ({ page }) => {
   const T = todayIso();
   const day = +T.slice(8);
-  await open(page, {
-    v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: true,
-    cur: 'RUB', dayLimit: 50, planFrom: T.slice(0, 7) + '-01',
+  const ym = T.slice(0, 7);
+  await open(page, baseState(T, {
+    dayLimit: 2000,
     accounts: [
       { id: 'main', name: 'Основная', type: 'main', start: 20000 },
       { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
     ],
-    payDays: [day],
-    entries: [{ id: 'e1', type: 'e', amt: 10, cat: 'prod', date: T, note: 'x', acc: 'main' }],
-    incomes: [], rules: [], recur: []
-  });
+    payAllSave: { [day]: 'rules' },
+    payoutPrefs: { ['day:' + day]: { mode: 'all', allRest: 'rules' } },
+    entries: [
+      { id: 'inc1', type: 'i', amt: 40000, cat: 'salary', date: T, note: 'Зарплата', acc: 'main', iid: 'sal', payYm: ym },
+      { id: 'tr1', type: 't', amt: 40000, cat: '', date: T, note: 'по плану', from: 'main', to: 'pig', rule: 'r1', payYm: ym }
+    ],
+    rules: [{ id: 'r1', name: 'В подушку', amt: 40000, day, acc: 'pig' }]
+  }));
+  const s = await page.evaluate(() => window.__pps.snap());
+  expect(s.got).toBe(true);
+  expect(s.earm).toBe(0);
+});
 
+test('два работодателя: prefs источника/выплаты, earmark только allSave', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  const ym = T.slice(0, 7);
+  await open(page, baseState(T, {
+    dayLimit: 100,
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 50000 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ],
+    incomes: [
+      { id: 'jobA', name: 'Работа А', amt: 30000, day, acc: 'main' },
+      { id: 'jobB', name: 'Работа Б', amt: 20000, day, acc: 'main' }
+    ],
+    rules: [{ id: 'r1', name: 'В подушку', amt: 5000, day, acc: 'pig' }],
+    payoutPrefs: {
+      ['src:jobA']: { mode: 'all', allRest: 'rules' },
+      ['src:jobB']: { mode: 'part' }
+    },
+    entries: [
+      { id: 'ia', type: 'i', amt: 30000, cat: 'salary', date: T, note: 'А', acc: 'main', iid: 'jobA', payYm: ym },
+      { id: 'ib', type: 'i', amt: 20000, cat: 'salary', date: T, note: 'Б', acc: 'main', iid: 'jobB', payYm: ym }
+    ]
+  }));
+  const s = await page.evaluate(() => window.__pps.snap());
+  expect(s.got).toBe(true);
+  // jobA allSave 30000 still on live + jobB pending rules min(20000,5000)=5000
+  expect(s.earm).toBe(35000);
+});
+
+test('без дневного плана — не предлагаем', async ({ page }) => {
+  const T = todayIso();
+  await open(page, baseState(T, {
+    simple: true,
+    dayLimit: 0,
+    incomes: [],
+    rules: [],
+    entries: [{ id: 'e0', type: 'e', amt: 10, cat: 'prod', date: T, note: 'x', acc: 'main' }]
+  }));
+  const s = await page.evaluate(() => window.__pps.snap());
+  expect(s.spare).toBeNull();
+  expect(s.tip).toBeNull();
+});
+
+test('изменение баланса между показом и подтверждением', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  await open(page, baseState(T, {
+    simple: true,
+    dayLimit: 200,
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 30000 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 100 }
+    ],
+    incomes: [{ id: 'sal', name: 'Зарплата', amt: 10000, day, acc: 'main' }],
+    rules: [],
+    entries: [
+      { id: 'inc1', type: 'i', amt: 10000, cat: 'salary', date: T, note: 'З', acc: 'main', iid: 'sal', payYm: T.slice(0, 7) }
+    ],
+    payAllSave: {},
+    payDays: [day, ((day % 28) + 1)]
+  }));
+  const first = await page.evaluate(() => window.__pps.snap());
+  expect(first.spare).toBeGreaterThan(40);
+  expect(first.tip).not.toBeNull();
+  expect(first.tip.left).toBe(first.spare);
+
+  await page.evaluate(n => window.__pps.burn(n), first.spare - 40);
+  const after = await page.evaluate(() => window.__pps.snap());
+  expect(after.spare).toBeLessThanOrEqual(40);
+  if (after.spare == null || after.spare < 1) expect(after.tip).toBeNull();
+  else expect(after.tip.left).toBe(after.spare);
+});
+
+test('после Пропустить повторно не предлагаем', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  const other = day >= 28 ? 1 : day + 1;
+  await open(page, baseState(T, {
+    dayLimit: 50,
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 20000 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ],
+    incomes: [],
+    rules: [],
+    simple: true,
+    payDays: [day, other],
+    entries: [{ id: 'e1', type: 'e', amt: 10, cat: 'prod', date: T, note: 'x', acc: 'main' }]
+  }));
   expect((await page.evaluate(() => window.__pps.snap())).tip).not.toBeNull();
   await page.evaluate(() => window.__pps.setNote('skip'));
   expect((await page.evaluate(() => window.__pps.snap())).tip).toBeNull();
-  await page.evaluate(() => window.__pps.setNote('put'));
-  expect((await page.evaluate(() => window.__pps.snap())).tip).toBeNull();
-});
-
-test('ожидаемый доход не раздувает излишек', async ({ page }) => {
-  const T = todayIso();
-  const day = +T.slice(8);
-  await open(page, {
-    v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: false,
-    cur: 'RUB', dayLimit: 1000, planFrom: T.slice(0, 7) + '-01',
-    accounts: [{ id: 'main', name: 'Основная', type: 'main', start: 3000 }],
-    payDays: [day],
-    incomes: [{ id: 'sal', name: 'Зарплата', amt: 80000, day, acc: 'main' }],
-    entries: [{ id: 'e1', type: 'e', amt: 50, cat: 'prod', date: T, note: 'x', acc: 'main' }],
-    rules: [], recur: []
-  });
-
-  const r = await page.evaluate(() => window.__pps.snap());
-  expect(r.spare).toBeLessThanOrEqual(r.free);
-  expect(r.spare).toBeLessThan(80000);
 });

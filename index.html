@@ -4187,51 +4187,76 @@ function balanceBefore(d){ // «Свободные деньги» на нача�
       else if(x.type==='e')b+=expenseDebit(x,a)*rt;
       else if(accOf(x)===a.id)b-=natOf(x,a)*rt})});
   return b}
-/* Доход дня на картах «на жизнь», уже помеченный «вся в копилки» / mode=all — ещё не разложенный.
-   Не считаем ожидаемый доход: только фактические записи. */
+/* Фактически отмеченные поступления, запланированные на календарный день d. */
+function payDayIncomeReceived(d){
+  var ym=d.slice(0,7);
+  return incomeRows(ym).some(function(r){
+    if((r.scheduled||itemDate('i',r,ym))!==d)return false;
+    return incomeReceived(r,r.sourceYM||ym).length>0;
+  });
+}
+/* Сколько уже ушло с live-карт в копилки по правилам/раскладке этой выплаты (не резервировать повторно). */
+function payDayTransferredLive(day,period,occKey){
+  var out=0;
+  S.entries.forEach(function(x){
+    if(x.type!=='t'||x.demo||!isLiveId(x.from)||isLiveId(x.to))return;
+    if(occKey&&x.payKey===occKey){out+=+x.amt||0;return}
+    if(x.rule&&S.rules.some(function(r){return r.id===x.rule&&+r.day===+day&&ruleEntryForPeriod(x,r,period)}))out+=+x.amt||0;
+  });
+  return out;
+}
+/* Ещё не разложенный резерв под копилки по факту пришедших выплат дня.
+   Приоритет prefs: occ → source → day → payAllSave. Уже переведённое и due из cashUntil не дублируем. */
 function payDayEarmarkedLive(d){
   var mark=0,ym=d.slice(0,7);
-  S.entries.forEach(function(x){
-    if(x.type!=='i'||x.date!==d||x.demo||x.skip||x.nobal||x.cat==='refund'||!isLiveId(accOf(x)))return;
-    var rows=incomeRows(ym),p=x.iid?rows.find(function(r){return r.id===x.iid}):null;
-    var day=p?+p.day:null;
-    if(day==null&&Array.isArray(S.payDays)&&S.payDays.indexOf(+d.slice(8))>=0)day=+d.slice(8);
-    if(day==null)return;
-    var pref=typeof resolvePayoutPref==='function'?resolvePayoutPref(day):null;
-    if(payAllSave(day)||(pref&&pref.mode==='all'))mark+=+x.amt||0;
-  });
-  pendingPayouts().forEach(function(p){
-    if(p.date!==d)return;
-    mark=Math.max(mark,p.sum||0);
-    if(payAllSave(p.day)||(resolvePayoutPref(p.day)||{}).mode==='all'){
-      var gross=0;incomeRows(p.ym).forEach(function(r){if(+r.day!==+p.day)return;var got=incomeReceived(r,r.sourceYM||p.ym);if(got.length)gross+=got.reduce(function(a,x){return a+x.amt},0)});
-      if(gross>0)mark=Math.max(mark,gross);
-    }
+  incomeRows(ym).forEach(function(r){
+    if((r.scheduled||itemDate('i',r,ym))!==d)return;
+    var period=r.sourceYM||ym,got=incomeReceived(r,period);
+    if(!got.length)return;
+    var liveAmt=got.filter(function(x){return isLiveId(accOf(x))}).reduce(function(a,x){return a+(+x.amt||0)},0);
+    if(!(liveAmt>0))return;
+    var day=+r.day,sid=sourceRootId(r),occ=payKey(r);
+    var pref=resolvePayoutPref(day,sid,occ);
+    var transferred=payDayTransferredLive(day,period,occ);
+    var leftOnLive=Math.max(0,liveAmt-transferred);
+    if(!(leftOnLive>0))return;
+    if(pref.mode==='all'||payAllSave(day)){mark+=leftOnLive;return}
+    var pend=S.rules.filter(function(rule){return +rule.day===day&&accById(rule.acc)&&!isLiveId(rule.acc)&&!ruleDone(rule,period)&&ruleOn(rule)})
+      .reduce(function(a,rule){return a+(ruleCap(rule)||0)},0);
+    if(pend>0)mark+=Math.min(leftOnLive,pend);
   });
   return mark;
 }
-/* Безопасный излишек в день зарплаты: текущие свободные − уже зарезервированное под копилки − жизнь/платежи до следующей «жизненной» выплаты.
-   Ожидаемый доход в доступные деньги не входит. Пересчитывается каждый раз (без снимка balanceBefore). */
+/* Безопасный излишек: null — считать нельзя (нет плана/горизонта/курса). Число — можно предложить. */
 function payPraiseSpare(){
+  var lim=dayLimit();
+  if(!(lim>0))return null;
   var free=Math.floor(balance()),earmarked=Math.floor(payDayEarmarkedLive(T));
   var usable=Math.max(0,free-earmarked);
-  var ev=plannedItems(T,sourceForecastDays());
+  var horizon=sourceForecastDays(),ev=plannedItems(T,horizon);
   var next=nextLifePayoutDate(ev,T);
-  if(!next)next=iso(addDays(parse(T),30));
+  /* Без источников дохода в plannedItems нет in — берём календарь payDays, иначе нечего считать. */
+  if(!next&&!hasIncomeSchedule())next=nextPayDates(1,iso(addDays(parse(T),1)))[0]||null;
+  if(!next)return null;
+  var horizonEnd=iso(addDays(parse(T),horizon));
+  if(next>horizonEnd)return null;
   var nextPay={},nextYm={};
   ev.forEach(function(e){if(e.kind==='in'&&e.date===next){if(e.payDay!=null)nextPay[+e.payDay]=1;if(e.ym)nextYm[e.ym]=1}});
   var cf=cashUntil(ev,next,nextPay,nextYm,{});
-  var days=Math.max(1,diffDays(T,next)),lim=dayLimit();
+  if(cf.fxGap)return null;
+  var days=Math.max(1,diffDays(T,next));
   var rare=Math.max(0,rareMonthly()*days/30.4);
-  var lifeNeed=cf.due+rare+(lim>0?lim*days:0);
+  var lifeNeed=cf.due+rare+lim*days;
   return Math.floor(usable-lifeNeed);
 }
 function payPraise(){
   if(S.demo||!isPayDay(T))return null;
   if(S.payNote&&S.payNote.d===T)return null;
   if(!S.entries.some(function(x){return !x.demo}))return null;
+  /* С графиком доходов — только после фактического «Пришло», не по одному календарю. */
+  if(hasIncomeSchedule()&&!payDayIncomeReceived(T))return null;
   var left=payPraiseSpare();
-  if(!(left>=1))return null;
+  if(left==null||!(left>=1))return null;
   var lm=dayLimit(),k=lm>0?left/lm:null;
   var lvl=k!==null?(k<1?1:k<3?2:k<7?3:4):(left<1000?1:left<5000?2:left<15000?3:4);
   return {left:left,lvl:lvl}}
@@ -6645,8 +6670,9 @@ function fundingAmountMap(d){
   var m=d&&d.fundingAmounts;return m&&typeof m==='object'&&!Array.isArray(m)?m:null;
 }
 /* План оплаты одной покупки с нескольких счетов/копилок.
-   d.fundingAccounts — доп. источники; d.fundingAmounts[acc] — явная сумма в валюте ввода (остаток уходит на основной).
-   Каждая часть списывает только свой счёт (виртуальная копилка не дублирует списание с карты). */
+   Авто (нет fundingAmounts): greedy-добор по доступным остаткам.
+   Ручной (есть fundingAmounts): только указанные суммы; доп. счета без суммы не списываются; явные суммы не обрезаются молча.
+   primaryRemainder — в основной валюте (как parts[].amt / entry.amt), не в валюте ввода при FX. */
 function expenseFunding(d,total,old){
   if(d.type!=='e'||d.nobal||old&&old.hist||!(total>0))return null;
   var primary=accById(d.acc||defAcc());
@@ -6660,54 +6686,82 @@ function expenseFunding(d,total,old){
   });
   var ids=[primary.id].concat(others);
   var fx=entryFx(d,total,old),needed=Math.round(total*fx.rate*100);
-  var amounts=fundingAmountMap(d);
+  var amounts=fundingAmountMap(d),manual=!!amounts;
   var existing=old&&old.funding;
-  if(!amounts&&existing&&old.date===d.date&&old.acc===primary.id&&total===(old.oa||old.amt)&&
+  if(!manual&&existing&&old.date===d.date&&old.acc===primary.id&&total===(old.oa||old.amt)&&
      fx.cur===(old.oc||baseCur())&&(sumAmt(d.chg)||0)===(old.ca||0)&&
      existing.length===ids.length&&existing.every(function(p,i){return p.acc===ids[i]})){
-    return {parts:existing,missing:0,chosen:true,primary:primary.id,errors:errors};
+    return {parts:existing,missing:0,chosen:true,primary:primary.id,primaryRemainder:0,primaryRemainderCur:baseCur(),errors:errors,manual:false};
   }
   var explicitExtra=0;
-  if(amounts)others.forEach(function(id){if(amounts[id]!=null&&Number.isFinite(+amounts[id]))explicitExtra+=Math.round((+amounts[id])*fx.rate*100)});
-  if(amounts&&explicitExtra>needed)errors.push('Суммы источников больше покупки');
+  if(manual)others.forEach(function(id){
+    if(amounts[id]==null||amounts[id]==='')return;
+    var raw=+amounts[id];
+    if(!Number.isFinite(raw)){errors.push('Проверь сумму источника');return}
+    if(raw<0){errors.push('Сумма источника не может быть отрицательной');return}
+    if(raw===0){errors.push('Сумма источника должна быть больше нуля');return}
+    explicitExtra+=Math.round(raw*fx.rate*100);
+  });
+  if(manual&&amounts[primary.id]!=null&&amounts[primary.id]!==''){
+    var pr=+amounts[primary.id];
+    if(!Number.isFinite(pr)||pr<0)errors.push('Проверь сумму основного источника');
+    else if(pr===0)errors.push('Сумма источника должна быть больше нуля');
+  }
+  if(manual&&explicitExtra>needed)errors.push('Суммы источников больше покупки');
   var left=needed,parts=[];
+  function pushPart(id,amountCents,a,cur,rate,available){
+    var nat=Math.min(available,Math.round(amountCents/rate)/100);
+    if(!(nat>0)||!(amountCents>0))return;
+    parts.push({acc:id,amt:amountCents/100,nat:nat,cur:cur});left-=amountCents;
+  }
   ids.forEach(function(id){
-    if(left<=0)return;
+    if(left<=0&&!manual)return;
     var a=accById(id);if(!a||a.archived)return;
     var cur=accCur(a),rate=rateOf(cur);
     if(!(rate>0)){errors.push('Нет курса для '+accName(a));return}
     var available=fundingAvailable(a,old,d.date),cap=Math.round(available*rate*100);
-    var amount;
-    if(amounts&&amounts[id]!=null&&Number.isFinite(+amounts[id])){
-      var want=Math.round((+amounts[id])*fx.rate*100);
-      if(want<=0){errors.push('Сумма источника должна быть больше нуля');return}
-      if(want>cap+0.5)errors.push('Не хватает на «'+accName(a)+'»');
-      amount=Math.min(left,want,Math.max(0,cap));
-    }else if(id===primary.id&&amounts){
-      amount=Math.min(left,Math.max(0,needed-explicitExtra),Math.max(0,cap));
-    }else{
-      amount=Math.min(left,Math.max(0,cap));
+    if(manual){
+      if(amounts[id]!=null&&amounts[id]!==''){
+        var want=Math.round((+amounts[id])*fx.rate*100);
+        if(!(want>0))return;
+        if(want>cap+0.5){errors.push('Не хватает на «'+accName(a)+'»');return}
+        if(id!==primary.id&&want>left+0.5){errors.push('Суммы источников больше покупки');return}
+        pushPart(id,want,a,cur,rate,available);
+      }else if(id===primary.id){
+        var rem=Math.max(0,needed-explicitExtra);
+        if(rem>0){
+          if(rem>cap+0.5){errors.push('Не хватает на «'+accName(a)+'»');return}
+          pushPart(id,rem,a,cur,rate,available);
+        }
+      }
+      /* доп. счёт без суммы в ручном режиме — не списываем */
+      return;
     }
-    if(!(amount>0))return;
-    var nat=Math.min(available,Math.round(amount/rate)/100);
-    if(!(nat>0))return;
-    parts.push({acc:id,amt:amount/100,nat:nat,cur:cur});left-=amount;
+    var amount=Math.min(left,Math.max(0,cap));
+    if(amount>0)pushPart(id,amount,a,cur,rate,available);
   });
+  if(manual&&amounts[primary.id]==null&&explicitExtra<needed&&left>0&&!errors.length){
+    /* remainder не покрыт — нехватка на основном уже в errors или missing */
+  }
   var primaryPart=parts.filter(function(p){return p.acc===primary.id})[0];
+  var primaryRem=manual?Math.max(0,(needed-explicitExtra)/100):(primaryPart?primaryPart.amt:0);
   return {
     parts:parts,
-    missing:left/100,
-    chosen:others.length>0||!!(amounts&&Object.keys(amounts).length),
+    missing:Math.max(0,left)/100,
+    chosen:others.length>0||manual,
     primary:primary.id,
-    primaryRemainder:primaryPart?primaryPart.amt:0,
-    errors:errors
+    primaryRemainder:primaryRem,
+    primaryRemainderCur:baseCur(),
+    errors:errors,
+    manual:manual
   };
 }
 function fundingSetAmount(d,accId,amt){
   d.fundingAmounts=d.fundingAmounts&&typeof d.fundingAmounts==='object'?d.fundingAmounts:{};
   if(amt==null||amt===''){delete d.fundingAmounts[accId];if(!Object.keys(d.fundingAmounts).length)delete d.fundingAmounts;return d}
-  var v=Math.round((+amt||0)*100)/100;
-  if(!(v>0)){delete d.fundingAmounts[accId];if(!Object.keys(d.fundingAmounts).length)delete d.fundingAmounts;return d}
+  var v=+amt;
+  if(!Number.isFinite(v)){d.fundingAmounts[accId]=amt;return d}
+  v=Math.round(v*100)/100;
   d.fundingAmounts[accId]=v;
   if(accId!==(d.acc||defAcc())&&(d.fundingAccounts||[]).indexOf(accId)<0)d.fundingAccounts=(d.fundingAccounts||[]).concat([accId]);
   return d;

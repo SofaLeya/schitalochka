@@ -98,7 +98,10 @@ test('R3-3: clearing fullRateSalary and advance sticks on save', async ({ page }
     }];
     sh = { id: 'job', k: 'i', d: { name: 'Job', source: Object.assign({}, S.incomes[0].source), cur: 'RUB' } };
     incomeSourceSheet();
+    incomeNavigate('pay');
     document.getElementById('is_fullRate').value = '';
+    saveIncomeSource();
+    incomeNavigate('dates');
     document.getElementById('is_advMode').value = '';
     document.getElementById('is_advVal').value = '';
     saveIncomeSource();

@@ -195,7 +195,7 @@ test('A78-5: no double salary cut; detail/totals consistent; UI year + detail sh
 
   await page.evaluate(() => window.__a78inc());
   await page.evaluate(() => window.__a78detail());
-  await expect(page.getByText('Поступления ·').first()).toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole('heading', { name: 'Все выплаты' })).toBeVisible({ timeout: 5000 });
   await page.screenshot({ path: path.join(shotDir, 'inc-detail.png') });
 
   expect(logic.charged).toBe(7);

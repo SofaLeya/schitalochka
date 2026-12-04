@@ -157,7 +157,7 @@ test('S6-4: S5 suite size was 4/4 (report typo 4/5); backup migrate + dayLimit +
   expect(r.s5tests).toBe(4); /* «S5 4/5» в отчёте — опечатка; в suite было 4 теста, все зелёные */
 });
 
-test('S6-5: mobile 320px vacations + incomes year entry visible', async ({ page }) => {
+test('S6-5: mobile 320px vacations + annual forecast opens from incomes', async ({ page }) => {
   await probe(page, () => {
     T = '2026-07-01'; S.demo = false; S.simple = false; S.rucal = {}; S.entries = [];
     S.incomes = [{
@@ -174,10 +174,15 @@ test('S6-5: mobile 320px vacations + incomes year entry visible', async ({ page 
   await expect(page.getByText('Периоды отдыха')).toBeVisible({ timeout: 5000 });
   await expect(page.getByRole('button', { name: 'Добавить отпуск' })).toBeVisible();
   await page.locator('[data-a=itab][data-v=inc]').click({ force: true });
-  await expect(page.getByRole('button', { name: /Год 2026/ })).toBeVisible();
+  const forecastButton = page.getByRole('button', { name: 'Сколько получу за год?', exact: true });
+  await expect(forecastButton).toBeVisible();
   const overflow = await page.evaluate(() => {
     const app = document.getElementById('app') || document.body;
     return app.scrollWidth <= Math.max(320, document.documentElement.clientWidth) + 1;
   });
   expect(overflow).toBe(true);
+  await forecastButton.click();
+  const forecast = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Годовой прогноз', exact: true }) });
+  await expect(forecast).toBeVisible();
+  await expect(forecast.getByRole('heading', { name: 'По месяцам', exact: true })).toBeVisible();
 });

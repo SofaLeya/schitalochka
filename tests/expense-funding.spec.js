@@ -27,7 +27,23 @@ async function openApp(page, { simple = true, accounts = initialAccounts, bank =
       backup: () => ydPack(),
       restore: () => migrate(JSON.parse(ydPack()).data),
       exportText: () => exportText('all'),
-      merge3, validFunding, getToday: () => T, doneFor
+      merge3, validFunding, getToday: () => T, doneFor,
+      async syncFixture(base, remote) {
+        const original = [ydMeta, ydDownload, ydUpload];
+        let version = 'remote', uploaded;
+        ydMeta = async () => ({ modified: version });
+        ydDownload = async () => ({ data: remote });
+        ydUpload = async (_, data) => { uploaded = JSON.parse(data).data; version = 'merged'; };
+        try {
+          ydBaseSet(base);
+          ydSet({ tok: 'fixture', mod: 'base', bk: T, chg: 1, sent: 0 });
+          await ydSync();
+          return { state: YD.st, uploaded };
+        } finally {
+          ydSet({ tok: undefined });
+          [ydMeta, ydDownload, ydUpload] = original;
+        }
+      }
     };\n`;
     if (!html.includes(marker)) throw Error('Test hook insertion point missing');
     await route.fulfill({ response, body: html.replace(marker, probe + marker) });
@@ -95,7 +111,7 @@ test('одна покупка из трёх источников, редакти
   const row = page.locator(`[data-a=edit][data-id="${entry.id}"]`);
   await expect(row).toHaveCount(1);
   await row.click();
-  await expect(funding(page)).toContainText('Резервная карта20 ₽');
+  await expect(funding(page).locator('.funding-source').filter({ hasText: 'Резервная карта' }).locator('input')).toHaveValue('20');
   await page.fill('#f_amt', '171,01');
   await chooseAdditional(page, /Подарки.*10 ₽/);
   await expect(funding(page)).toContainText('Не хватает 0,01 ₽');
@@ -126,7 +142,9 @@ test('покупка ровно на остаток сохраняется в п
   await chooseAccount(page, 'trip');
   await page.fill('#f_note', 'Пятёрочка');
   await page.fill('#f_amt', '61');
-  await expect(funding(page)).toBeHidden();
+  await expect(funding(page).getByRole('button', { name: '+ Ещё счёт', exact: true })).toBeVisible();
+  await expect(funding(page)).not.toContainText('С основного счёта');
+  await expect(funding(page)).not.toContainText('Распределение по источникам');
   await submit(page);
   const [entry] = (await snapshot(page)).entries;
   expect(entry).toMatchObject({ amt: 61, acc: 'trip' });
@@ -253,4 +271,89 @@ test('выбор источников помещается на узком эк�
   });
   expect(layouts.length).toBeGreaterThan(1);
   for (const { theme, visible, fits } of layouts) expect(visible && fits, theme).toBe(true);
+});
+
+test('ручные суммы с копилкой и валютным счётом сохраняются при изменении даты, заметки и синхронизации', async ({ page }) => {
+  const accounts = [
+    { ...initialAccounts[0], start: 8500 },
+    { ...initialAccounts[1], name: 'Бьюти', start: 4200 },
+    { ...initialAccounts[2], cur: 'USD', start: 30 },
+  ];
+  await openApp(page, { accounts });
+  await page.locator('.tabs .plus').click();
+  await page.fill('#f_note', 'Пятёрочка');
+  await page.fill('#f_amt', '5000');
+  await expect(funding(page)).not.toContainText('С основного счёта');
+  const add = funding(page).getByRole('button', { name: '+ Ещё счёт', exact: true });
+  await add.click();
+  await funding(page).getByRole('button', { name: /Бьюти.*4\s200 ₽/ }).click();
+  const beauty = funding(page).locator('.funding-source').filter({ hasText: 'Бьюти' });
+  await beauty.locator('input').fill('4300');
+  await expect(beauty.locator('.funding-short')).toHaveText('На «Бьюти» не хватает 100 ₽');
+  await expect(funding(page).locator('#f_funding_status')).not.toContainText(/не хватает\s+4\s*300 ₽/i);
+  await submit(page);
+  await expect(page.locator('#f_err')).toHaveText('На «Бьюти» не хватает 100 ₽');
+  expect((await snapshot(page)).entries).toHaveLength(0);
+  await beauty.locator('input').fill('');
+  await expect(beauty).toContainText('Укажи сумму или убери счёт.');
+  await expect(funding(page).getByRole('button', { name: /Добрать/ })).toHaveCount(0);
+  await submit(page);
+  expect((await snapshot(page)).entries).toHaveLength(0);
+  await beauty.locator('input').fill('3000');
+  await expect(funding(page)).toContainText(/С основного счёта\s*2\s000 ₽/);
+
+  await add.click();
+  await funding(page).getByRole('button', { name: /Резервная карта.*30 \$/ }).click();
+  const other = funding(page).locator('.funding-source').filter({ hasText: 'Резервная карта' });
+  await other.locator('input').fill('800');
+  await expect(funding(page)).toContainText(/С основного счёта\s*1\s200 ₽/);
+  await other.getByRole('button', { name: 'Убрать Резервная карта' }).click();
+  await expect(funding(page)).toContainText(/С основного счёта\s*2\s000 ₽/);
+  await add.click();
+  await funding(page).getByRole('button', { name: /Резервная карта.*30 \$/ }).click();
+  await other.locator('input').fill('800');
+  await submit(page);
+  await expect(page.locator('#ov')).toBeHidden();
+  const base = await snapshot(page);
+  const [entry] = base.entries;
+  expect(entry).toMatchObject({ amt: 5000, acc: 'main' });
+  expect(entry.funding).toEqual([
+    { acc: 'main', amt: 1200, nat: 1200, cur: 'RUB' },
+    { acc: 'trip', amt: 3000, nat: 3000, cur: 'RUB' },
+    { acc: 'other', amt: 800, nat: 10, cur: 'USD' },
+  ]);
+  expect(await totals(page)).toMatchObject({ balances: { main: 7300, trip: 1200, other: 20 }, gross: 5000, life: 1200 });
+
+  await page.reload();
+  await page.click('.tabs [data-a=tab][data-v=hist]');
+  const row = page.locator(`[data-a=edit][data-id="${entry.id}"]`);
+  await expect(row).toHaveCount(1);
+  await row.click();
+  await expect(beauty.locator('input')).toHaveValue('3000');
+  await expect(other.locator('input')).toHaveValue('800');
+  await page.fill('#f_note', 'Пятёрочка, уточнение');
+  await page.locator('#fm [data-a=sdate][data-v=y]').click();
+  await submit(page);
+  await expect(page.locator('#ov')).toBeHidden();
+  const edited = (await snapshot(page)).entries[0];
+  expect(edited.date).not.toBe(entry.date);
+  expect(edited.funding).toEqual(entry.funding);
+  expect(edited.id).toBe(entry.id);
+
+  const sync = await page.evaluate(base => {
+    const remote = structuredClone(base);
+    remote.entries[0].cls = 'mind';
+    remote.entries[0].clsSet = true;
+    return fundingTest.syncFixture(base, remote);
+  }, base);
+  expect(sync.state).toBe('ok');
+  expect(sync.uploaded.entries).toEqual([expect.objectContaining({
+    id: entry.id, funding: entry.funding, date: edited.date, note: edited.note, cls: 'mind',
+  })]);
+
+  await row.click();
+  await page.locator('[data-a=askDel]').click();
+  await page.locator('[data-a=delEntry]').click();
+  expect((await snapshot(page)).entries).toHaveLength(0);
+  expect(await totals(page)).toMatchObject({ balances: { main: 8500, trip: 4200, other: 30 }, gross: 0 });
 });

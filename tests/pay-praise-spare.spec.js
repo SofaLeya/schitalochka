@@ -1,0 +1,274 @@
+/**
+ * День зарплаты: безопасный излишек; факт поступления; prefs occ/src/day.
+ */
+const { test, expect } = require('@playwright/test');
+
+const MARKER = '})();\n/* Новая версия на сайте:';
+
+async function open(page, data) {
+  await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
+  await page.route(/\/index\.html(?:\?.*)?$/, async route => {
+    const res = await route.fetch();
+    const html = await res.text();
+    if (!html.includes(MARKER)) throw new Error('probe marker missing');
+    const probe = `window.__pps = {
+      snap(){return {T:T, free:Math.floor(balance()), before:Math.floor(balanceBefore(T)), spare:payPraiseSpare(), tip:payPraise(), earm:payDayEarmarkedLive(T), isPay:isPayDay(T), got:payDayIncomeReceived(T)}},
+      setNote(st){S.payNote={d:T,st:st};saveLocal()},
+      burn(n){S.entries.push({id:'burn'+Date.now(),type:'e',amt:n,cat:'prod',date:T,note:'burn',acc:'main'});saveLocal()},
+      addIncome(e){S.entries.push(e);saveLocal()},
+      addTransfer(e){S.entries.push(e);saveLocal()},
+      update(data){Object.assign(S,data);saveLocal();render()}
+    };\n`;
+    await route.fulfill({ response: res, body: html.replace(MARKER, probe + MARKER) });
+  });
+  await page.addInitScript(({ key, data }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(data));
+  }, { key: 'podkopka-v1', data });
+  await page.goto('/index.html');
+  await page.waitForFunction(() => window.__pps && window.__schOk);
+}
+
+function todayIso() {
+  const t = new Date();
+  return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+}
+
+function baseState(T, extra) {
+  const day = +T.slice(8);
+  return Object.assign({
+    v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: false,
+    cur: 'RUB', dayLimit: 5000, planFrom: T.slice(0, 7) + '-01',
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 12649 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ],
+    payDays: [day, 10],
+    incomes: [{ id: 'sal', name: 'Зарплата', amt: 50000, day, acc: 'main' }],
+    rules: [{ id: 'r1', name: 'В подушку', amt: 50000, day, acc: 'pig' }],
+    entries: [],
+    recur: []
+  }, extra);
+}
+
+test('график доходов: без «Пришло» tip нет; после факта — считается', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  await open(page, baseState(T, {
+    payAllSave: { [day]: 'rules' },
+    entries: [{ id: 'e0', type: 'e', amt: 10, cat: 'prod', date: T, note: 'x', acc: 'main' }]
+  }));
+  let s = await page.evaluate(() => window.__pps.snap());
+  expect(s.isPay).toBe(true);
+  expect(s.got).toBe(false);
+  expect(s.tip).toBeNull();
+
+  await page.evaluate(({ T, day }) => window.__pps.addIncome({
+    id: 'inc1', type: 'i', amt: 50000, cat: 'salary', date: T, note: 'Зарплата', acc: 'main', iid: 'sal', payYm: T.slice(0, 7)
+  }), { T, day });
+  s = await page.evaluate(() => window.__pps.snap());
+  expect(s.got).toBe(true);
+  expect(s.earm).toBeGreaterThan(0);
+  expect(s.spare == null || s.spare <= 0).toBe(true);
+  expect(s.tip).toBeNull();
+});
+
+test('allSave + уже разложено: не резервируем повторно', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  const ym = T.slice(0, 7);
+  await open(page, baseState(T, {
+    dayLimit: 2000,
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 20000 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ],
+    payAllSave: { [day]: 'rules' },
+    payoutPrefs: { ['day:' + day]: { mode: 'all', allRest: 'rules' } },
+    entries: [
+      { id: 'inc1', type: 'i', amt: 40000, cat: 'salary', date: T, note: 'Зарплата', acc: 'main', iid: 'sal', payYm: ym },
+      { id: 'tr1', type: 't', amt: 40000, cat: '', date: T, note: 'по плану', from: 'main', to: 'pig', rule: 'r1', payYm: ym }
+    ],
+    rules: [{ id: 'r1', name: 'В подушку', amt: 40000, day, acc: 'pig' }]
+  }));
+  const s = await page.evaluate(() => window.__pps.snap());
+  expect(s.got).toBe(true);
+  expect(s.earm).toBe(0);
+});
+
+test('два работодателя: prefs источника/выплаты, earmark только allSave', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  const ym = T.slice(0, 7);
+  await open(page, baseState(T, {
+    dayLimit: 100,
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 50000 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ],
+    incomes: [
+      { id: 'jobA', name: 'Работа А', amt: 30000, day, acc: 'main' },
+      { id: 'jobB', name: 'Работа Б', amt: 20000, day, acc: 'main' }
+    ],
+    rules: [{ id: 'r1', name: 'В подушку', amt: 5000, day, acc: 'pig' }],
+    payoutPrefs: {
+      ['src:jobA']: { mode: 'all', allRest: 'rules' },
+      ['src:jobB']: { mode: 'part' }
+    },
+    entries: [
+      { id: 'ia', type: 'i', amt: 30000, cat: 'salary', date: T, note: 'А', acc: 'main', iid: 'jobA', payYm: ym },
+      { id: 'ib', type: 'i', amt: 20000, cat: 'salary', date: T, note: 'Б', acc: 'main', iid: 'jobB', payYm: ym }
+    ]
+  }));
+  const s = await page.evaluate(() => window.__pps.snap());
+  expect(s.got).toBe(true);
+  // jobA allSave 30000 still on live + jobB pending rules min(20000,5000)=5000
+  expect(s.earm).toBe(35000);
+});
+
+test('payAllSave(day) не перебивает mode=part у источника', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  const ym = T.slice(0, 7);
+  await open(page, baseState(T, {
+    dayLimit: 100,
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 40000 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ],
+    payAllSave: { [day]: 'rules' },
+    incomes: [{ id: 'jobPart', name: 'Подработка', amt: 20000, day, acc: 'main' }],
+    rules: [{ id: 'r1', name: 'В подушку', amt: 3000, day, acc: 'pig' }],
+    payoutPrefs: { ['src:jobPart']: { mode: 'part' } },
+    entries: [
+      { id: 'ip', type: 'i', amt: 20000, cat: 'salary', date: T, note: 'Подработка', acc: 'main', iid: 'jobPart', payYm: ym }
+    ]
+  }));
+  const s = await page.evaluate(() => window.__pps.snap());
+  expect(s.got).toBe(true);
+  // Источник part при day allSave: earmark только pending rules 3000, не вся выплата
+  expect(s.earm).toBe(3000);
+});
+
+test('без дневного плана — не предлагаем', async ({ page }) => {
+  const T = todayIso();
+  await open(page, baseState(T, {
+    simple: true,
+    dayLimit: 0,
+    incomes: [],
+    rules: [],
+    entries: [{ id: 'e0', type: 'e', amt: 10, cat: 'prod', date: T, note: 'x', acc: 'main' }]
+  }));
+  const s = await page.evaluate(() => window.__pps.snap());
+  expect(s.spare).toBeNull();
+  expect(s.tip).toBeNull();
+});
+
+test('изменение баланса между показом и подтверждением', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  await open(page, baseState(T, {
+    simple: true,
+    dayLimit: 200,
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 30000 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 100 }
+    ],
+    incomes: [{ id: 'sal', name: 'Зарплата', amt: 10000, day, acc: 'main' }],
+    rules: [],
+    entries: [
+      { id: 'inc1', type: 'i', amt: 10000, cat: 'salary', date: T, note: 'З', acc: 'main', iid: 'sal', payYm: T.slice(0, 7) }
+    ],
+    payAllSave: {},
+    payDays: [day, ((day % 28) + 1)]
+  }));
+  const first = await page.evaluate(() => window.__pps.snap());
+  expect(first.spare).toBeGreaterThan(40);
+  expect(first.tip).not.toBeNull();
+  expect(first.tip.left).toBe(first.spare);
+
+  await page.evaluate(n => window.__pps.burn(n), first.spare - 40);
+  const after = await page.evaluate(() => window.__pps.snap());
+  expect(after.spare).toBeLessThanOrEqual(40);
+  if (after.spare == null || after.spare < 1) expect(after.tip).toBeNull();
+  else expect(after.tip.left).toBe(after.spare);
+});
+
+test('после Пропустить повторно не предлагаем', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  const other = day >= 28 ? 1 : day + 1;
+  await open(page, baseState(T, {
+    dayLimit: 50,
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 20000 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ],
+    incomes: [],
+    rules: [],
+    simple: true,
+    payDays: [day, other],
+    entries: [{ id: 'e1', type: 'e', amt: 10, cat: 'prod', date: T, note: 'x', acc: 'main' }]
+  }));
+  expect((await page.evaluate(() => window.__pps.snap())).tip).not.toBeNull();
+  await page.evaluate(() => window.__pps.setNote('skip'));
+  expect((await page.evaluate(() => window.__pps.snap())).tip).toBeNull();
+});
+
+test('монстрик показывает факт зарплаты, раскладку и излишек, подтверждение проверяет новый остаток', async ({ page }) => {
+  const T = '2026-11-25';
+  await page.clock.setFixedTime(new Date(2026, 10, 25, 12));
+  const entries = [{ id: 'expense', type: 'e', amt: 10, cat: 'prod', date: T, acc: 'main' }];
+  const receipts = [...entries, { id: 'receipt', type: 'i', amt: 50000, cat: 'salary', date: T, acc: 'main', iid: 'sal', payYm: T.slice(0, 7) }];
+  const update = data => page.evaluate(data => window.__pps.update(data), data);
+  await open(page, baseState(T, {
+    simple: true, dayLimit: 2000, pet: { name: 'Пуш' }, rules: [],
+    accounts: [{ id: 'main', type: 'main', start: 0 }, { id: 'pig', type: 'save', name: 'Подушка', start: 0 }],
+    incomes: [
+      { id: 'sal', name: 'Зарплата', amt: 50000, day: 25, acc: 'main' },
+      { id: 'next', name: 'Зарплата', amt: 50000, day: 10, acc: 'main' },
+    ],
+    entries,
+  }));
+  const card = page.locator('.card.monster');
+  const offer = card.getByRole('button', { name: 'Отложить', exact: true });
+  await expect(card).toContainText('Сегодня день зарплаты! Ждём пополнения');
+  await expect(card).toContainText('Пуш');
+  await expect(card.getByRole('button', { name: 'Сменить', exact: true })).toBeVisible();
+  await expect(offer).toHaveCount(0);
+
+  await update({ entries: receipts, planCalc: { inc: 50000, fixed: 50000 } });
+  await expect(card).toContainText('Ура-а-а! Зарплатка пришла!');
+  await update({ payoutPrefs: { 'src:sal': { mode: 'all', allRest: 'rules' } } });
+  await expect(card).toContainText('Сегодня кормим копилки! А денежки на жизнь бережём до следующей зарплаты');
+  await expect(offer).toHaveCount(0);
+
+  await update({ payoutPrefs: {}, rules: [{ id: 'r1', name: 'В подушку', amt: 10000, day: 25, acc: 'pig' }] });
+  await expect(card).toContainText('Часть зарплатки — копилкам, остальное оставим на жизнь');
+  await update({ rules: [], planCalc: null, dayLimit: 4000 });
+  await expect(card).toContainText('Зарплатка пришла! Пока оставим денежки на жизнь');
+  await update({ dayLimit: 2000 });
+  await expect(card).toContainText(/Ух ты! Можно отложить до 19\s990 ₽, и на жизнь по плану хватит. Отложим\?/);
+  await offer.click();
+  await expect(page.locator('#f_amt')).toHaveValue('19990');
+  await page.evaluate(() => window.__pps.burn(10000));
+  await page.locator('#fm button[type=submit]').click();
+  await expect(page.locator('#f_err')).toHaveText(/Сейчас можно безопасно отложить не больше 9\s990 ₽/);
+  await page.evaluate(() => window.__pps.burn(10000));
+  await page.locator('#fm button[type=submit]').click();
+  await expect(page.locator('#f_err')).toContainText('Безопасного излишка уже нет');
+  await page.locator('#fm [data-a=close]').click();
+
+  await update({ entries: receipts });
+  await card.getByRole('button', { name: 'Пропустить', exact: true }).click();
+  await expect(offer).toHaveCount(0);
+
+  await update({ payNote: null });
+  await offer.click();
+  await page.fill('#f_amt', '5000');
+  await page.locator('#fm button[type=submit]').click();
+  await expect(page.locator('#ov')).toBeHidden();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')));
+  expect(saved.entries.filter(e => e.type === 't')).toEqual([
+    expect.objectContaining({ amt: 5000, from: 'main', to: 'pig' }),
+  ]);
+});

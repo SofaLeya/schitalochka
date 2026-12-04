@@ -162,6 +162,7 @@ test('BUG-03: planMode ledger/stats preserve schedule and secondId links', async
       const row = S.incomes.find(x => x.id === 'sal');
       sh = { id: 'sal', k: 'i', d: Object.assign({}, row, { source: Object.assign({}, row.source) }) };
       incomeSourceSheet();
+      incomeNavigate('extras');
       document.getElementById('is_planMode').value = mode;
       sourceFormLive();
       saveIncomeSource();
@@ -176,6 +177,7 @@ test('BUG-03: planMode ledger/stats preserve schedule and secondId links', async
     // archive / restore
     sh = { id: 'sal', k: 'i', d: Object.assign({}, S.incomes.find(x => x.id === 'sal')) };
     incomeSourceSheet();
+    incomeNavigate('extras');
     document.getElementById('is_archived').checked = true;
     saveIncomeSource();
     const archivedRows = incomeRows('2026-07').filter(x => sourceRootId(x) === 'sal').length;
@@ -219,6 +221,7 @@ test('BUG-04: manual planning UI add/edit/delete overrides and multi same-day', 
     incomeSourceSheet();
   });
   await expect(page.locator('#is_planMode')).toHaveValue('manual');
+  await page.locator('[data-a=incomeSection][data-v=dates]').click();
   await expect(page.locator('#is_ov_date')).toBeVisible();
   await page.fill('#is_ov_date', '2026-07-20');
   await page.fill('#is_ov_amt', '5000');

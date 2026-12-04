@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { continueIncome, startIncome } = require('./helpers/income-editor');
 
 async function probe(page, scenario) {
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
@@ -98,10 +99,14 @@ test('UI: income currency button keeps form fields; receipt locks historical rat
     closeSheet(); save(); tab = 'plan'; ptab = 'p'; render();
   });
   await page.locator('[data-a=newPlan][data-k=i]').click();
+  await startIncome(page, 'own');
+  await page.selectOption('#is_kind', 'freelance');
   await page.fill('#is_name', 'Фриланс');
   await page.fill('#is_amount', '1000');
+  await continueIncome(page);
   await page.selectOption('#is_freq', 'monthly');
   await page.fill('#is_first', '15');
+  await page.locator('[data-a=incomeBack]').click();
   await page.selectOption('#is_basis', 'payment');
   await page.locator('[data-a=isCurShow]').click();
   await page.locator('[data-a=isCur][data-v=EUR]').click();
@@ -111,7 +116,8 @@ test('UI: income currency button keeps form fields; receipt locks historical rat
   await expect(page.locator('#is_freq')).toHaveValue('monthly');
   await expect(page.locator('#is_first')).toHaveValue('15');
   await expect(page.locator('#is_fx')).toContainText(/≈\s*1[\s\u00a0]?100|≈\s*1100/);
-  await page.locator('#fm button[type=submit]').click();
+  await continueIncome(page);
+  await continueIncome(page);
   await expect(page.locator('#ov .sheet')).toBeHidden();
 
   const saved = await page.evaluate(() => {

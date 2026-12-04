@@ -130,6 +130,7 @@ test('EDGE-3: UI override added in auto mode appears in incomeRows', async ({ pa
     incomeSourceSheet();
   });
   await expect(page.locator('#is_planMode')).toHaveValue('auto');
+  await page.locator('[data-a=incomeSection][data-v=dates]').click();
   await expect(page.locator('#is_ov_date')).toBeVisible();
   await page.fill('#is_ov_date', '2026-07-18');
   await page.fill('#is_ov_amt', '3210');

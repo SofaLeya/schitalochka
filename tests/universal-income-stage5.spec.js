@@ -80,8 +80,10 @@ test('S5-pre: vac pick configurable + multi-source finance; edit/confirm/manual 
   expect(r.n).toBeGreaterThan(0);
   expect(r.hasDiff).toBe(true);
   expect(r.bestChg).toBe(7);
-  expect(r.before).toBe(0);
+  /* черновик уже с полной оценкой отпускных; после confirm/edit сумма меняется */
+  expect(r.before).toBeGreaterThan(0);
   expect(r.after).toBeGreaterThan(0);
+  expect(r.after).not.toBe(r.before);
   expect(r.bal).toBe(11);
   expect(r.balAfter).toBeLessThan(r.bal);
   expect(r.auto).toBeLessThan(28);

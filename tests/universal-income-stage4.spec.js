@@ -114,13 +114,15 @@ test('S4-4: restPolicy keep vs pause; vac pay row; no draft in totals', async ({
     const vacRows = incomeRows('2026-07').concat(incomeRows('2026-08')).filter(x => x.vacPay && sourceRootId(x) === 'job');
     S.periods[0].status = 'draft';
     const draftTot = vacPeriodTotals(S.periods[0]);
+    const draftRows = incomeRows('2026-07').concat(incomeRows('2026-08')).filter(x => x.vacPay && sourceRootId(x) === 'job');
     return {
       jobPay: by.job && by.job.vacPay,
       bankDiff: by.bank && by.bank.diff,
       gigWith: by.gig && by.gig.salaryWith,
       vacN: vacRows.length,
       vacAmt: vacRows[0] && vacRows[0].amt,
-      draftPay: draftTot.totals.vacPay
+      draftPay: draftTot.totals.vacPay,
+      draftRows: draftRows.length
     };
   });
   expect(r.jobPay).toBeGreaterThan(0);
@@ -128,7 +130,9 @@ test('S4-4: restPolicy keep vs pause; vac pay row; no draft in totals', async ({
   expect(r.gigWith).toBe(0);
   expect(r.vacN).toBe(1);
   expect(r.vacAmt).toBe(r.jobPay);
-  expect(r.draftPay).toBe(0);
+  /* черновик: полная оценка в UI, но без строк отпускных в плане */
+  expect(r.draftPay).toBeGreaterThan(0);
+  expect(r.draftRows).toBe(0);
 });
 
 test('S4-5: date picker prefers more calendar days for same charge', async ({ page }) => {

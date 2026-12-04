@@ -110,6 +110,7 @@ test('недостаток, дубль, нули/отрицательные; р�
     };
   });
   expect(r.shortOk).toBe(false);
+  expect(r.shortErr).toEqual(['На «Бьюти» не хватает 2 900 ₽']);
   expect(r.dupErrors.some(e => /дважды/i.test(e))).toBe(true);
   expect(r.neg.some(e => /отрицат/i.test(e))).toBe(true);
   expect(r.zero.some(e => /больше нуля/i.test(e))).toBe(true);

@@ -289,7 +289,11 @@ test('ручные суммы с копилкой и валютным счёто
   await funding(page).getByRole('button', { name: /Бьюти.*4\s200 ₽/ }).click();
   const beauty = funding(page).locator('.funding-source').filter({ hasText: 'Бьюти' });
   await beauty.locator('input').fill('4300');
-  await expect(beauty).toContainText('Не хватает на «Бьюти»');
+  await expect(beauty.locator('.funding-short')).toHaveText('На «Бьюти» не хватает 100 ₽');
+  await expect(funding(page).locator('#f_funding_status')).not.toContainText(/не хватает\s+4\s*300 ₽/i);
+  await submit(page);
+  await expect(page.locator('#f_err')).toHaveText('На «Бьюти» не хватает 100 ₽');
+  expect((await snapshot(page)).entries).toHaveLength(0);
   await beauty.locator('input').fill('');
   await expect(beauty).toContainText('Укажи сумму или убери счёт.');
   await expect(funding(page).getByRole('button', { name: /Добрать/ })).toHaveCount(0);

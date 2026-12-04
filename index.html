@@ -6977,7 +6977,11 @@ function expenseFunding(d,total,old){
   var primary=accById(d.acc||defAcc());
   if(!primary||primary.archived)return null;
   var others=[],seen={};seen[primary.id]=1;
-  var errors=[];
+  var errors=[],shortfalls=Object.create(null);
+  function addShortfall(a,amount,cur){
+    var message='На «'+accName(a)+'» не хватает '+fundingMoney(amount,cur);
+    shortfalls[a.id]=message;errors.push(message);
+  }
   (d.fundingAccounts||[]).forEach(function(id){
     if(!id||seen[id]){if(id&&seen[id])errors.push('Счёт выбран дважды');return}
     var a=accById(id);if(!a||a.archived){errors.push('Источник недоступен');return}
@@ -6992,9 +6996,11 @@ function expenseFunding(d,total,old){
      existing.length===ids.length&&existing.every(function(p,i){return p.acc===ids[i]})){
     if(old.date!==d.date)existing.forEach(function(p){
       var a=accById(p.acc);
-      if(a&&p.nat>fundingAvailable(a,old,d.date))errors.push('Не хватает на «'+accName(a)+'»');
+      if(!a)return;
+      var available=fundingAvailable(a,old,d.date);
+      if(p.nat>available)addShortfall(a,p.nat-available,p.cur);
     });
-    return {parts:existing,missing:0,chosen:true,primary:primary.id,primaryRemainder:0,primaryRemainderCur:baseCur(),errors:errors,manual:false};
+    return {parts:existing,missing:0,chosen:true,primary:primary.id,primaryRemainder:0,primaryRemainderCur:baseCur(),errors:errors,shortfalls:shortfalls,manual:false};
   }
   var explicitExtra=0;
   if(manual)others.forEach(function(id){
@@ -7028,13 +7034,13 @@ function expenseFunding(d,total,old){
       if(amounts[id]!=null&&amounts[id]!==''){
         var want=Math.round((+amounts[id])*fx.rate*100);
         if(!(want>0))return;
-        if(want>cap+0.5){errors.push('Не хватает на «'+accName(a)+'»');return}
+        if(want>cap+0.5){addShortfall(a,(want-cap)/100);return}
         if(id!==primary.id&&want>left+0.5){errors.push('Суммы источников больше покупки');return}
         pushPart(id,want,a,cur,rate,available);
       }else if(id===primary.id){
         var rem=Math.max(0,needed-explicitExtra);
         if(rem>0){
-          if(rem>cap+0.5){errors.push('Не хватает на «'+accName(a)+'»');return}
+          if(rem>cap+0.5){addShortfall(a,(rem-cap)/100);return}
           pushPart(id,rem,a,cur,rate,available);
         }
       }
@@ -7057,6 +7063,7 @@ function expenseFunding(d,total,old){
     primaryRemainder:primaryRem,
     primaryRemainderCur:baseCur(),
     errors:errors,
+    shortfalls:shortfalls,
     manual:manual
   };
 }
@@ -7074,7 +7081,7 @@ function fundingValidateDraft(d,total,old){
   var plan=expenseFunding(d,total,old),errs=[];
   if(!plan)return {ok:true,errors:[],plan:null};
   if(plan.errors&&plan.errors.length)errs=errs.concat(plan.errors);
-  if(plan.chosen&&plan.missing>0)errs.push('Не хватает '+fundingMoney(plan.missing));
+  if(plan.chosen&&plan.missing>0&&!errs.length)errs.push('Не хватает '+fundingMoney(plan.missing));
   if(plan.chosen&&plan.parts.length){
     var seen={};plan.parts.forEach(function(p){if(seen[p.acc])errs.push('Счёт выбран дважды');seen[p.acc]=1});
     /* Сравниваем Σ funding.amt с исходной суммой покупки в базе (не с суммой самих частей). */
@@ -7191,7 +7198,7 @@ function fundingFeedback(d,old,result){
     var name=accName(a),raw=field.value.trim(),value=fundingNumber(raw),msg='';
     if(!raw&&manual){msg='Укажи сумму или убери счёт.';blank=true}
     else if(raw&&(!Number.isFinite(value)||value<=0))msg='Укажи сумму больше нуля.';
-    else msg=errors.find(function(e){return e==='Не хватает на «'+name+'»'||e==='Нет курса для '+name;})||'';
+    else msg=(plan&&plan.shortfalls[id])||errors.find(function(e){return e==='Нет курса для '+name;})||'';
     if(msg)errors=errors.filter(function(e){return e!==msg});
     error.textContent=msg;error.hidden=!msg;field.setAttribute('aria-invalid',msg?'true':'false');
   });
@@ -7202,7 +7209,7 @@ function fundingFeedback(d,old,result){
     (remainder==null?'—':esc(fundingMoney(remainder,plan.primaryRemainderCur)))+'</strong></div>':
     plan?'<b>Распределение по источникам</b>'+fundingRows(plan.parts):''):'')+
     (primary&&(ids.length||missing)?'<p class="fine">Доступно на основном счёте '+esc(fundingMoney(fundingAvailable(primary,old,d.date),accCur(primary)))+'</p>':'')+
-    (!blank&&missing?'<b class="funding-short" role="status">Не хватает '+esc(fundingMoney(plan.missing))+'</b>':'')+
+    (!blank&&missing&&!plan.errors.length?'<b class="funding-short" role="status">Не хватает '+esc(fundingMoney(plan.missing))+'</b>':'')+
     (ids.length&&errors.length?'<p class="fine funding-short">'+esc(errors.join('. '))+'</p>':'');
   status.hidden=!status.innerHTML;
 }

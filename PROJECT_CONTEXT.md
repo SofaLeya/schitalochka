@@ -2,11 +2,16 @@
 
 Обновлено 04.12.2026. Это памятка для нового чата Cursor/Orca, не замена исходникам и тестам. Не считать планы реализованными, пока они не в main. Перед изменениями проверить текущую ветку, git status, HEAD, открытые PR и CI. Не сбрасывать чужие/локальные изменения. В этом файле нет пользовательских финансовых данных.
 
-## Выпуск PR #83 от 04.12.2026
-- Влит в `main` merge-коммитом `00e4bd3fa39fd8c8f520fd7aa256cdf92b212f72`. На этом коммите прошли все 465 тестов и выкладка Pages. `version.txt` и service worker содержат SHA веб-сборки. Кнопка проверки обнаруживает новую версию при открытии предыдущей страницы. [CI и Pages](https://github.com/SofaLeya/schitalochka/actions/runs/47337128515)
-- В окне раскладки выплаты видны работодатель, тип выплаты, фактическая и ожидаемая суммы. Переключатель «По плану» / «Всё в копилки» меняет настройки только этой выплаты. Нехватка показывается отдельно, перевод можно отметить галочкой.
-- При открытии частичной раскладки уже выполненные переводы, перенесённые суммы и распределённый излишек учитываются один раз. Регрессионный тест проверяет сценарий 2 774 / 2 746 ₽, снятие галочек и повторное сохранение. [PR #83](https://github.com/SofaLeya/schitalochka/pull/83) · [Контракт](docs/payout-dist-mode-ui-contract.md)
-- Подписанный APK 1.0.61 (сборка 61) выпущен с того же коммита. Сертификат совпадает со сборкой 60. [Скачать APK](https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk) · [Сборка Android](https://github.com/SofaLeya/schitalochka/actions/runs/47338170865)
+## Выпуск PR #85 от 04.12.2026
+- Влит в `main` merge-коммитом `e1e532745d528863b98186470ca054245f03fb04` (голова интеграции `21d6b1f`). История сохранена. PR #84 закрыт как вошедший в этот интеграционный PR. На merge-коммите прошли все **470** тестов и выкладка Pages. `version.txt` и service worker содержат SHA веб-сборки. [PR #85](https://github.com/SofaLeya/schitalochka/pull/85) · [CI и Pages](https://github.com/SofaLeya/schitalochka/actions/runs/47351151012)
+- Компактная форма траты и уточнённая история мультиоплаты (`ux/expense-history-compact`): сумма покупки и «В план дня» разделены; «со свободных денег» только при planSpend≠live (не из‑за возврата).
+- После явной раскладки «По плану» с остатком на жизнь (occ `mode:part` + `surplusPolicy:life`) монстрик не предлагает отложить ещё в этой выплате; формула `payPraiseSpare` без изменений. Голый `mode:part` / `surplusPolicy:rules` tip не глушат. Два работодателя в один день и следующая дата выплаты покрыты тестами.
+- Подписанный APK **1.0.62** (сборка 62) выпущен с того же merge-коммита. Сертификат совпадает со сборкой 61. [Скачать APK](https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk) · [Сборка Android](https://github.com/SofaLeya/schitalochka/actions/runs/47352081694)
+
+## Предыдущий выпуск · PR #83
+- Влит в `main` merge-коммитом `00e4bd3fa39fd8c8f520fd7aa256cdf92b212f72`. На этом коммите прошли все 465 тестов и выкладка Pages. [CI и Pages](https://github.com/SofaLeya/schitalochka/actions/runs/47337128515)
+- Окно раскладки выплаты: «По плану» / «Всё в копилки» только для этой выплаты; частичная раскладка учитывает уже выполненные переводы один раз. [PR #83](https://github.com/SofaLeya/schitalochka/pull/83) · [Контракт](docs/payout-dist-mode-ui-contract.md)
+- APK 1.0.61 (сборка 61). [Сборка Android](https://github.com/SofaLeya/schitalochka/actions/runs/47338170865)
 
 ## Предыдущий выпуск · PR #82
 - Интеграционный PR #82 влит в `main` с сохранением истории. GitHub отметил PR #80 и #81 как влитые вместе с ним. На Pages был опубликован SHA `5674f6ca5a5fcb05aacc165774a95c8b55ebee9d`. На этом коммите прошли все 456 тестов и выкладка Pages. [PR #82](https://github.com/SofaLeya/schitalochka/pull/82) · [CI и Pages](https://github.com/SofaLeya/schitalochka/actions/runs/47304970660)

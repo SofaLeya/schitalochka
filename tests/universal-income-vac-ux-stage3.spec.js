@@ -329,11 +329,15 @@ test('VX3-9: два работодателя, нехватка дней и ср�
   await expect(preview).toContainText('7 календ. дн. отдыха · 7 дн. из отпуска');
   const footer = page.locator('.vac-edit .stickb');
   async function checkFooter() {
-    expect(await footer.evaluate(el => {
+    // Measure the settled sheet rather than a frame of its entrance animation.
+    await expect.poll(() => footer.evaluate(el => {
       const r = el.getBoundingClientRect(), sheet = el.closest('.sheet');
-      return r.bottom <= innerHeight && r.top >= 0 && sheet.scrollWidth <= sheet.clientWidth &&
-        [...el.children].every(button => button.getBoundingClientRect().height >= 44);
-    })).toBe(true);
+      return {
+        footerInViewport: r.bottom <= innerHeight && r.top >= 0,
+        noHorizontalOverflow: sheet.scrollWidth <= sheet.clientWidth,
+        buttonsAtLeast44px: [...el.children].every(button => button.getBoundingClientRect().height >= 44),
+      };
+    })).toEqual({ footerInViewport: true, noHorizontalOverflow: true, buttonsAtLeast44px: true });
   }
   await checkFooter();
   await preview.getByText('Как посчитано').click();

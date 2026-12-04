@@ -16,7 +16,8 @@ async function open(page, data) {
       setNote(st){S.payNote={d:T,st:st};saveLocal()},
       burn(n){S.entries.push({id:'burn'+Date.now(),type:'e',amt:n,cat:'prod',date:T,note:'burn',acc:'main'});saveLocal()},
       addIncome(e){S.entries.push(e);saveLocal()},
-      addTransfer(e){S.entries.push(e);saveLocal()}
+      addTransfer(e){S.entries.push(e);saveLocal()},
+      update(data){Object.assign(S,data);saveLocal();render()}
     };\n`;
     await route.fulfill({ response: res, body: html.replace(MARKER, probe + MARKER) });
   });
@@ -211,4 +212,63 @@ test('после Пропустить повторно не предлагаем
   expect((await page.evaluate(() => window.__pps.snap())).tip).not.toBeNull();
   await page.evaluate(() => window.__pps.setNote('skip'));
   expect((await page.evaluate(() => window.__pps.snap())).tip).toBeNull();
+});
+
+test('монстрик показывает факт зарплаты, раскладку и излишек, подтверждение проверяет новый остаток', async ({ page }) => {
+  const T = '2026-11-25';
+  await page.clock.setFixedTime(new Date(2026, 10, 25, 12));
+  const entries = [{ id: 'expense', type: 'e', amt: 10, cat: 'prod', date: T, acc: 'main' }];
+  const receipts = [...entries, { id: 'receipt', type: 'i', amt: 50000, cat: 'salary', date: T, acc: 'main', iid: 'sal', payYm: T.slice(0, 7) }];
+  const update = data => page.evaluate(data => window.__pps.update(data), data);
+  await open(page, baseState(T, {
+    simple: true, dayLimit: 2000, pet: { name: 'Пуш' }, rules: [],
+    accounts: [{ id: 'main', type: 'main', start: 0 }, { id: 'pig', type: 'save', name: 'Подушка', start: 0 }],
+    incomes: [
+      { id: 'sal', name: 'Зарплата', amt: 50000, day: 25, acc: 'main' },
+      { id: 'next', name: 'Зарплата', amt: 50000, day: 10, acc: 'main' },
+    ],
+    entries,
+  }));
+  const card = page.locator('.card.monster');
+  const offer = card.getByRole('button', { name: 'Отложить', exact: true });
+  await expect(card).toContainText('Сегодня день зарплаты! Ждём пополнения');
+  await expect(card).toContainText('Пуш');
+  await expect(card.getByRole('button', { name: 'Сменить', exact: true })).toBeVisible();
+  await expect(offer).toHaveCount(0);
+
+  await update({ entries: receipts, planCalc: { inc: 50000, fixed: 50000 } });
+  await expect(card).toContainText('Ура-а-а! Зарплатка пришла!');
+  await update({ payoutPrefs: { 'src:sal': { mode: 'all', allRest: 'rules' } } });
+  await expect(card).toContainText('Сегодня кормим копилки! А денежки на жизнь бережём до следующей зарплаты');
+  await expect(offer).toHaveCount(0);
+
+  await update({ payoutPrefs: {}, rules: [{ id: 'r1', name: 'В подушку', amt: 10000, day: 25, acc: 'pig' }] });
+  await expect(card).toContainText('Часть зарплатки — копилкам, остальное оставим на жизнь');
+  await update({ rules: [], planCalc: null, dayLimit: 4000 });
+  await expect(card).toContainText('Зарплатка пришла! Пока оставим денежки на жизнь');
+  await update({ dayLimit: 2000 });
+  await expect(card).toContainText(/Ух ты! Можно отложить до 19\s990 ₽, и на жизнь по плану хватит. Отложим\?/);
+  await offer.click();
+  await expect(page.locator('#f_amt')).toHaveValue('19990');
+  await page.evaluate(() => window.__pps.burn(10000));
+  await page.locator('#fm button[type=submit]').click();
+  await expect(page.locator('#f_err')).toHaveText(/Сейчас можно безопасно отложить не больше 9\s990 ₽/);
+  await page.evaluate(() => window.__pps.burn(10000));
+  await page.locator('#fm button[type=submit]').click();
+  await expect(page.locator('#f_err')).toContainText('Безопасного излишка уже нет');
+  await page.locator('#fm [data-a=close]').click();
+
+  await update({ entries: receipts });
+  await card.getByRole('button', { name: 'Пропустить', exact: true }).click();
+  await expect(offer).toHaveCount(0);
+
+  await update({ payNote: null });
+  await offer.click();
+  await page.fill('#f_amt', '5000');
+  await page.locator('#fm button[type=submit]').click();
+  await expect(page.locator('#ov')).toBeHidden();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')));
+  expect(saved.entries.filter(e => e.type === 't')).toEqual([
+    expect.objectContaining({ amt: 5000, from: 'main', to: 'pig' }),
+  ]);
 });

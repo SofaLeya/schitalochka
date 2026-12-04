@@ -4550,6 +4550,14 @@ function payDaySavings(receipts){
   return {pending:mark,all:all,some:some};
 }
 function payDayEarmarkedLive(d){return payDaySavings(payDayReceipts(d)).pending}
+/* Явный выбор «По плану / остаток на жизнь» для конкретной выплаты (occ prefs после poDo). Не day/src defaults. */
+function payDayChoseLifeRemainder(receipts){
+  return (receipts||payDayReceipts(T)).some(function(receipt){
+    var occ=payKey(receipt.row);if(!occ)return false;
+    var at=getPayoutPrefAt(occPrefKey(occ));
+    return !!(at&&at.mode==='part');
+  });
+}
 /* Безопасный излишек: null — считать нельзя (нет плана/горизонта/курса). Число — можно предложить. */
 function payPraiseSpare(){
   var lim=dayLimit();
@@ -4578,6 +4586,8 @@ function payPraise(spare){
   if(!S.entries.some(function(x){return !x.demo}))return null;
   /* С графиком доходов — только после фактического «Пришло», не по одному календарю. */
   if(hasIncomeSchedule()&&!payDayIncomeReceived(T))return null;
+  /* После явной раскладки «По плану» для этой выплаты — не предлагать отложить ещё (формула spare не меняется). */
+  if(payDayChoseLifeRemainder())return null;
   var left=arguments.length?spare:payPraiseSpare();
   if(left==null||!(left>=1))return null;
   var lm=dayLimit(),k=lm>0?left/lm:null;
@@ -4592,10 +4602,11 @@ function paydayPet(){
   if(!got)return {mood:'think',msg:'Сегодня день зарплаты! Ждём пополнения'};
   var saved=payDaySavings(receipts);
   if(saved.all)return {mood:'happy',msg:'Сегодня кормим копилки! А денежки на жизнь бережём до следующей зарплаты'};
-  var spare=payPraiseSpare(),tip=payPraise(spare);
+  var lifeChoice=payDayChoseLifeRemainder(receipts);
+  var spare=payPraiseSpare(),tip=lifeChoice?null:payPraise(spare);
   if(tip)return {mood:'joy',tip:tip,msg:(saved.some?'Часть зарплатки — копилкам! ':'')+
     'Ух ты! Можно отложить до '+money(tip.left)+', и на жизнь по плану хватит. Отложим?'};
-  if(saved.some)return {mood:'calm',msg:'Часть зарплатки — копилкам, остальное оставим на жизнь'};
+  if(saved.some||lifeChoice)return {mood:'calm',msg:'Часть зарплатки — копилкам, остальное оставим на жизнь'};
   if(spare!=null&&spare<1)return {mood:'calm',msg:'Зарплатка пришла! Пока оставим денежки на жизнь'};
   return {mood:'happy',msg:'Ура-а-а! Зарплатка пришла!'};
 }
@@ -7279,7 +7290,7 @@ try{window.__schExpenseFunding={
   setAmount:function(d,accId,amt){return fundingSetAmount(d,accId,amt)},
   accounts:function(){return fundingAccounts()},
   validEntry:function(x){return validFunding(x)}
-};window.__schPayPraise={spare:function(){return payPraiseSpare()},check:function(){return payPraise()},earmarked:function(d){return payDayEarmarkedLive(d||T)}};
+};window.__schPayPraise={spare:function(){return payPraiseSpare()},check:function(){return payPraise()},earmarked:function(d){return payDayEarmarkedLive(d||T)},lifeChosen:function(d){return payDayChoseLifeRemainder(payDayReceipts(d||T))},pet:function(){return paydayPet()}};
 window.__schPayoutDist={
   open:function(day,ym,edit,occ){payoutSheet(+day,ym,!!edit,occ||null);poUpd();return this.state()},
   mode:function(m){poDistMode(m);return this.state()},

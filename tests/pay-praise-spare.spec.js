@@ -17,7 +17,9 @@ async function open(page, data) {
       burn(n){S.entries.push({id:'burn'+Date.now(),type:'e',amt:n,cat:'prod',date:T,note:'burn',acc:'main'});saveLocal()},
       addIncome(e){S.entries.push(e);saveLocal()},
       addTransfer(e){S.entries.push(e);saveLocal()},
-      update(data){Object.assign(S,data);saveLocal();render()}
+      update(data){Object.assign(S,data);saveLocal();render()},
+      merge3(b,l,r){return merge3(b,l,r)},
+      payKeyToday(){var rec=payDayReceipts(T)[0];return rec?payKey(rec.row):''}
     };\n`;
     await route.fulfill({ response: res, body: html.replace(MARKER, probe + MARKER) });
   });
@@ -271,4 +273,107 @@ test('монстрик показывает факт зарплаты, раск�
   expect(saved.entries.filter(e => e.type === 't')).toEqual([
     expect.objectContaining({ amt: 5000, from: 'main', to: 'pig' }),
   ]);
+});
+
+test('явный «По плану» (occ): spare считается, tip нет, спокойная реакция; следующая выплата без suppress', async ({ page }) => {
+  const T = '2026-11-25';
+  await page.clock.setFixedTime(new Date(2026, 10, 25, 12));
+  await open(page, baseState(T, {
+    simple: true, dayLimit: 2000, pet: { name: 'Пуш' },
+    accounts: [
+      { id: 'main', type: 'main', start: 0 },
+      { id: 'pig', type: 'save', name: 'Подушка', start: 0 }
+    ],
+    incomes: [
+      { id: 'sal', name: 'Зарплата', amt: 50000, day: 25, acc: 'main' },
+      { id: 'next', name: 'Зарплата', amt: 50000, day: 10, acc: 'main' }
+    ],
+    rules: [{ id: 'r1', name: 'В подушку', amt: 10000, day: 25, acc: 'pig' }],
+    entries: [
+      { id: 'expense', type: 'e', amt: 10, cat: 'prod', date: T, acc: 'main' },
+      { id: 'receipt', type: 'i', amt: 50000, cat: 'salary', date: T, acc: 'main', iid: 'sal', payYm: '2026-11' }
+    ],
+    payoutPrefs: {}
+  }));
+
+  const occ = await page.evaluate(() => {
+    const T = window.__pps.snap().T;
+    const key = window.__pps.payKeyToday();
+    window.__pps.addTransfer({
+      id: 't1', type: 't', amt: 10000, date: T, payYm: T.slice(0, 7), rule: 'r1', from: 'main', to: 'pig', payKey: key
+    });
+    window.__pps.update({});
+    return key;
+  });
+  expect(occ).toBeTruthy();
+
+  let r = await page.evaluate(() => ({
+    spare: __schPayPraise.spare(),
+    tip: __schPayPraise.check(),
+    pet: __schPayPraise.pet(),
+    life: __schPayPraise.lifeChosen()
+  }));
+  expect(r.life).toBe(false);
+  expect(r.spare).toBeGreaterThan(0);
+  expect(r.tip).not.toBeNull();
+  const spareBefore = r.spare;
+
+  await page.evaluate((occ) => {
+    window.__pps.update({
+      payoutPrefs: { ['occ:' + occ]: { mode: 'part', surplusPolicy: 'life' } }
+    });
+  }, occ);
+
+  r = await page.evaluate(() => ({
+    spare: __schPayPraise.spare(),
+    tip: __schPayPraise.check(),
+    pet: __schPayPraise.pet(),
+    life: __schPayPraise.lifeChosen()
+  }));
+  expect(r.life).toBe(true);
+  expect(r.spare).toBe(spareBefore);
+  expect(r.tip).toBeNull();
+  expect(r.pet.mood).toBe('calm');
+  expect(r.pet.msg).toBe('Часть зарплатки — копилкам, остальное оставим на жизнь');
+  await expect(page.locator('.card.monster')).toContainText('Часть зарплатки — копилкам, остальное оставим на жизнь');
+  await expect(page.locator('.card.monster').getByRole('button', { name: 'Отложить', exact: true })).toHaveCount(0);
+
+  await page.reload();
+  await page.waitForFunction(() => window.__pps && window.__schOk);
+  r = await page.evaluate(() => ({
+    tip: __schPayPraise.check(),
+    pet: __schPayPraise.pet(),
+    life: __schPayPraise.lifeChosen(),
+    spare: __schPayPraise.spare()
+  }));
+  expect(r.life).toBe(true);
+  expect(r.spare).toBe(spareBefore);
+  expect(r.tip).toBeNull();
+  expect(r.pet.msg).toBe('Часть зарплатки — копилкам, остальное оставим на жизнь');
+
+  /* day part без occ — tip снова */
+  await page.evaluate(() => {
+    window.__pps.update({ payoutPrefs: { 'day:25': { mode: 'part', surplusPolicy: 'life' } } });
+  });
+  r = await page.evaluate(() => ({ tip: __schPayPraise.check(), life: __schPayPraise.lifeChosen() }));
+  expect(r.life).toBe(false);
+  expect(r.tip).not.toBeNull();
+
+  const merged = await page.evaluate((occ) => window.__pps.merge3(
+    { payoutPrefs: {} },
+    { payoutPrefs: { ['occ:' + occ]: { mode: 'part', surplusPolicy: 'life' } } },
+    { payoutPrefs: { 'day:5': { mode: 'all', allRest: 'rules' } } }
+  ).payoutPrefs, occ);
+  expect(merged['occ:' + occ].mode).toBe('part');
+  expect(merged['day:5'].mode).toBe('all');
+
+  /* prefs другого occ не глушат tip текущей выплаты */
+  await page.evaluate(() => {
+    window.__pps.update({
+      payoutPrefs: { 'occ:other@2099-01#1': { mode: 'part', surplusPolicy: 'life' } }
+    });
+  });
+  r = await page.evaluate(() => ({ tip: __schPayPraise.check(), life: __schPayPraise.lifeChosen() }));
+  expect(r.life).toBe(false);
+  expect(r.tip).not.toBeNull();
 });

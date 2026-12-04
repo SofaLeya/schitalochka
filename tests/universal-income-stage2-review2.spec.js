@@ -40,7 +40,6 @@ test('R2-1: poDo free check rejects before mutating entries/ruleZero', async ({ 
     payoutSheet(25, '2026-07');
     document.getElementById('po_inc').value = '500';
     document.querySelector('.po_in[data-rule=r1]').value = '1500';
-    document.querySelector('input[name=po_m][value=free]').checked = true;
     const short = document.getElementById('po_short'); if (short) short.value = 'free';
     const btn = document.querySelector('[data-a=poDo]');
     btn.click();
@@ -205,7 +204,6 @@ test('R2-6 real UI E2E: Пришло → Разложить → carry → second
   await page.click('[data-a=applyP]');
   await expect(page.locator('#po_inc')).toBeVisible();
   await page.fill('#po_inc', '22000');
-  await page.locator('#ov button', { hasText: 'Уложиться' }).click();
   await page.locator('#po_short').selectOption('carryNext');
   const carryTo = page.locator('#po_carry_to');
   await expect(carryTo).toBeVisible();
@@ -214,7 +212,6 @@ test('R2-6 real UI E2E: Пришло → Разложить → carry → second
   expect(opts.some(o => o.v === ids.ka)).toBe(false);
   const sib = opts.find(o => o.v === ids.kb) || opts.find(o => /Job B/.test(o.t || ''));
   await carryTo.selectOption(sib.v);
-  await page.check('input[name=po_m][value=carry]');
   await page.click('[data-a=poDo]');
   await expect(page.locator('#ov .sheet')).toBeHidden({ timeout: 5000 });
 

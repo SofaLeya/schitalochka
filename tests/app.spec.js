@@ -1111,21 +1111,26 @@ test('гибкая раскладка: пришло меньше - суммы п
   await expect(page.locator('#po_tot')).toContainText('1 600');
   // округление не оставляет копейки на жизнь: 1641 из 2000
   await page.fill('#po_inc', '1641');
-  await page.locator('#ov button', { hasText: 'Уложиться' }).click();
+  await page.locator('#po_short').selectOption('proportional');
   const sum = await page.$$eval('.po_in', es => es.reduce((a, e) => a + (+e.value || 0), 0));
   expect(sum).toBe(1641);
   await page.fill('#po_inc', '1600');
-  await page.locator('#ov button', { hasText: 'Уложиться' }).click();
+  await page.locator('#po_short').selectOption('carryNext');
   await expect(page.locator('#po_cl')).toContainText('на 400 ₽ меньше плана');
   // «из свободных денег» - суммы по плану, потом снова «докинуть» - под пришедшее
-  await page.check('input[name=po_m][value=free]');
+  await page.locator('#po_short').selectOption('free');
   await expect(page.locator('.po_in[data-rule=r1]')).toHaveValue('1500');
   await expect(page.locator('#po_tot')).toContainText('свободных денег');
-  await page.check('input[name=po_m][value=carry]');
+  await page.locator('#po_short').selectOption('carryNext');
   await expect(page.locator('.po_in[data-rule=r1]')).toHaveValue('1200');
   // по порядку: первая полностью, вторая - сколько осталось
-  await page.locator('#ov button', { hasText: 'По порядку' }).click();
+  await page.locator('#po_short').selectOption('priority');
+  await expect(page.locator('.po_in[data-rule=r1]')).toHaveValue('1500');
   await expect(page.locator('.po_in[data-rule=r2]')).toHaveValue('100');
+  // Стратегия «по приоритету» сама не создаёт перенос. Выбираем перенос и сохраняем эти суммы вручную.
+  await page.locator('#po_short').selectOption('carryNext');
+  await page.fill('.po_in[data-rule=r1]', '1500');
+  await page.fill('.po_in[data-rule=r2]', '100');
   // галочка «уже отложено» сразу записывает перевод, повторно при «Разложить» он не пишется
   await page.locator('.po_in[data-rule=r1] + .po_ck').check();
   expect((await stored(page)).entries.filter(e => e.type === 't' && e.to === 'k1').length).toBe(1);

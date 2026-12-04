@@ -302,8 +302,7 @@ test('stage2 UI sheet: applyP creates carry with toPayKey', async ({ page }) => 
   await page.click('[data-a=tab][data-v=plan]');
   await page.click('[data-a=applyP]');
   await expect(page.locator('#po_inc')).toHaveValue('1600');
-  await page.locator('#ov button', { hasText: 'Уложиться' }).click();
-  await page.check('input[name=po_m][value=carry]');
+  await page.locator('#po_short').selectOption('carryNext');
   await page.click('[data-a=poDo]');
   const st = await stored(page);
   expect(st.carry.length).toBeGreaterThan(0);

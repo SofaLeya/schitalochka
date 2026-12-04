@@ -2,11 +2,17 @@
 
 Обновлено 04.12.2026. Это памятка для нового чата Cursor/Orca, не замена исходникам и тестам. Не считать планы реализованными, пока они не в main. Перед изменениями проверить текущую ветку, git status, HEAD, открытые PR и CI. Не сбрасывать чужие/локальные изменения. В этом файле нет пользовательских финансовых данных.
 
+## Выпуск PR #86
+- Этап 3 планирования отпусков влит в `main` merge-коммитом `8d27c17ae9a97db85b83797da305cfd2c7d38ee7` с сохранением головы PR `128fa4a`. На merge-коммите прошли все **479** тестов и выкладка Pages. [PR #86](https://github.com/SofaLeya/schitalochka/pull/86) · [CI и Pages](https://github.com/SofaLeya/schitalochka/actions/runs/47443486541)
+- Вкладка «Отпуска» показывает остатки до и после отпуска по каждому работодателю и число недостающих дней. Подбор дат различает календарные дни отдыха и дни отпуска, сравнивает разницу в доходе и раскрывает расчёт по работодателям. Черновики можно редактировать и подтверждать. [Отчёт по расчётам](docs/universal-income-vacations/STAGE3-CALC-REPORT.md)
+- Подписанный APK **1.0.63** (`versionCode 63`) опубликован с того же merge-коммита. Подпись проверена через `apksigner`, сертификат совпадает с APK 1.0.62. [Скачать APK](https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk) · [Сборка Android](https://github.com/SofaLeya/schitalochka/actions/runs/47444297622)
+- `version.txt`, HTML и service worker на Pages указывают на `8d27c17`. В браузерной проверке на опубликованных файлах обновление веб-версии сохранило данные. С тестовым мостом Android и данными GitHub Releases сборка 62 получила ссылку на 63, а для 63 предложение обновиться отсутствовало.
+
 ## Выпуск PR #85 от 04.12.2026
 - Влит в `main` merge-коммитом `e1e532745d528863b98186470ca054245f03fb04` (голова интеграции `21d6b1f`). История сохранена. PR #84 закрыт как вошедший в этот интеграционный PR. На merge-коммите прошли все **470** тестов и выкладка Pages. `version.txt` и service worker содержат SHA веб-сборки. [PR #85](https://github.com/SofaLeya/schitalochka/pull/85) · [CI и Pages](https://github.com/SofaLeya/schitalochka/actions/runs/47351151012)
 - Компактная форма траты и уточнённая история мультиоплаты (`ux/expense-history-compact`): сумма покупки и «В план дня» разделены; «со свободных денег» только при planSpend≠live (не из‑за возврата).
 - После явной раскладки «По плану» с остатком на жизнь (occ `mode:part` + `surplusPolicy:life`) монстрик не предлагает отложить ещё в этой выплате; формула `payPraiseSpare` без изменений. Голый `mode:part` / `surplusPolicy:rules` tip не глушат. Два работодателя в один день и следующая дата выплаты покрыты тестами.
-- Подписанный APK **1.0.62** (сборка 62) выпущен с того же merge-коммита. Сертификат совпадает со сборкой 61. [Скачать APK](https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk) · [Сборка Android](https://github.com/SofaLeya/schitalochka/actions/runs/47352081694)
+- Подписанный APK **1.0.62** (сборка 62) выпущен с того же merge-коммита. Сертификат совпадает со сборкой 61. [Сборка Android](https://github.com/SofaLeya/schitalochka/actions/runs/47352081694)
 
 ## Предыдущий выпуск · PR #83
 - Влит в `main` merge-коммитом `00e4bd3fa39fd8c8f520fd7aa256cdf92b212f72`. На этом коммите прошли все 465 тестов и выкладка Pages. [CI и Pages](https://github.com/SofaLeya/schitalochka/actions/runs/47337128515)
@@ -50,7 +56,7 @@
 
 ## Следующие задачи
 1. Архитектурный рефакторинг index.html → модули/TypeScript (см. прежний план). Не смешивать с новой функциональностью.
-2. Этап 3 интерфейса доходов и отпусков только после отдельного согласования. Дальнейшие пункты аудита `docs/ui-audit/REPORT.md` обсуждаются отдельно.
+2. Дальнейшие пункты аудита `docs/ui-audit/REPORT.md` обсуждаются отдельно.
 
 ## Инварианты и проверка
 - localStorage `podkopka-v1`: не менять схему без миграции. Не коммитить реальные суммы и `android/local.properties`.

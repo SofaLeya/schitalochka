@@ -153,7 +153,8 @@ test('VX3-5: manual leave balance survives year switch; UI year/actions present'
     const balAfter = S.incomes[0].source.leaveBalance;
     vacYearSet(2027);
     tab = 'plan'; itab = 'vac'; save(); render();
-    const label = Array.from(document.querySelectorAll('.fine')).some(el => /общий пул/.test(el.textContent || ''));
+    const help = Array.from(document.querySelectorAll('.vac-help')).find(el => /независимо от года/.test(el.textContent));
+    const label = !!help && !help.open && help.querySelector('summary').textContent === 'Как считаются дни';
     return {
       rem27: a27.remaining,
       avail27: a27.available,
@@ -298,4 +299,74 @@ test('VX3-8: year totals clip at year boundary; unique charged days', async ({ p
   expect(r.sumClips).toBe(r.full);
   expect(r.show27).toBe(true);
   expect(r.show26).toBe(true);
+});
+
+test('VX3-9: два работодателя, нехватка дней и сравнение на 320 px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await probe(page, () => {
+    T = '2027-03-15';
+    Object.assign(S, {
+      rucal: {}, entries: [], leaveLog: [], periods: [], ui: { vacYear: 2027 },
+      onb: 1, setup: 1, demo: false, simple: false,
+      accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 0 }],
+      incomes: ['Маяк', 'Вектор'].map((name, i) => ({
+        id: 'emp' + i, name, day: 25, source: {
+          kind: 'tk', planMode: 'auto', freq: 'twice', basis: 'month', amount: i ? 48000 : 100000,
+          net: true, start: '2026-01-01', dates: [25, 10], method: 'days', days: [1, 2, 3, 4, 5],
+          hours: 8, share: 40, calendar: 'ru', restPolicy: 'paidLeave', leaveDaysYear: 28, leaveBalance: 39,
+        },
+      })),
+    });
+    closeSheet(true);
+    tab = 'plan'; itab = 'vac'; render();
+  });
+  await page.locator('[data-a=vacAdd]').click();
+  await page.fill('#vac_f', '2027-06-14');
+  await page.fill('#vac_t', '2027-06-20');
+  const preview = page.locator('#vac_prev');
+  await expect(preview.locator('.vac-leave-row')).toHaveCount(2);
+  await expect(preview.locator('.vac-leave-row').filter({ hasText: '39 → 32 дн.' })).toHaveCount(2);
+  await expect(preview).toContainText('7 календ. дн. отдыха · 7 дн. из отпуска');
+  const footer = page.locator('.vac-edit .stickb');
+  async function checkFooter() {
+    expect(await footer.evaluate(el => {
+      const r = el.getBoundingClientRect(), sheet = el.closest('.sheet');
+      return r.bottom <= innerHeight && r.top >= 0 && sheet.scrollWidth <= sheet.clientWidth &&
+        [...el.children].every(button => button.getBoundingClientRect().height >= 44);
+    })).toBe(true);
+  }
+  await checkFooter();
+  await preview.getByText('Как посчитано').click();
+  await expect(preview.getByText('Зарплата без отпуска')).toBeVisible();
+  await checkFooter();
+  await page.locator('[data-a=vacSaveDraft]').click();
+  await expect(page.locator('.vac-balance .vac-stat').filter({ hasText: '39' })).toHaveCount(2);
+  await page.locator('[data-a=vacMore]').click();
+  await page.locator('[data-a=vacEdit]').click();
+  await page.fill('#vac_t', '2027-08-05');
+  await expect(preview.getByText(/не хватает/)).toHaveCount(2);
+  await page.getByRole('button', { name: 'Закрыть форму отпуска' }).click();
+  await page.locator('[data-a=vacMore]').click();
+  await expect(page.locator('#ov h3')).toContainText('14 – 20 июня');
+  await page.locator('[data-a=vacConfirm]').click();
+  await expect(page.locator('.vac-balance .vac-stat').filter({ hasText: '32' })).toHaveCount(2);
+  await page.locator('.vac-page [data-a=perDel]').click();
+  await expect(page.locator('.vac-balance .vac-stat').filter({ hasText: '39' })).toHaveCount(2);
+
+  await page.locator('[data-a=vacPick]').click();
+  await page.fill('#vac_pick_days', '7');
+  await page.locator('[data-a=vacPickWholeYear]').click();
+  await expect(page.locator('#vac_pick_months [aria-pressed=true]')).toHaveCount(12);
+  await page.getByRole('button', { name: 'Мин. потери' }).click();
+  await page.getByRole('button', { name: 'Сравнить' }).click();
+  const results = page.locator('#vac_pick_res');
+  await expect(results.locator('.vac-result')).toHaveCount(8);
+  await expect(results.locator('[data-diff=gain]').first()).toHaveText(/^\+/);
+  const first = results.locator('.vac-result').first();
+  await first.getByText('По работодателям').click();
+  await expect(first.getByText('Зарплата с отпуском', { exact: true })).toHaveCount(2);
+  await expect(first.getByText('Маяк', { exact: true })).toBeVisible();
+  await expect(first.getByText('Вектор', { exact: true })).toBeVisible();
+  await first.getByRole('button', { name: 'В черновик' }).click();
+  await expect(page.locator('.vac-period-main')).toContainText('черновик');
 });

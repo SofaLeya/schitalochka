@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { startIncome, continueIncome } = require('./helpers/income-editor');
 
 async function probe(page, scenario) {
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
@@ -68,7 +69,7 @@ test('monthly salary without shift: Dec 10 and Jan 10; with shift: Dec 10 and De
   expect(x.afterPay.decLeft.some(r => r[1] === '2027-01')).toBe(false);
 });
 
-test('income form: always-visible shift toggle, collapsed taxes, preview shows original date', async ({ page }) => {
+test('income wizard: visible shift settings and preview shows original date', async ({ page }) => {
   await probe(page, () => {
     T = '2026-12-01';
     S.rucal = {};
@@ -79,23 +80,25 @@ test('income form: always-visible shift toggle, collapsed taxes, preview shows o
     sh = { id: null, k: 'i', d: { name: '', day: '', amt: '' } };
     incomeSourceSheet();
   });
+  await startIncome(page);
+  await expect(page.locator('#is_kind')).toBeVisible();
+  await expect(page.locator('#is_taxmode')).toBeVisible();
+  await expect(page.locator('#is_taxbox')).toBeHidden();
+  await page.fill('#is_name', 'Зарплата');
+  await page.fill('#is_amount', '1200');
+  await continueIncome(page);
+  await page.selectOption('#is_freq', 'monthly');
+  await page.fill('#is_first', '10');
+  await page.locator('.income-date-options summary').click();
   await expect(page.locator('#is_shiftbox')).toBeVisible();
   await expect(page.locator('#is_shiftbox')).toContainText('Если день выплаты — выходной или праздник');
   await expect(page.locator('#is_shifthint')).toContainText('Деньги ожидаются в указанную дату');
-  await expect(page.locator('#is_kind')).toBeVisible();
+  await page.locator('#income-part-extras summary').click();
   await expect(page.locator('#is_planMode')).toBeVisible();
-  await expect(page.locator('#is_advanced')).not.toHaveAttribute('open', /.*/);
-  await expect(page.locator('#is_advanced summary')).toHaveText('Налоги и уточнения');
-  await page.locator('#is_advanced summary').click();
-  await expect(page.locator('#is_taxmode')).toBeVisible();
-  await page.fill('#is_name', 'Зарплата');
-  await page.fill('#is_amount', '1200');
-  await page.selectOption('#is_freq', 'monthly');
-  await page.fill('#is_first', '10');
   await expect(page.locator('#is_preview')).toContainText(/10 декабря/);
   await page.locator('[data-a=isShift][data-v="1"]').click();
   await expect(page.locator('#is_shift')).toBeChecked();
-  await expect(page.locator('#is_shifthint')).toContainText(/календарю России/);
+  await expect(page.locator('#is_shifthint')).toContainText(/по выбранному календарю/i);
   await expect(page.locator('#is_preview')).toContainText(/перенесено с/);
   await expect(page.locator('#is_preview')).toContainText(/30 декабря/);
   await expect(page.locator('#is_info')).toContainText(/две выплаты/);

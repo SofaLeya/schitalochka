@@ -118,7 +118,8 @@ test('income UX: December breakdown, grouped dates, early January, settings and 
   const card = page.getByRole('button', { name: /Маяк/ });
   await expect(card).toContainText(/70\s000 ₽/);
   await card.locator('.income-source-value').click();
-  await expect(page.getByRole('heading', { name: 'Изменить источник дохода' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Маяк', exact: true })).toBeVisible();
+  await page.locator('[data-a=incomeSection][data-v=pay]').click();
   await expect(page.locator('#is_name')).toHaveValue('Маяк');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Следующий месяц' }).click();

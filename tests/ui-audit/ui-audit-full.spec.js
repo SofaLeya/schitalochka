@@ -4,6 +4,7 @@
  * Артефакты: ui-audit-out/
  */
 const { test, expect } = require('@playwright/test');
+const { startIncome } = require('../helpers/income-editor');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -117,6 +118,7 @@ test.describe('UI audit full', () => {
     await go(page, 'plan', 'p');
     await page.locator('[data-a=newPlan][data-k=i]').click();
     await waitSheetReady(page);
+    await startIncome(page, 'own');
     await page.fill('#is_name', 'Очень длинное название источника дохода фриланс');
     await page.fill('#is_amount', '1234.56');
     await shot(page, path.join(ROOT, 'screens', 'income-currency-closed-360.png'));

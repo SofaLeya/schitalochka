@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { continueIncome, startIncome } = require('./helpers/income-editor');
 async function probe(page, scenario) {
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
@@ -62,21 +63,21 @@ test('guided form links existing salary and previews upcoming payments before sa
    S.incomes=[{id:'advance',name:'ТК · аванс',day:25,amt:57420},{id:'final',name:'ТК · окончаловка',day:10,amt:57420}];
    sh={id:'advance',k:'i',d:{name:'ТК · аванс',day:25,amt:57420}};incomeSourceSheet();
  });
+ await startIncome(page, 'tk');
  await expect(page.locator('#is_calcgroup')).toBeHidden();
  await expect(page.locator('#is_taxbox')).toBeHidden();
  await page.fill('#is_name','ТК');
- await page.locator('#is_advanced summary').click();
- await page.selectOption('#is_kind','tk');
  await page.selectOption('#is_basis','month');
  await page.fill('#is_amount','132000');
  await page.selectOption('#is_taxmode','gross');
  await expect(page.locator('#is_taxbox')).toBeVisible();
+ await page.fill('#is_tax','13');
+ await continueIncome(page);
  await page.selectOption('#is_freq','twice');
  await expect(page.locator('#is_calcgroup')).toBeVisible();
  await page.selectOption('#is_link','final');
  await expect(page.locator('#is_second')).toHaveValue('10');
- await page.locator('#is_advanced summary').click();
- await expect(page.locator('#is_start')).toBeHidden();
+ await expect(page.locator('#is_start')).toBeVisible();
  await expect(page.locator('#is_preview')).toContainText(/51\s*678/);
  await expect(page.locator('#is_preview')).toContainText(/63\s*162/);
  await page.locator('#fm button[type=submit]').click();
@@ -89,8 +90,10 @@ test('simple weekly payment form hides payroll settings and previews the schedul
    T='2026-11-25';S.incomes=[];S.entries=[];S.recur=[];S.rules=[];
    sh={id:null,k:'i',d:{name:'',day:'',amt:''}};incomeSourceSheet();
  });
+ await startIncome(page, 'side');
  await page.fill('#is_name','Подработка');
  await page.fill('#is_amount','1500');
+ await continueIncome(page);
  await page.selectOption('#is_freq','weekly');
  await expect(page.locator('#is_start')).toBeVisible();
  await expect(page.locator('#is_datesbox')).toBeHidden();
@@ -185,8 +188,10 @@ test('simple mode can configure income sources without enabling payments tab',as
  await expect(page.locator('#pd_in')).toHaveValue('10, 25');
  await page.locator('[data-a="editIncomeCalendar"]').click();
  await page.locator('#ov [data-a="newPlan"][data-k="i"]').click();
+ await startIncome(page);
  await page.fill('#is_name','Работа');
  await page.fill('#is_amount','1000');
+ await continueIncome(page);
  await page.selectOption('#is_freq','weekly');
  await page.locator('#fm button[type=submit]').click();
  await expect(page.locator('#ov h3')).toContainText('Источники дохода');
@@ -239,15 +244,19 @@ test('monthly completed payments are collapsed, and extra planning prioritizes s
 });
 test('new income form shows basic questions and keeps advanced options available',async ({page})=>{
  await probe(page,()=>{sh={id:null,k:'i',d:{name:'',day:'',amt:''}};incomeSourceSheet()});
+ await expect(page.getByRole('heading', { name: 'Откуда получаешь деньги?' })).toBeVisible();
+ await startIncome(page, 'other');
  await expect(page.locator('#is_name')).toBeVisible();
  await expect(page.locator('#is_amount')).toBeVisible();
- await expect(page.locator('#is_freq')).toBeVisible();
  await expect(page.locator('#is_kind')).toBeVisible();
- await expect(page.locator('#is_planMode')).toBeVisible();
- await page.locator('#is_advanced summary').click();
  await expect(page.locator('#is_taxmode')).toBeVisible();
+ await page.fill('#is_name', 'Доход');
  await page.selectOption('#is_taxmode','gross');
  await expect(page.locator('label[for=is_amount]')).toContainText('До налогов');
+ await continueIncome(page);
+ await expect(page.locator('#is_freq')).toBeVisible();
+ await page.locator('#income-part-extras summary').click();
+ await expect(page.locator('#is_planMode')).toBeVisible();
  await page.selectOption('#is_freq','weekly');
  await expect(page.locator('#is_start')).toBeVisible();
 });

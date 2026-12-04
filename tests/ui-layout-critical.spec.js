@@ -3,6 +3,7 @@
  * Полный визуальный аудит: tests/ui-audit/ + workflow ui-audit.yml
  */
 const { test, expect } = require('@playwright/test');
+const { startIncome, continueIncome } = require('./helpers/income-editor');
 const {
   seed, go, box, pageOverflowX, sheetOverflowX, MIN_AMOUNT_W, waitSheetReady,
 } = require('./helpers/ui-audit');
@@ -19,6 +20,7 @@ async function openIncome(page) {
   await seed(page, () => { S.incomes = []; });
   await go(page, 'plan', 'p');
   await page.locator('[data-a=newPlan][data-k=i]').click();
+  await startIncome(page);
   await expect(page.locator('#is_amount')).toBeVisible();
   await waitSheetReady(page);
 }
@@ -106,8 +108,10 @@ test.describe('UI layout critical', () => {
     await openIncome(page);
     await page.fill('#is_name', 'Фриланс длинное название');
     await page.fill('#is_amount', '1234.56');
+    await continueIncome(page);
     await page.selectOption('#is_freq', 'monthly');
     await page.fill('#is_first', '15');
+    await page.locator('[data-a=incomeBack]').click();
     await assertCurOverlay(page, '#is_amount', '[data-a=isCurShow]', '#is_curlist');
     await expect(page.locator('#is_name')).toHaveValue('Фриланс длинное название');
     await expect(page.locator('#is_amount')).toHaveValue('1234.56');

@@ -4220,7 +4220,8 @@ function payDayEarmarkedLive(d){
     var transferred=payDayTransferredLive(day,period,occ);
     var leftOnLive=Math.max(0,liveAmt-transferred);
     if(!(leftOnLive>0))return;
-    if(pref.mode==='all'||payAllSave(day)){mark+=leftOnLive;return}
+    /* Только итоговый pref (occ→src→day→payAllSave). Не OR с сырым payAllSave — иначе day-флаг перебьёт part у источника/выплаты. */
+    if(pref.mode==='all'){mark+=leftOnLive;return}
     var pend=S.rules.filter(function(rule){return +rule.day===day&&accById(rule.acc)&&!isLiveId(rule.acc)&&!ruleDone(rule,period)&&ruleOn(rule)})
       .reduce(function(a,rule){return a+(ruleCap(rule)||0)},0);
     if(pend>0)mark+=Math.min(leftOnLive,pend);
@@ -6706,6 +6707,7 @@ function expenseFunding(d,total,old){
     var pr=+amounts[primary.id];
     if(!Number.isFinite(pr)||pr<0)errors.push('Проверь сумму основного источника');
     else if(pr===0)errors.push('Сумма источника должна быть больше нуля');
+    else if(Math.round(pr*fx.rate*100)>needed)errors.push('Сумма основного источника больше покупки');
   }
   if(manual&&explicitExtra>needed)errors.push('Суммы источников больше покупки');
   var left=needed,parts=[];
@@ -6773,7 +6775,11 @@ function fundingValidateDraft(d,total,old){
   if(plan.chosen&&plan.missing>0)errs.push('Не хватает '+fundingMoney(plan.missing));
   if(plan.chosen&&plan.parts.length){
     var seen={};plan.parts.forEach(function(p){if(seen[p.acc])errs.push('Счёт выбран дважды');seen[p.acc]=1});
-    var probe={type:'e',amt:Math.round(plan.parts.reduce(function(s,p){return s+p.amt},0)*100)/100,acc:plan.parts[0].acc,funding:plan.parts};
+    /* Сравниваем Σ funding.amt с исходной суммой покупки в базе (не с суммой самих частей). */
+    var fx=entryFx(d,total,old),wantBase=Math.round(total*fx.rate*100)/100;
+    var partsSum=Math.round(plan.parts.reduce(function(s,p){return s+p.amt},0)*100)/100;
+    if(plan.missing===0&&partsSum!==wantBase)errs.push('Распределение не сходится с суммой покупки');
+    var probe={type:'e',amt:wantBase,acc:plan.parts[0].acc,funding:plan.parts};
     if(plan.missing===0&&!validFunding(probe))errs.push('Распределение не сходится с суммой покупки');
   }
   return {ok:!errs.length,errors:errs,plan:plan};

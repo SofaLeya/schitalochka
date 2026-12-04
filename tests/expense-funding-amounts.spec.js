@@ -192,6 +192,39 @@ test('мультивалютность: nat в валюте счёта', async (
   expect(r.usd.nat).toBeLessThanOrEqual(10);
 });
 
+test('validate: Σ частей vs сумма покупки; явный primary не больше покупки', async ({ page }) => {
+  await open(page);
+  const r = await page.evaluate(() => {
+    const api = __efa.api();
+    const ok = api.validate({
+      type: 'e', acc: 'main', fundingAccounts: ['beauty'], fundingAmounts: { beauty: 3000 }, date: __efa.T()
+    }, 5000, null);
+    const primaryOver = api.validate({
+      type: 'e', acc: 'main', fundingAccounts: ['beauty'], fundingAmounts: { main: 6000, beauty: 100 }, date: __efa.T()
+    }, 5000, null);
+    /* Старый баг: probe.amt=Σparts всегда сходился сам с собой. Нужно сравнение с total покупки. */
+    const parts = [
+      { acc: 'main', amt: 100, nat: 100, cur: 'RUB' },
+      { acc: 'beauty', amt: 100, nat: 100, cur: 'RUB' }
+    ];
+    const partsSum = Math.round(parts.reduce((s, p) => s + p.amt, 0) * 100) / 100;
+    const selfConsistent = __efa.valid({ type: 'e', amt: partsSum, acc: 'main', funding: parts });
+    const vsPurchase = __efa.valid({ type: 'e', amt: 5000, acc: 'main', funding: parts });
+    return {
+      ok: ok.ok, rem: ok.plan.primaryRemainder,
+      primaryOverOk: primaryOver.ok,
+      primaryOverErr: primaryOver.errors,
+      selfConsistent, vsPurchase
+    };
+  });
+  expect(r.ok).toBe(true);
+  expect(r.rem).toBe(2000);
+  expect(r.primaryOverOk).toBe(false);
+  expect(r.primaryOverErr.some(e => /основного источника больше покупки/i.test(e))).toBe(true);
+  expect(r.selfConsistent).toBe(true);
+  expect(r.vsPurchase).toBe(false);
+});
+
 test('бэкап и merge сохраняют funding', async ({ page }) => {
   await open(page);
   const r = await page.evaluate(() => {

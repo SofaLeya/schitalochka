@@ -124,6 +124,30 @@ test('два работодателя: prefs источника/выплаты, 
   expect(s.earm).toBe(35000);
 });
 
+test('payAllSave(day) не перебивает mode=part у источника', async ({ page }) => {
+  const T = todayIso();
+  const day = +T.slice(8);
+  const ym = T.slice(0, 7);
+  await open(page, baseState(T, {
+    dayLimit: 100,
+    accounts: [
+      { id: 'main', name: 'Основная', type: 'main', start: 40000 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ],
+    payAllSave: { [day]: 'rules' },
+    incomes: [{ id: 'jobPart', name: 'Подработка', amt: 20000, day, acc: 'main' }],
+    rules: [{ id: 'r1', name: 'В подушку', amt: 3000, day, acc: 'pig' }],
+    payoutPrefs: { ['src:jobPart']: { mode: 'part' } },
+    entries: [
+      { id: 'ip', type: 'i', amt: 20000, cat: 'salary', date: T, note: 'Подработка', acc: 'main', iid: 'jobPart', payYm: ym }
+    ]
+  }));
+  const s = await page.evaluate(() => window.__pps.snap());
+  expect(s.got).toBe(true);
+  // Источник part при day allSave: earmark только pending rules 3000, не вся выплата
+  expect(s.earm).toBe(3000);
+});
+
 test('без дневного плана — не предлагаем', async ({ page }) => {
   const T = todayIso();
   await open(page, baseState(T, {

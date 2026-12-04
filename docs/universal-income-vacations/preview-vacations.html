@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="ru" class="cheer">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Считалочка — превью: Отпуска (этап 3 UX)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
+<style>
+:root{
+  --bg:#140a2c;--surface:#211145;--surface2:#301a5e;--ink:#f6f0ff;--muted:#c9b6f2;--line:#3d2670;
+  --accent:#b18cff;--accent-ink:#1a0b3a;--in:#6fe3b0;--out:#ff8fa3;--warn:#f0c674;
+  --warn-bg:#41351a;--good-bg:#173a33;color-scheme:dark;
+  --font:'Onest',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.4;
+  padding:0 16px calc(96px + 24px + env(safe-area-inset-bottom,0px));font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#app{max-width:480px;margin:0 auto;display:flex;flex-direction:column;gap:12px;padding-block:12px 16px}
+h1,h2,h3,p{margin:0}
+.banner{background:var(--warn-bg);border-radius:14px;padding:10px 12px;font-size:12.5px;color:var(--warn)}
+.top{display:flex;align-items:center;gap:8px}
+.top h1{font-size:18px;font-weight:800;flex:1}
+.card{background:var(--surface);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card h2{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.fine{font-size:12.5px;color:var(--muted)}
+.row{display:flex;align-items:center;gap:10px;min-width:0}
+.row .grow{flex:1;min-width:0}
+.row .t{font-weight:600;overflow-wrap:anywhere}
+.row .s{font-size:12.5px;color:var(--muted)}
+.amt{font-weight:700;white-space:nowrap}
+.amt.in{color:var(--in)}.amt.out{color:var(--out)}
+.list .row{padding-block:9px;border-top:1px solid var(--line)}
+.list .row:first-child{border-top:0}
+.seg{display:flex;background:var(--surface2);border-radius:12px;padding:3px;gap:3px;flex-wrap:wrap}
+.seg button{flex:1;padding:8px 4px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--muted);min-width:0}
+.seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:7px 10px;border-radius:999px;background:var(--surface2);font-size:12.5px;font-weight:600;color:var(--muted)}
+.chip.on{background:var(--accent);color:var(--accent-ink)}
+.btn{background:var(--accent);color:var(--accent-ink);border-radius:12px;padding:11px 14px;font-weight:700;text-align:center}
+.btn.ghost{background:var(--surface2);color:var(--ink)}
+.btn.sm{padding:7px 11px;font-size:13px;border-radius:10px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns .btn{flex:1;min-width:0}
+.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--surface2);border-radius:12px;padding:10px;min-width:0}
+.stat .lbl{display:block;font-size:11.5px;color:var(--muted)}
+.stat b{display:block;font-size:15px;font-weight:800;margin-top:3px;overflow-wrap:anywhere}
+.pill{display:inline-flex;padding:3px 8px;border-radius:999px;background:var(--surface2);font-size:11.5px;color:var(--muted)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.good{background:var(--good-bg);color:var(--in)}
+.pill.draft{background:#3a2a58;color:#e2d4ff}
+.cal{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.cal .m{background:var(--surface2);border-radius:10px;padding:8px 6px;text-align:center;font-size:11.5px}
+.cal .m b{display:block;font-size:13px;margin-top:2px}
+.cal .m.on{outline:1.5px solid var(--accent)}
+.cal .m.has{background:color-mix(in srgb,var(--accent) 22%,var(--surface2))}
+.f{display:flex;flex-direction:column;gap:5px}
+.f label{font-size:12.5px;font-weight:600;color:var(--muted)}
+.f select,.f input{background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;min-width:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chk{display:flex;align-items:flex-start;gap:8px;font-size:13.5px;padding:6px 0}
+.chk input{margin-top:3px;accent-color:var(--accent)}
+.block{background:var(--surface2);border-radius:12px;padding:10px 12px}
+.block summary{cursor:pointer;font-weight:650;font-size:14px;list-style:none;display:flex;justify-content:space-between;gap:8px}
+.block summary::after{content:'▾';color:var(--muted);font-size:12px}
+.block[open] summary::after{content:'▴'}
+.block .inner{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.ov{position:fixed;inset:0;background:rgba(10,6,20,.72);z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.ov[hidden]{display:none!important}
+.sheet{background:var(--bg);width:100%;max-width:480px;height:min(92dvh,calc(100% - 16px));
+  border-radius:22px 22px 0 0;display:flex;flex-direction:column;min-height:0;overflow:hidden;box-shadow:0 -8px 40px rgba(0,0,0,.45)}
+.sheet-head{flex:none;padding:14px 16px 8px;position:relative}
+.sheet-head::before{content:'';position:absolute;left:50%;top:8px;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:var(--muted);opacity:.55}
+.sheet-head h3{font-size:18px;font-weight:800;padding-top:10px;margin:0}
+.sheet-body{flex:1;min-height:0;overflow-y:auto;padding:4px 16px 12px;display:flex;flex-direction:column;gap:12px}
+.sheet-foot{flex:none;padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line);display:flex;gap:8px}
+.sheet-foot .btn{flex:1}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);
+  padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));z-index:5}
+.tabs>div{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);align-items:center}
+.tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--muted);padding:4px 0}
+.tabs button.on{color:var(--accent)}
+.tabs .plus{width:52px;height:52px;border-radius:16px;background:var(--accent);color:var(--accent-ink);margin:-18px auto 0;display:grid;place-items:center;font-size:26px;font-weight:700}
+.scen{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.scen button{padding:9px 8px;border-radius:12px;background:var(--surface2);font-size:12px;font-weight:600;color:var(--muted);text-align:left}
+.scen button.on{background:var(--accent);color:var(--accent-ink)}
+.note-prev{font-size:11.5px;color:var(--muted)}
+@media (max-width:360px){.seg button{font-size:11.5px}.cal{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="tabs" id="tabs" aria-label="Навигация"></div>
+<div class="ov" id="ov" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<script>
+(function(){
+  /* Обезличенное UX-превью этапа 3. ?scene=main|add|pick|detail|bal|year
+     Производственный index.html не меняется. */
+  var q=new URLSearchParams(location.search);
+  var scene=q.get('scene')||'main';
+  var year=+(q.get('year')||2027);
+  var MONTHS=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+  var money=function(n){n=Math.round(+n||0);var s=Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g,' ');return (n<0?'−':'')+s+' ₽'};
+  var emp=[
+    {id:'a',name:'Работодатель A',avail:39,planned:18,remaining:21,norm:28,manual:true},
+    {id:'b',name:'Работодатель B',avail:22,planned:7,remaining:15,norm:28,manual:false}
+  ];
+  var periods=[
+    {id:'v1',from:'2027-04-05',to:'2027-04-11',status:'planned',kind:'vac',chg:7,pay:22400,wo:28600,with:21400,diff:15200,emps:['a','b'],payDate:'2027-04-02'},
+    {id:'v2',from:'2027-06-14',to:'2027-06-20',status:'planned',kind:'vac',chg:7,pay:22400,wo:9800,with:7800,diff:20400,emps:['a','b'],payDate:'2027-06-09',approx:true},
+    {id:'vd',from:'2027-10-18',to:'2027-10-24',status:'draft',kind:'vac',chg:7,pay:22400,wo:28600,with:21400,diff:15200,emps:['a'],payDate:'2027-10-14'}
+  ];
+  var pickOpts=[
+    {id:'p1',from:'2027-05-03',to:'2027-05-16',rest:14,chg:10,pay:32000,wo:45000,with:28000,diff:15000,crit:'loss',note:'Мин. потери'},
+    {id:'p2',from:'2027-06-12',to:'2027-06-28',rest:17,chg:10,pay:32000,wo:45000,with:24000,diff:11000,crit:'rest',note:'Макс. отдых'},
+    {id:'p3',from:'2027-08-16',to:'2027-08-29',rest:14,chg:10,pay:32000,wo:45000,with:26500,diff:13500,crit:'mix',note:'Компромисс'}
+  ];
+  var state={year:year,scene:scene,pickCrit:'mix',pickMonths:{'2027-05':1,'2027-06':1,'2027-08':1},pickEmps:{a:1,b:1},pickNeed:10,addKind:'vac',addEmps:{a:1,b:1}};
+
+  function closeSheet(){document.getElementById('ov').hidden=true}
+  function openSheet(html){
+    var sh=document.getElementById('sheet');
+    sh.innerHTML=html;
+    document.getElementById('ov').hidden=false;
+  }
+  function setScene(s){state.scene=s;history.replaceState(null,'','?scene='+s+(state.year!==2027?'&year='+state.year:''));render()}
+
+  function yearSeg(){
+    return '<div class="seg" role="group" aria-label="Год">'+[2026,2027,2028].map(function(y){
+      return '<button type="button" data-a="year" data-v="'+y+'" class="'+(state.year===y?'on':'')+'">'+y+'</button>';
+    }).join('')+'</div>';
+  }
+  function tabsHtml(){
+    return '<div>'+
+      '<button type="button"><span>👛</span>Кошелёк</button>'+
+      '<button type="button"><span>📜</span>История</button>'+
+      '<button type="button" class="plus" aria-label="Добавить">+</button>'+
+      '<button type="button"><span>📊</span>Анализ</button>'+
+      '<button type="button" class="on"><span>📅</span>Платежи</button></div>';
+  }
+
+  function balCard(){
+    return '<div class="card"><h2>Остатки дней · '+state.year+'</h2>'+
+      emp.map(function(e){
+        return '<div class="row" style="align-items:flex-start"><div class="grow"><div class="t" style="font-size:14px">'+e.name+'</div>'+
+          '<div class="s">доступно '+e.avail+' · план '+e.planned+' · осталось '+e.remaining+' · норма '+e.norm+'/год'+(e.manual?' · ручной':'')+'</div></div>'+
+          '<button type="button" class="btn ghost sm" data-a="balEdit" data-id="'+e.id+'">✎</button></div>';
+      }).join('')+
+      '<p class="fine" style="margin:0">Праздники ст. 112 не списываются. Ручной остаток хранится по годам.</p></div>';
+  }
+
+  function nearCard(){
+    var n=periods.find(function(p){return p.status==='planned'});
+    return '<div class="card"><h2>Ближайший</h2>'+
+      '<div class="row"><div class="grow"><div class="t">'+n.from.slice(8)+'.'+n.from.slice(5,7)+' – '+n.to.slice(8)+'.'+n.to.slice(5,7)+'</div>'+
+      '<div class="s">спис. '+n.chg+' дн. · отпускные ≈ '+money(n.pay)+'</div></div>'+
+      '<button type="button" class="btn sm ghost" data-a="detail" data-id="'+n.id+'">Подробнее</button></div></div>';
+  }
+
+  function yearCal(){
+    var has={4:1,6:1,10:1};
+    return '<div class="card"><h2>Календарь отдыха · '+state.year+'</h2><div class="cal">'+
+      MONTHS.map(function(m,i){
+        var on=!!has[i+1];
+        return '<div class="m'+(on?' has':'')+'"><span>'+m+'</span><b>'+(on?'🏖':'·')+'</b></div>';
+      }).join('')+'</div>'+
+      '<div class="statgrid">'+
+      '<div class="stat"><span class="lbl">Отпускные ≈</span><b class="amt in">'+money(44800)+'</b></div>'+
+      '<div class="stat"><span class="lbl">Разница дохода</span><b class="amt">'+money(35600)+'</b></div>'+
+      '<div class="stat"><span class="lbl">Списано</span><b>14 дн.</b></div>'+
+      '<div class="stat"><span class="lbl">Черновики</span><b>1</b></div></div>'+
+      '<p class="fine" style="margin:0">Черновики не в финансовых итогах плана.</p></div>';
+  }
+
+  function periodsList(){
+    var list=periods.filter(function(p){return p.from.slice(0,4)===String(state.year)});
+    return '<div class="card"><h2>Периоды · '+state.year+'</h2><div class="list">'+
+      list.map(function(p){
+        var st=p.status==='draft'?'<span class="pill draft">черновик</span>':'<span class="pill good">запланирован</span>';
+        return '<div class="row" style="align-items:flex-start"><div class="grow"><div class="t">'+p.from.slice(8)+'.'+p.from.slice(5,7)+' – '+p.to.slice(8)+'.'+p.to.slice(5,7)+' · спис. '+p.chg+'</div>'+
+          '<div class="s">'+(p.kind==='vac'?'отпускные '+money(p.pay):'за свой счёт')+' · Δ '+money(p.diff)+'</div>'+
+          '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+st+
+          '<button type="button" class="btn sm ghost" data-a="detail" data-id="'+p.id+'">Подробнее</button></div></div></div>';
+      }).join('')+'</div>'+
+      '<div class="btns"><button type="button" class="btn" data-a="add">Добавить отпуск</button>'+
+      '<button type="button" class="btn ghost" data-a="pick">Подобрать даты</button></div></div>';
+  }
+
+  function mainView(){
+    return '<div class="banner">Превью UX этапа 3 · синтетика · без изменения production UI</div>'+
+      '<div class="top"><h1>Отпуска</h1></div>'+
+      '<div class="seg">'+[['pay','Платежи'],['inc','Доходы'],['vac','Отпуска']].map(function(x){
+        return '<button type="button" class="'+(x[0]==='vac'?'on':'')+'">'+x[1]+'</button>';
+      }).join('')+'</div>'+
+      '<div class="card"><h2>Год</h2>'+yearSeg()+'</div>'+
+      balCard()+nearCard()+periodsList()+yearCal()+
+      '<div class="card"><h2>Сцены превью</h2><div class="scen">'+
+      [['main','Вкладка'],['add','Добавление'],['pick','Подбор'],['detail','Детализация'],['bal','Остаток'],['year','Смена года']].map(function(x){
+        return '<button type="button" data-a="scene" data-v="'+x[0]+'" class="'+(state.scene===x[0]?'on':'')+'">'+x[1]+'</button>';
+      }).join('')+'</div><p class="note-prev">Нижнее меню без изменений. Компакт 320–430 px.</p></div>';
+  }
+
+  function addSheet(){
+    var cal=14,chg=10,wd=8;
+    openSheet(
+      '<div class="sheet-head"><h3>Добавить отпуск</h3></div>'+
+      '<div class="sheet-body">'+
+      '<div class="two"><div class="f"><label>С</label><input type="date" value="2027-06-14"></div>'+
+      '<div class="f"><label>По</label><input type="date" value="2027-06-27"></div></div>'+
+      '<div class="seg">'+[['vac','Оплачиваемый'],['unpaid','За свой счёт']].map(function(x){
+        return '<button type="button" data-a="addKind" data-v="'+x[0]+'" class="'+(state.addKind===x[0]?'on':'')+'">'+x[1]+'</button>';
+      }).join('')+'</div>'+
+      '<div class="f"><span class="fine">Работодатели</span>'+
+      emp.map(function(e){
+        return '<label class="chk"><input type="checkbox" data-a="addEmp" data-id="'+e.id+'" '+(state.addEmps[e.id]?'checked':'')+'> '+e.name+'</label>';
+      }).join('')+'</div>'+
+      '<div class="statgrid">'+
+      '<div class="stat"><span class="lbl">Календарных</span><b>'+cal+'</b></div>'+
+      '<div class="stat"><span class="lbl">Списываемых</span><b>'+chg+'</b></div>'+
+      '<div class="stat"><span class="lbl">Рабочих</span><b>'+wd+'</b></div>'+
+      '<div class="stat"><span class="lbl">Отпускные ≈</span><b class="amt in">'+money(32000)+'</b></div></div>'+
+      '<div class="card" style="padding:10px;gap:6px;background:var(--surface2)"><h2 style="font-size:11px">Остатки до → после</h2>'+
+      emp.filter(function(e){return state.addEmps[e.id]}).map(function(e){
+        return '<div class="row"><div class="grow fine">'+e.name+'</div><span class="fine">'+e.remaining+' → '+(e.remaining-chg)+'</span></div>';
+      }).join('')+'</div>'+
+      '<div class="card" style="padding:10px;gap:6px;background:var(--surface2)"><h2 style="font-size:11px">Финансы до сохранения</h2>'+
+      '<div class="row"><div class="grow fine">Зарплата без</div><span class="amt">'+money(45000)+'</span></div>'+
+      '<div class="row"><div class="grow fine">Зарплата с</div><span class="amt">'+money(28000)+'</span></div>'+
+      '<div class="row"><div class="grow fine">Отпускные ≈</div><span class="amt in">'+money(32000)+'</span></div>'+
+      '<div class="row"><div class="grow fine">Δ дохода</div><span class="amt">'+money(15000)+'</span></div>'+
+      '<p class="fine" style="margin:0"><span class="pill warn">≈</span> оценка · выплата отпускных ~ 11.06</p></div>'+
+      '</div>'+
+      '<div class="sheet-foot"><button type="button" class="btn ghost" data-a="saveDraft">Черновик</button>'+
+      '<button type="button" class="btn" data-a="savePlan">Запланировать</button></div>'
+    );
+  }
+
+  function pickSheet(){
+    var months=['2027-04','2027-05','2027-06','2027-07','2027-08','2027-09','2027-10'];
+    openSheet(
+      '<div class="sheet-head"><h3>Подобрать даты</h3></div>'+
+      '<div class="sheet-body">'+
+      '<div class="f"><label>Списываемых дней</label><input type="number" min="1" max="28" value="'+state.pickNeed+'" data-a="pickNeed"></div>'+
+      '<div class="f"><span class="fine">Месяцы / год</span><div class="chips">'+
+      '<button type="button" class="chip" data-a="pickYear">Весь '+state.year+'</button>'+
+      months.map(function(ym){
+        var on=!!state.pickMonths[ym];
+        return '<button type="button" class="chip'+(on?' on':'')+'" data-a="pickYm" data-v="'+ym+'">'+MONTHS[+ym.slice(5)-1]+'</button>';
+      }).join('')+'</div></div>'+
+      '<div class="f"><span class="fine">Работодатели</span>'+
+      emp.map(function(e){
+        return '<label class="chk"><input type="checkbox" '+(state.pickEmps[e.id]?'checked':'')+' data-a="pickEmp" data-id="'+e.id+'"> '+e.name+'</label>';
+      }).join('')+'</div>'+
+      '<div class="seg">'+[['loss','Мин. потери'],['rest','Макс. отдых'],['mix','Компромисс']].map(function(x){
+        return '<button type="button" data-a="pickCrit" data-v="'+x[0]+'" class="'+(state.pickCrit===x[0]?'on':'')+'">'+x[1]+'</button>';
+      }).join('')+'</div>'+
+      pickOpts.filter(function(o){return state.pickCrit==='mix'||o.crit===state.pickCrit||state.pickCrit==='mix'}).slice(0,3).map(function(o){
+        var mark=o.crit===state.pickCrit||(state.pickCrit==='mix'&&o.crit==='mix');
+        return '<div class="card" style="padding:10px;gap:8px;background:var(--surface2)">'+
+          '<div class="t" style="font-size:14px">'+o.from.slice(8)+'.'+o.from.slice(5,7)+'–'+o.to.slice(8)+'.'+o.to.slice(5,7)+
+          ' · '+o.rest+' дн. '+(mark?'<span class="pill good">'+o.note+'</span>':'')+'</div>'+
+          '<div class="row"><div class="grow fine">Отпускные ≈</div><span class="amt in">'+money(o.pay)+'</span></div>'+
+          '<div class="row"><div class="grow fine">ЗП с / без</div><span class="amt">'+money(o.with)+' / '+money(o.wo)+'</span></div>'+
+          '<div class="row"><div class="grow fine">Δ дохода</div><span class="amt">'+money(o.diff)+'</span></div>'+
+          '<div class="btns"><button type="button" class="btn sm ghost" data-a="pickEmpDetail" data-id="'+o.id+'">По работодателям</button>'+
+          '<button type="button" class="btn sm" data-a="pickChoose" data-id="'+o.id+'">В черновик</button></div></div>';
+      }).join('')+
+      '</div>'+
+      '<div class="sheet-foot"><button type="button" class="btn ghost" data-a="close">Закрыть</button></div>'
+    );
+  }
+
+  function detailSheet(id){
+    var p=periods.find(function(x){return x.id===id})||periods[1];
+    openSheet(
+      '<div class="sheet-head"><h3>Отпуск '+p.from.slice(8)+'.'+p.from.slice(5,7)+' – '+p.to.slice(8)+'.'+p.to.slice(5,7)+'</h3></div>'+
+      '<div class="sheet-body">'+
+      (p.status==='draft'?'<p class="fine"><span class="pill draft">черновик</span> полная оценка есть · в план не входит</p>':'')+
+      (p.approx?'<p class="fine"><span class="pill warn">≈</span> истории мало — оценка по плану оклада</p>':'')+
+      '<div class="row"><div class="grow fine">Списываемых</div><span>'+p.chg+'</span></div>'+
+      '<div class="row"><div class="grow fine">Зарплата без</div><span class="amt">'+money(p.wo)+'</span></div>'+
+      '<div class="row"><div class="grow fine">Зарплата с</div><span class="amt">'+money(p.with)+'</span></div>'+
+      '<div class="row"><div class="grow fine">Отпускные ≈</div><span class="amt in">'+money(p.pay)+'</span></div>'+
+      '<div class="row"><div class="grow fine">Дата отпускных</div><span class="fine">~ '+p.payDate.slice(8)+'.'+p.payDate.slice(5,7)+'</span></div>'+
+      '<div class="row"><div class="grow fine">Δ дохода</div><span class="amt">'+money(p.diff)+'</span></div>'+
+      '<div class="card" style="padding:10px;gap:8px;background:var(--surface2)"><h2 style="font-size:11px">По работодателям</h2>'+
+      emp.filter(function(e){return p.emps.indexOf(e.id)>=0}).map(function(e){
+        return '<details class="block" style="background:var(--surface)"><summary>'+e.name+'</summary><div class="inner">'+
+          '<div class="row"><div class="grow fine">Аванс 20.06</div><span class="amt out">−'+money(2100)+'</span></div>'+
+          '<div class="row"><div class="grow fine">Окончат. 05.07</div><span class="amt out">−'+money(520)+'</span></div>'+
+          '<div class="row"><div class="grow fine">Отпускные ~09.06</div><span class="amt in">'+money(11200)+'</span></div>'+
+          '</div></details>';
+      }).join('')+'</div>'+
+      '<p class="fine">Без двойного списания дней и двойного учёта зарплаты+отпускных.</p>'+
+      '</div>'+
+      '<div class="sheet-foot">'+
+      (p.status==='draft'?'<button type="button" class="btn" data-a="confirm">Подтвердить</button>':'')+
+      '<button type="button" class="btn ghost" data-a="close">Закрыть</button></div>'
+    );
+  }
+
+  function balSheet(id){
+    var e=emp.find(function(x){return x.id===id})||emp[0];
+    openSheet(
+      '<div class="sheet-head"><h3>Остаток · '+e.name+'</h3></div>'+
+      '<div class="sheet-body">'+
+      '<p class="fine">Год '+state.year+' · ручной остаток не сбрасывается при смене года</p>'+
+      '<div class="f"><label>Фактический остаток на начало года</label><input type="number" value="'+e.avail+'"></div>'+
+      '<div class="row"><div class="grow fine">Норма / год</div><span>'+e.norm+'</span></div>'+
+      '<div class="row"><div class="grow fine">Запланировано</div><span>'+e.planned+'</span></div>'+
+      '<div class="row"><div class="grow fine">Останется</div><span>'+e.remaining+'</span></div>'+
+      '</div>'+
+      '<div class="sheet-foot"><button type="button" class="btn ghost" data-a="close">Отмена</button>'+
+      '<button type="button" class="btn" data-a="close">Сохранить</button></div>'
+    );
+  }
+
+  function pickEmpDetail(id){
+    var o=pickOpts.find(function(x){return x.id===id})||pickOpts[0];
+    openSheet(
+      '<div class="sheet-head"><h3>Вариант · по работодателям</h3></div>'+
+      '<div class="sheet-body">'+
+      '<p class="fine">'+o.from+' – '+o.to+' · '+o.note+'</p>'+
+      emp.map(function(e){
+        return '<div class="card" style="padding:10px;gap:6px;background:var(--surface2)"><div class="t" style="font-size:14px">'+e.name+'</div>'+
+          '<div class="row"><div class="grow fine">Отпускные</div><span class="amt in">'+money(o.pay/2)+'</span></div>'+
+          '<div class="row"><div class="grow fine">ЗП с / без</div><span class="amt">'+money(o.with/2)+' / '+money(o.wo/2)+'</span></div>'+
+          '<div class="row"><div class="grow fine">Δ</div><span class="amt">'+money(o.diff/2)+'</span></div></div>';
+      }).join('')+
+      '</div><div class="sheet-foot"><button type="button" class="btn ghost" data-a="pick">Назад</button>'+
+      '<button type="button" class="btn" data-a="pickChoose" data-id="'+o.id+'">В черновик</button></div>'
+    );
+  }
+
+  function render(){
+    document.getElementById('tabs').innerHTML=tabsHtml();
+    document.getElementById('app').innerHTML=mainView();
+    closeSheet();
+    if(state.scene==='add')addSheet();
+    else if(state.scene==='pick')pickSheet();
+    else if(state.scene==='detail')detailSheet('v2');
+    else if(state.scene==='bal')balSheet('a');
+    else if(state.scene==='year'){/* year seg visible on main */}
+  }
+
+  document.addEventListener('click',function(e){
+    var t=e.target.closest('[data-a]');if(!t)return;
+    var a=t.getAttribute('data-a'),v=t.getAttribute('data-v'),id=t.getAttribute('data-id');
+    if(a==='close'){closeSheet();state.scene='main';return}
+    if(a==='scene'){setScene(v);return}
+    if(a==='year'){state.year=+v;render();return}
+    if(a==='add'){state.scene='add';addSheet();return}
+    if(a==='pick'){state.scene='pick';pickSheet();return}
+    if(a==='detail'){state.scene='detail';detailSheet(id);return}
+    if(a==='balEdit'){state.scene='bal';balSheet(id);return}
+    if(a==='addKind'){state.addKind=v;addSheet();return}
+    if(a==='addEmp'){state.addEmps[id]=t.checked?1:0;addSheet();return}
+    if(a==='pickCrit'){state.pickCrit=v;pickSheet();return}
+    if(a==='pickYm'){if(state.pickMonths[v])delete state.pickMonths[v];else state.pickMonths[v]=1;pickSheet();return}
+    if(a==='pickYear'){['2027-04','2027-05','2027-06','2027-07','2027-08','2027-09','2027-10','2027-11','2027-12'].forEach(function(m){state.pickMonths[m]=1});pickSheet();return}
+    if(a==='pickEmp'){state.pickEmps[id]=t.checked?1:0;return}
+    if(a==='pickEmpDetail'){pickEmpDetail(id);return}
+    if(a==='pickChoose'||a==='saveDraft'||a==='savePlan'||a==='confirm'){closeSheet();state.scene='main';render();return}
+  });
+  document.getElementById('ov').addEventListener('click',function(e){if(e.target.id==='ov'){closeSheet();state.scene='main'}});
+
+  render();
+})();
+</script>
+</body>
+</html>

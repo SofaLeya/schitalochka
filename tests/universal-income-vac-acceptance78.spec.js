@@ -156,9 +156,8 @@ test('A78-5: no double salary cut; detail/totals consistent; UI year + detail sh
     S.periods = [S.periods.find(p => p.id === 'v2')];
     T = '2027-06-01'; S.ui.vacYear = 2027; S.simple = false; S.demo = false;
     S.onb = 1; S.setup = 1; S.seenVer = typeof APP_VER !== 'undefined' ? APP_VER : 1;
-    if (typeof closeSheet === 'function') closeSheet();
-    tab = 'plan'; itab = 'vac'; save(); render();
-    if (typeof closeSheet === 'function') closeSheet();
+    closeSheet(true); NAV.sheet = false;
+    tab = 'plan'; itab = 'vac'; render();
     const src = S.incomes.find(x => x.id === 'empA');
     const per = S.periods[0];
     const est = perEstForSource(per, src);
@@ -172,29 +171,32 @@ test('A78-5: no double salary cut; detail/totals consistent; UI year + detail sh
       adjSum, natSum, amtSum, totPay: tot.vacPay,
       doubleCut: adjSum > 0 && sourceUsesPayrollLeave(src.source)
     };
-    window.__a78year = function(y){ vacYearSet(y); };
-    window.__a78more = function(){ vacMoreSheet(S.periods[0].id); };
-    window.__a78inc = function(){ itab = 'inc'; render(); };
-    window.__a78detail = function(){ incMonthDetailSheet(T.slice(0, 7)); };
     return window.__a78logic;
   });
 
-  await expect(page.getByText('доступно 39 · план 7 · осталось 32 · норма 28/год').first()).toBeVisible({ timeout: 8000 });
+  const balance = page.locator('.vac-balance').first();
+  await expect(balance.locator('.vac-stat')).toHaveText('32');
+  await expect(balance.getByText(/В плане 7 дн\./)).toBeVisible();
+  const help = page.locator('.vac-page .vac-help');
+  await expect(help.locator('summary')).toHaveText('Как считаются дни');
+  await help.locator('summary').press('Enter');
+  await expect(help.getByText('Доступно 39 дн. · норма 28 дн. в год').first()).toBeVisible();
+  await help.getByText('Как считаются дни').click();
   await page.screenshot({ path: path.join(shotDir, 'vac-summary-2027.png'), fullPage: true });
 
-  await page.evaluate(() => window.__a78year(2028));
-  await expect(page.getByText('Год 2028').first()).toBeVisible({ timeout: 5000 });
-  await expect(page.getByText('В 2028 нет периодов отдыха').first()).toBeVisible();
+  const year = page.getByRole('group', { name: 'Год', exact: true });
+  await year.getByRole('button', { name: '2028' }).click();
+  await expect(year.getByRole('button', { name: '2028' })).toHaveClass('on');
+  await expect(page.getByText('На этот год отпусков пока нет.')).toBeVisible();
   await page.screenshot({ path: path.join(shotDir, 'vac-year-2028.png'), fullPage: true });
 
-  await page.evaluate(() => window.__a78year(2027));
-  await page.evaluate(() => window.__a78more());
-  await expect(page.getByText('Списываемых дней').first()).toBeVisible({ timeout: 5000 });
+  await year.getByRole('button', { name: '2027' }).click();
+  await page.locator('[data-a="vacMore"][data-id="v2"]').click();
+  await expect(page.locator('#ov .vac-sheet')).toContainText('7 календ. дн. отдыха · 7 дн. из отпуска');
   await page.screenshot({ path: path.join(shotDir, 'vac-detail.png') });
-  await page.evaluate(() => { if (typeof closeSheet === 'function') closeSheet(); });
-
-  await page.evaluate(() => window.__a78inc());
-  await page.evaluate(() => window.__a78detail());
+  await page.locator('#ov').getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await page.locator('[data-a="itab"][data-v="inc"]').click();
+  await page.locator('[data-a="incMonthDetail"]').click();
   await expect(page.getByRole('heading', { name: 'Все выплаты' })).toBeVisible({ timeout: 5000 });
   await page.screenshot({ path: path.join(shotDir, 'inc-detail.png') });
 
@@ -212,30 +214,30 @@ test('A78-6: yearForecastSheet binds yearFc on first open; clicks persist after 
     S.onb = 1; S.setup = 1; S.demo = false; S.simple = false;
     S.ui = { vacYear: 2027 };
     delete S.ui.yearFc;
-    if (typeof closeSheet === 'function') closeSheet();
-    tab = 'plan'; itab = 'inc'; save(); render();
-    if (typeof closeSheet === 'function') closeSheet();
-    window.__openFc = function () { yearForecastSheet(); };
+    closeSheet(true); NAV.sheet = false;
+    tab = 'plan'; itab = 'inc'; render();
     window.__fcState = function () { return S.ui && S.ui.yearFc ? JSON.parse(JSON.stringify(S.ui.yearFc)) : null; };
-    return { missing: !S.ui.yearFc };
   });
-  await page.evaluate(() => window.__openFc());
+  const open = page.locator('.income-actions [data-a="yearForecast"]');
+  await expect(open).toHaveText('Сколько получу за год?');
+  expect(await page.evaluate(() => window.__fcState())).toBeNull();
+  await open.click();
   await expect(page.locator('#year_fc_body')).toBeVisible();
   let st = await page.evaluate(() => window.__fcState());
   expect(st).toBeTruthy();
   expect(st.year).toBe(2027);
 
-  await page.locator('[data-a="yearFcYear"][data-v="2026"]').click({ force: true });
-  await page.locator('[data-a="yearFcExpect"][data-v="expected"]').click({ force: true });
-  await page.locator('[data-a="yearFcRest"][data-v="without"]').click({ force: true });
-  await page.locator('[data-a="yearFcBasis"][data-v="accrual"]').click({ force: true });
+  await page.locator('[data-a="yearFcYear"][data-v="2026"]').click();
+  await page.locator('[data-a="yearFcExpect"][data-v="expected"]').click();
+  await page.locator('[data-a="yearFcRest"][data-v="without"]').click();
+  await page.locator('[data-a="yearFcBasis"][data-v="accrual"]').click();
   st = await page.evaluate(() => window.__fcState());
   expect(st).toMatchObject({ year: 2026, expect: 'expected', rest: 'without', basis: 'accrual' });
   await expect(page.locator('[data-a="yearFcYear"][data-v="2026"].on')).toBeVisible();
   await expect(page.locator('[data-a="yearFcExpect"][data-v="expected"].on')).toBeVisible();
 
-  await page.evaluate(() => { if (typeof closeSheet === 'function') closeSheet(); });
-  await page.evaluate(() => window.__openFc());
+  await page.locator('#ov').getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await open.click();
   st = await page.evaluate(() => window.__fcState());
   expect(st).toMatchObject({ year: 2026, expect: 'expected', rest: 'without', basis: 'accrual' });
   await expect(page.locator('[data-a="yearFcYear"][data-v="2026"].on')).toBeVisible();

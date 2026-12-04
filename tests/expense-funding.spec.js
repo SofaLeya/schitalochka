@@ -9,7 +9,7 @@ const initialAccounts = [
   { id: 'gifts', name: 'Подарки', type: 'save', start: 10 },
 ];
 
-async function openApp(page, { simple = true, accounts = initialAccounts, bank = false, payment = false } = {}) {
+async function openApp(page, { simple = true, accounts = initialAccounts, bank = false, payment = false, entries = [] } = {}) {
   await page.route(url => !/^(localhost|127\.0\.0\.1)$/.test(url.hostname), route => route.abort());
   await page.route('**/index.html', async route => {
     const response = await route.fetch();
@@ -48,18 +48,18 @@ async function openApp(page, { simple = true, accounts = initialAccounts, bank =
     if (!html.includes(marker)) throw Error('Test hook insertion point missing');
     await route.fulfill({ response, body: html.replace(marker, probe + marker) });
   });
-  await page.addInitScript(({ key, simple, accounts, bank, payment }) => {
+  await page.addInitScript(({ key, simple, accounts, bank, payment, entries }) => {
     if (localStorage.getItem(key)) return;
     const t = new Date();
     const date = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
     localStorage.setItem(key, JSON.stringify({
       v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple,
-      cur: 'RUB', accounts, entries: [], dayLimit: 100,
+      cur: 'RUB', accounts, entries: entries.map(entry => ({ ...entry, date })), dayLimit: 100,
       recur: payment ? [{ id: 'bill', amt: 100, name: 'Интернет', cat: 'conn', day: t.getDate(), acc: 'trip' }] : [],
       planFrom: date, incomes: [], rules: [],
       bankQ: bank ? [{ id: 'bank1', type: 'e', amt: 100, note: 'Пятёрочка', raw: 'Покупка 100 ₽ в Пятёрочка', date }] : [],
     }));
-  }, { key: storageKey, simple, accounts, bank, payment });
+  }, { key: storageKey, simple, accounts, bank, payment, entries });
   await page.goto('/index.html');
 }
 
@@ -77,6 +77,37 @@ async function chooseAdditional(page, name) {
   await funding(page).getByRole('button', { name: 'Добрать с другого счёта' }).click();
   await funding(page).getByRole('button', { name }).click();
 }
+
+test('история и форма отдельно показывают сумму покупки и вклад в дневной план', async ({ page }) => {
+  const accounts = initialAccounts.map(a => a.id === 'trip' ? { ...a, name: 'Бьюти' } : a);
+  const entries = [
+    { id: 'salary', type: 'i', cat: 'salary', acc: 'main', amt: 32000 },
+    { id: 'transfer', type: 't', from: 'main', to: 'trip', amt: 3000 },
+    { id: 'ordinary', type: 'e', cat: 'food', acc: 'main', amt: 240 },
+    { id: 'salon', type: 'e', cat: 'beauty', note: 'Салон', acc: 'main', amt: 1390, funding: [
+      { acc: 'main', amt: 890, nat: 890, cur: 'RUB' },
+      { acc: 'trip', amt: 500, nat: 500, cur: 'RUB' },
+    ] },
+  ];
+  await openApp(page, { accounts, entries });
+  await page.locator('.tabs [data-v=hist]').click();
+  const history = page.locator('#hlist');
+  const row = history.locator('[data-id=salon]');
+  await expect(history.locator('[data-id=salary]')).toContainText('32 000 ₽');
+  await expect(history.locator('[data-id=transfer]')).toContainText('Основная карта → Бьюти');
+  await expect(history.locator('[data-id=ordinary]')).not.toContainText('В план дня:');
+  await expect(row).toContainText('Всего 1 390 ₽');
+  await expect(row).toContainText('Основная карта 890 ₽ · Бьюти 500 ₽');
+  await expect(row).toContainText('В план дня: 890 ₽');
+  await row.click();
+  await expect(funding(page)).toContainText('В план дня: 890 ₽');
+  await expect(page.locator('#f_fa_0')).toHaveValue('500');
+  await page.fill('#f_note', 'Салон после работы');
+  await submit(page);
+  await expect(row).toContainText('Салон после работы');
+  await expect(row).toContainText('В план дня: 890 ₽');
+  expect((await snapshot(page)).entries.find(e => e.id === 'salon').funding).toEqual(entries[3].funding);
+});
 
 test('одна покупка из трёх источников, редактирование и удаление', async ({ page }) => {
   await openApp(page);

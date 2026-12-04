@@ -3,7 +3,9 @@ const path = require('node:path');
 const { gzipSync } = require('node:zlib');
 
 const root = path.resolve(__dirname, '../../..');
-const app = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const { execFileSync } = require('node:child_process');
+// The approved preview stays reproducible after the implementation lands.
+const app = execFileSync('git', ['show', '7acd22f:index.html'], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
 const main = [...app.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(s => s[1].includes('function payoutSheet('))[1];
 const end = main.indexOf("if(ensureDlForm())try{saveLocal()}");
 if (end < 0) throw new Error('App startup marker missing');

@@ -126,8 +126,6 @@ test('факт < = > обязательств; ручное уменьшение
     __schPayoutDist.mode('part');
     const sel = document.getElementById('po_short');
     if(sel){ sel.value = 'carryNext'; poShortChanged('carryNext'); }
-    const carryRadio = document.querySelector('input[name=po_m][value=carry]');
-    if(carryRadio) carryRadio.checked = true;
     out.conf = __schPayoutDist.confirm();
     return out;
   });
@@ -243,10 +241,11 @@ test('occ part: forecast/life видят остаток; следующая вы
     const inc = ev.find(e => e.kind === 'in' && e.payDay === 5 && e.ym === '2026-12');
     const left = lifePayoutLeft(inc.date, ev);
     const nextMode = resolvePayoutPref(5, 'job', makeOccKey('job', '2027-01', '5')).mode;
-    return {allSave: !!inc.allSave, left, nextMode, amt: inc.amt};
+    return {allSave: !!inc.allSave, left, nextMode, amt: inc.amt, savings: fullPlan().save};
   });
   expect(r.allSave).toBe(false);
   expect(r.left).toBe(749);
+  expect(r.savings).toBe(1987);
   expect(r.nextMode).toBe('all');
 });
 
@@ -431,4 +430,83 @@ test('restore rest; fit→part; part>surplusPolicy=rules; merge3 sync', async ({
   expect(r.earmark).toBe(0);
   expect(r.mergedOcc.mode).toBe('part');
   expect(r.mergedDay.mode).toBe('all');
+});
+
+test('первое открытие 2774/2746: carry и выплаченный излишек учитываются один раз', async ({page}) => {
+  const r = await probe(page, () => {
+    T = '2026-12-04';
+    S = migrate({
+      onb: 1, setup: 1, cur: 'RUB', simple: false, planFrom: '2026-12-01',
+      accounts: [{id:'main',type:'main',start:10000}, ...['a','b','c','d'].map(id => ({id,type:'save',start:0,name:id}))],
+      incomes: [
+        {id:'job',name:'Студия «Маяк»',day:5,amt:2736},
+        {id:'other',name:'Проект',day:18,amt:15000}
+      ],
+      rules: [670,867,75,375].map((amt,i) => ({id:'r'+i,day:5,acc:'abcd'[i],amt})),
+      entries: [], recur: [],
+    });
+    const date = T, ym = '2026-12', occ = payKey(incomeRows(ym).find(x => x.id === 'job'));
+    const carry = {id:'carry',acc:'b',amt:100,from:'2026-11-05',toPayKey:occ,toDate:date};
+    setPayoutPref(dayPrefKey(5), {mode:'all',allRest:'rules'});
+    S.carry = [carry];
+    S.entries = [
+      {id:'received',type:'i',iid:'job',amt:2746,date,acc:'main',cat:'salary',payYm:ym},
+      {id:'done-rule',type:'t',amt:1020,date,from:'main',to:'a',rule:'r0',payYm:ym,payKey:occ}
+    ];
+    const finance = () => {
+      const flow = plannedItems('2026-12-03', 35);
+      return {budget:dayLimit(), balance:balance(), safe:payPraiseSpare(),
+        life:lifePayoutLeft(date,flow), reserved:payDayEarmarkedLive(date), mood:paydayPet().msg, offer:!!paydayPet().tip};
+    };
+    const checkbox = selector => document.querySelector(selector).nextElementSibling.click();
+    const counts = () => ({
+      done: document.querySelectorAll('.po_in[data-done]').length,
+      pendingCarry: document.querySelectorAll('.po_in[data-carry]').length,
+      paidCarry: document.querySelectorAll('.po_in[data-paid-carry][data-done]').length,
+    });
+    const transfers = () => S.entries.filter(e => e.type === 't').map(e => ({id:e.id,amt:e.amt,carry:e.carryRestore?.id}));
+    const before = finance();
+    __schPayoutDist.open(5, ym, true, occ);
+    const first = {totals:__schPayoutDist.totals(), rows:counts(), finance:finance(), transfers:transfers()};
+    __schPayoutDist.mode('part');
+    const beforeCancel = finance();
+    closeSheet(true);
+    __schPayoutDist.open(5, ym, false, occ);
+    const fromApply = __schPayoutDist.totals();
+
+    document.querySelector('.po_in[data-carry]').value = '60';
+    checkbox('.po_in[data-carry]');
+    const afterCheck = {rows:counts(), remainder:S.carry[0].amt};
+    closeSheet(true);
+    __schPayoutDist.open(5, ym, true, occ);
+    const restored = {rows:counts(), totals:__schPayoutDist.totals()};
+    checkbox('.po_in[data-paid-carry]');
+    const afterUncheck = {rows:counts(), amount:S.carry[0].amt, transfers:transfers()};
+    checkbox('.po_in[data-rule=r0]');
+    checkbox('.po_in[data-rule=r0]');
+    __schPayoutDist.confirm();
+    const saved = {transfers:transfers(), finance:finance(), income:S.entries.find(e => e.id === 'received').amt, carry:S.carry.length};
+    __schPayoutDist.open(5, ym, true, occ);
+    const reopened = {rows:counts(), totals:__schPayoutDist.totals()};
+    __schPayoutDist.confirm();
+    return {before,first,beforeCancel,fromApply,afterCheck,restored,afterUncheck,saved,reopened,again:transfers()};
+  });
+  expect(r.first.totals).toMatchObject({inc:2746,sum:2746,life:0,base:2087,shortVisible:false});
+  expect(r.first.rows).toEqual({done:1,pendingCarry:1,paidCarry:0});
+  expect(r.first.finance).toEqual(r.before);
+  expect(r.beforeCancel).toEqual(r.before);
+  expect(r.fromApply.sum).toBe(2746);
+  expect(r.first.transfers).toEqual([{id:'done-rule',amt:1020,carry:undefined}]);
+  expect(r.afterCheck).toEqual({rows:{done:2,pendingCarry:1,paidCarry:1},remainder:40});
+  expect(r.restored).toMatchObject({rows:{done:2,pendingCarry:1,paidCarry:1},totals:{sum:2746,life:0}});
+  expect(r.afterUncheck).toEqual({rows:{done:1,pendingCarry:1,paidCarry:0},amount:100,transfers:r.first.transfers});
+  expect(r.saved.transfers).toHaveLength(5);
+  expect(r.saved.transfers.reduce((sum,e) => sum+e.amt,0)).toBe(2746);
+  expect(r.saved.transfers.filter(e => e.carry === 'carry')).toEqual([expect.objectContaining({amt:100})]);
+  expect(r.saved).toMatchObject({income:2746,carry:0,finance:{balance:10000,budget:r.before.budget,life:0,reserved:0,mood:r.before.mood}});
+  expect(r.before.reserved).toBe(1726);
+  expect(r.before.offer).toBe(false);
+  expect(r.saved.finance.offer).toBe(false);
+  expect(r.reopened).toMatchObject({rows:{done:5,pendingCarry:0,paidCarry:1},totals:{sum:2746,life:0}});
+  expect(r.again).toEqual(r.saved.transfers);
 });

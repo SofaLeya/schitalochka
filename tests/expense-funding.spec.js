@@ -9,7 +9,7 @@ const initialAccounts = [
   { id: 'gifts', name: 'Подарки', type: 'save', start: 10 },
 ];
 
-async function openApp(page, { simple = true, accounts = initialAccounts, bank = false, payment = false } = {}) {
+async function openApp(page, { simple = true, accounts = initialAccounts, bank = false, payment = false, entries = [], rare = [], extra = {} } = {}) {
   await page.route(url => !/^(localhost|127\.0\.0\.1)$/.test(url.hostname), route => route.abort());
   await page.route('**/index.html', async route => {
     const response = await route.fetch();
@@ -23,6 +23,7 @@ async function openApp(page, { simple = true, accounts = initialAccounts, bank =
           category: categoryAnalysis(S.entries), gross: sum(S.entries,'e'), trips: goalPace(accById('trip'))
         };
       },
+      planOf(id){var x=S.entries.find(function(e){return e.id===id});var LK=refLinks();return x?{plan:lifeNetL([x],LK),free:cashLifeAmount(x),day:lifeNet(S.entries.filter(function(e){return e.date===T})),cash:cashPlanSpent(T,T)}:null},
       themes: () => Object.keys(PTHEME),
       backup: () => ydPack(),
       restore: () => migrate(JSON.parse(ydPack()).data),
@@ -48,18 +49,18 @@ async function openApp(page, { simple = true, accounts = initialAccounts, bank =
     if (!html.includes(marker)) throw Error('Test hook insertion point missing');
     await route.fulfill({ response, body: html.replace(marker, probe + marker) });
   });
-  await page.addInitScript(({ key, simple, accounts, bank, payment }) => {
+  await page.addInitScript(({ key, simple, accounts, bank, payment, entries, rare, extra }) => {
     if (localStorage.getItem(key)) return;
     const t = new Date();
     const date = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
-    localStorage.setItem(key, JSON.stringify({
+    localStorage.setItem(key, JSON.stringify(Object.assign({
       v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple,
-      cur: 'RUB', accounts, entries: [], dayLimit: 100,
+      cur: 'RUB', accounts, entries: entries.map(entry => ({ ...entry, date: entry.date || date })), dayLimit: 100,
       recur: payment ? [{ id: 'bill', amt: 100, name: 'Интернет', cat: 'conn', day: t.getDate(), acc: 'trip' }] : [],
-      planFrom: date, incomes: [], rules: [],
+      rare, planFrom: date, incomes: [], rules: [],
       bankQ: bank ? [{ id: 'bank1', type: 'e', amt: 100, note: 'Пятёрочка', raw: 'Покупка 100 ₽ в Пятёрочка', date }] : [],
-    }));
-  }, { key: storageKey, simple, accounts, bank, payment });
+    }, extra)));
+  }, { key: storageKey, simple, accounts, bank, payment, entries, rare, extra });
   await page.goto('/index.html');
 }
 
@@ -77,6 +78,37 @@ async function chooseAdditional(page, name) {
   await funding(page).getByRole('button', { name: 'Добрать с другого счёта' }).click();
   await funding(page).getByRole('button', { name }).click();
 }
+
+test('история и форма отдельно показывают сумму покупки и вклад в дневной план', async ({ page }) => {
+  const accounts = initialAccounts.map(a => a.id === 'trip' ? { ...a, name: 'Бьюти' } : a);
+  const entries = [
+    { id: 'salary', type: 'i', cat: 'salary', acc: 'main', amt: 32000 },
+    { id: 'transfer', type: 't', from: 'main', to: 'trip', amt: 3000 },
+    { id: 'ordinary', type: 'e', cat: 'food', acc: 'main', amt: 240 },
+    { id: 'salon', type: 'e', cat: 'beauty', note: 'Салон', acc: 'main', amt: 1390, funding: [
+      { acc: 'main', amt: 890, nat: 890, cur: 'RUB' },
+      { acc: 'trip', amt: 500, nat: 500, cur: 'RUB' },
+    ] },
+  ];
+  await openApp(page, { accounts, entries });
+  await page.locator('.tabs [data-v=hist]').click();
+  const history = page.locator('#hlist');
+  const row = history.locator('[data-id=salon]');
+  await expect(history.locator('[data-id=salary]')).toContainText('32 000 ₽');
+  await expect(history.locator('[data-id=transfer]')).toContainText('Основная карта → Бьюти');
+  await expect(history.locator('[data-id=ordinary]')).not.toContainText('В план дня:');
+  await expect(row).toContainText('Всего 1 390 ₽');
+  await expect(row).toContainText('Основная карта 890 ₽ · Бьюти 500 ₽');
+  await expect(row).toContainText('В план дня: 890 ₽');
+  await row.click();
+  await expect(funding(page)).toContainText('В план дня: 890 ₽');
+  await expect(page.locator('#f_fa_0')).toHaveValue('500');
+  await page.fill('#f_note', 'Салон после работы');
+  await submit(page);
+  await expect(row).toContainText('Салон после работы');
+  await expect(row).toContainText('В план дня: 890 ₽');
+  expect((await snapshot(page)).entries.find(e => e.id === 'salon').funding).toEqual(entries[3].funding);
+});
 
 test('одна покупка из трёх источников, редактирование и удаление', async ({ page }) => {
   await openApp(page);
@@ -356,4 +388,159 @@ test('ручные суммы с копилкой и валютным счёто
   await page.locator('[data-a=delEntry]').click();
   expect((await snapshot(page)).entries).toHaveLength(0);
   expect(await totals(page)).toMatchObject({ balances: { main: 8500, trip: 4200, other: 30 }, gross: 0 });
+});
+
+test('В план дня: возврат, редкое, обязательный платёж, planSpend≠live и FX', async ({ page }) => {
+  const accounts = [
+    { id: 'main', name: 'Основная карта', type: 'main', start: 20000 },
+    { id: 'trip', name: 'Бьюти', type: 'save', start: 5000 },
+    { id: 'vtb', name: 'ВТБ', type: 'other', start: 3000, live: false, planSpend: true },
+    { id: 'usd', name: 'Dollar', type: 'other', start: 50, cur: 'USD', live: true, planSpend: true },
+  ];
+  const entries = [
+    {
+      id: 'salon', type: 'e', cat: 'beauty', note: 'Салон', acc: 'main', amt: 1390,
+      funding: [
+        { acc: 'main', amt: 890, nat: 890, cur: 'RUB' },
+        { acc: 'trip', amt: 500, nat: 500, cur: 'RUB' },
+      ],
+    },
+    { id: 'back', type: 'i', cat: 'refund', note: 'Возврат: Салон', acc: 'main', amt: 200, for: 'salon' },
+    {
+      id: 'rareBuy', type: 'e', cat: 'gift', note: 'Ноутбук', acc: 'main', amt: 2000,
+      funding: [
+        { acc: 'main', amt: 1200, nat: 1200, cur: 'RUB' },
+        { acc: 'trip', amt: 800, nat: 800, cur: 'RUB' },
+      ],
+    },
+    {
+      id: 'bill', type: 'e', cat: 'conn', note: 'Интернет', acc: 'main', amt: 700, rid: 'bill',
+      funding: [
+        { acc: 'main', amt: 400, nat: 400, cur: 'RUB' },
+        { acc: 'trip', amt: 300, nat: 300, cur: 'RUB' },
+      ],
+    },
+    {
+      id: 'cardPlan', type: 'e', cat: 'trans', note: 'Метро', acc: 'vtb', amt: 150,
+      funding: [
+        { acc: 'vtb', amt: 100, nat: 100, cur: 'RUB' },
+        { acc: 'trip', amt: 50, nat: 50, cur: 'RUB' },
+      ],
+    },
+    {
+      id: 'fxBuy', type: 'e', cat: 'cafe', note: 'Coffee', acc: 'usd', amt: 900,
+      funding: [
+        { acc: 'usd', amt: 900, nat: 10, cur: 'USD' },
+        { acc: 'trip', amt: 0, nat: 0, cur: 'RUB' },
+      ],
+    },
+  ];
+  /* fxBuy с нулевым вторым источником не multi — пересоберём без нуля */
+  entries[5] = {
+    id: 'fxBuy', type: 'e', cat: 'cafe', note: 'Coffee', acc: 'main', amt: 1800,
+    funding: [
+      { acc: 'main', amt: 900, nat: 900, cur: 'RUB' },
+      { acc: 'usd', amt: 900, nat: 10, cur: 'USD' },
+    ],
+  };
+
+  await openApp(page, {
+    accounts,
+    entries,
+    rare: [{ id: 'r1', name: 'Ноутбук', cat: 'gift', amt: 120000 }],
+    extra: { rates: { USD: 90 } },
+  });
+  await page.locator('.tabs [data-v=hist]').click();
+  const history = page.locator('#hlist');
+
+  const math = await page.evaluate(() => ({
+    salon: fundingTest.planOf('salon'),
+    rare: fundingTest.planOf('rareBuy'),
+    bill: fundingTest.planOf('bill'),
+    card: fundingTest.planOf('cardPlan'),
+    fx: fundingTest.planOf('fxBuy'),
+  }));
+
+  /* возврат уменьшает вклад в дневной план пропорционально доле с plan-счетов */
+  expect(math.salon.plan).toBeCloseTo(890 - 200 * (890 / 1390), 5);
+  expect(math.salon.free).toBe(890);
+  expect(math.salon.day).toBeCloseTo(math.salon.plan + 100 + 1800, 5);
+  expect(math.salon.cash).toBeCloseTo(890 + 1800 - 200 * (890 / 1390), 5);
+
+  expect(math.rare).toMatchObject({ plan: 0, free: 0 });
+  expect(math.bill).toMatchObject({ plan: 0, free: 0 });
+  expect(math.card).toMatchObject({ plan: 100, free: 0 });
+  expect(math.fx).toMatchObject({ plan: 1800, free: 1800 });
+
+  const salonText = await history.locator('[data-id=salon]').innerText();
+  expect(salonText).toMatch(/В план дня:/);
+  expect(salonText).toMatch(/после возвратов/);
+  expect(salonText).not.toMatch(/со свободных денег/);
+  await expect(history.locator('[data-id=rareBuy]')).toContainText('В план дня: 0 ₽');
+  await expect(history.locator('[data-id=bill]')).toContainText('В план дня: 0 ₽');
+  await expect(history.locator('[data-id=cardPlan]')).toContainText('В план дня: 100 ₽');
+  await expect(history.locator('[data-id=cardPlan]')).toContainText('со свободных денег: 0 ₽');
+  await expect(history.locator('[data-id=fxBuy]')).toContainText('В план дня: 1 800 ₽');
+  await expect(history.locator('[data-id=fxBuy]')).toContainText('Всего 1 800 ₽');
+});
+
+test('форма траты: sticky Сохранить/Отмена и поле доступно при узком viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 560 });
+  await openApp(page, {
+    accounts: [
+      { id: 'main', name: 'Основная карта', type: 'main', start: 80 },
+      { id: 'trip', name: 'Бьюти', type: 'save', start: 61 },
+      { id: 'other', name: 'Резервная карта', type: 'other', start: 20 },
+    ],
+    entries: [{
+      id: 'salon', type: 'e', cat: 'beauty', note: 'Салон', acc: 'main', amt: 1390,
+      funding: [
+        { acc: 'main', amt: 890, nat: 890, cur: 'RUB' },
+        { acc: 'trip', amt: 500, nat: 500, cur: 'RUB' },
+      ],
+    }],
+  });
+  await page.locator('.tabs [data-v=hist]').click();
+  await page.locator('#hlist [data-id=salon]').click();
+  const sheet = page.locator('#ov .expense-sheet');
+  await expect(sheet).toBeVisible();
+  const stick = sheet.locator('.stickb');
+  await expect(stick.getByRole('button', { name: 'Отмена' })).toBeVisible();
+  await expect(stick.getByRole('button', { name: 'Сохранить' })).toBeVisible();
+
+  const css = await sheet.evaluate(el => {
+    const s = getComputedStyle(el);
+    const b = getComputedStyle(el.querySelector('.stickb'));
+    return { scrollPad: s.scrollPaddingBottom, position: b.position, z: b.zIndex, overflowY: s.overflowY };
+  });
+  expect(css.position).toBe('sticky');
+  expect(Number.parseFloat(css.z)).toBeGreaterThanOrEqual(2);
+  expect(Number.parseFloat(css.scrollPad)).toBeGreaterThanOrEqual(58);
+  expect(['auto', 'scroll', 'overlay']).toContain(css.overflowY);
+
+  const more = page.locator('#f_more');
+  if (!(await more.evaluate(el => el.open))) await more.locator('summary').click();
+  const amount = page.locator('#f_fa_0');
+  await amount.focus();
+  await amount.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  /* имитация занятого низа экрана клавиатурой: видимая область листа укорочена */
+  await sheet.evaluate(el => { el.style.maxHeight = '320px'; });
+  await amount.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  const layout = await page.evaluate(() => {
+    const field = document.getElementById('f_fa_0').getBoundingClientRect();
+    const stick = document.querySelector('#ov .expense-sheet .stickb').getBoundingClientRect();
+    const sheet = document.querySelector('#ov .expense-sheet');
+    return {
+      fieldTop: field.top,
+      fieldBottom: field.bottom,
+      stickTop: stick.top,
+      canScroll: sheet.scrollHeight > sheet.clientHeight + 1,
+      stickVisible: stick.bottom <= sheet.getBoundingClientRect().bottom + 1,
+    };
+  });
+  expect(layout.canScroll).toBe(true);
+  expect(layout.stickVisible).toBe(true);
+  expect(layout.fieldBottom).toBeLessThanOrEqual(layout.stickTop + 2);
+  expect(layout.fieldTop).toBeGreaterThan(0);
+  await expect(amount).toBeFocused();
 });

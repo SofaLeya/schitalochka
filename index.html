@@ -595,14 +595,36 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .funding-form .funding-actions{align-items:center;justify-content:space-between}
 .funding-form .funding-link{min-height:44px;text-align:left;color:var(--accent);font-weight:650}
 .funding-form .funding-reset{color:var(--muted);font-weight:500}
-.funding-form .funding-source{padding:8px;border-radius:12px;background:var(--surface2);min-width:0}
-.funding-form .funding-source .funding-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,5.75em) 44px;align-items:end;gap:5px}
+.funding-form .funding-source{padding:3px 4px 3px 8px;border-radius:12px;background:var(--surface2);min-width:0}
+.funding-form .funding-source .funding-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,5.25em) 44px;align-items:center;gap:5px}
 .funding-source b{overflow-wrap:anywhere}
-.funding-source label{min-width:0}
-.funding-source input{min-height:44px;width:100%;margin-top:3px;padding-inline:7px}
+.ent .funding-source input{min-height:44px;width:100%;padding-inline:7px}
+.funding-source .fine{line-height:1.25}
 .funding-remove{height:44px;font-size:20px}
 .funding-source [aria-invalid=true]{border-color:var(--out)}
 #f_funding_status:not([hidden]){display:grid;gap:4px}
+.row.multi-expense{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px;text-align:left}
+.multi-expense .expense-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 8px}
+.multi-expense .expense-total{font-weight:750;color:var(--out);overflow-wrap:anywhere}
+.multi-expense .expense-sources{margin-top:2px;overflow-wrap:anywhere}
+.expense-plan{font-size:13px;font-weight:650;color:var(--ink);line-height:1.3}
+.multi-expense .expense-plan{margin-top:3px}
+.funding-summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:3px 8px}
+.expense-sheet{gap:8px;padding:12px 12px calc(10px + env(safe-area-inset-bottom,0px));scroll-padding-bottom:calc(58px + env(safe-area-inset-bottom,0px))}
+.expense-sheet>.seg.st4 button{flex-direction:row;gap:3px;white-space:normal;min-height:44px;padding:4px 2px}
+.expense-sheet .sti{width:18px;height:18px;flex-shrink:0;font-size:12px}
+.expense-sheet .ent{gap:6px}
+.expense-sheet .ent .f{gap:3px;min-width:0}
+.expense-sheet .hs{margin-inline:-12px;padding-inline:12px;scroll-padding-inline:12px}
+.expense-sheet .entry-date{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:8px}
+.expense-sheet #f_dseg button{min-height:40px;padding-inline:3px}
+.expense-sheet .emore{padding:0 10px}
+.expense-sheet .emore>summary{min-height:40px}
+.expense-sheet .emore[open]{padding-bottom:8px}
+.expense-sheet .entry-actions{display:flex;flex-wrap:wrap;gap:4px}
+.expense-sheet .entry-actions>.btn{flex:1 1 125px;min-height:44px;padding:5px;font-size:13px}
+.expense-sheet .stickb{bottom:calc(-10px - env(safe-area-inset-bottom,0px));margin-inline:-12px;padding:5px 12px calc(8px + env(safe-area-inset-bottom,0px))}
+.expense-sheet .stickb>.btn{min-height:44px}
 .monster .pay-actions{flex-wrap:wrap}
 .monster .pay-actions button{min-height:44px}
 .parts{display:flex;flex-direction:column;gap:8px;background:var(--surface2);border-radius:14px;padding:12px}
@@ -4550,6 +4572,15 @@ function payDaySavings(receipts){
   return {pending:mark,all:all,some:some};
 }
 function payDayEarmarkedLive(d){return payDaySavings(payDayReceipts(d)).pending}
+/* Явный «остаток на жизнь» после poDo: occ mode:part + surplusPolicy:life.
+   Голый mode:part / surplusPolicy:rules (настройки, авто) tip не глушат. Не day/src defaults. */
+function payDayChoseLifeRemainder(receipts){
+  return (receipts||payDayReceipts(T)).some(function(receipt){
+    var occ=payKey(receipt.row);if(!occ)return false;
+    var at=getPayoutPrefAt(occPrefKey(occ));
+    return !!(at&&at.mode==='part'&&at.surplusPolicy==='life');
+  });
+}
 /* Безопасный излишек: null — считать нельзя (нет плана/горизонта/курса). Число — можно предложить. */
 function payPraiseSpare(){
   var lim=dayLimit();
@@ -4578,6 +4609,8 @@ function payPraise(spare){
   if(!S.entries.some(function(x){return !x.demo}))return null;
   /* С графиком доходов — только после фактического «Пришло», не по одному календарю. */
   if(hasIncomeSchedule()&&!payDayIncomeReceived(T))return null;
+  /* После явной раскладки «По плану» для этой выплаты — не предлагать отложить ещё (формула spare не меняется). */
+  if(payDayChoseLifeRemainder())return null;
   var left=arguments.length?spare:payPraiseSpare();
   if(left==null||!(left>=1))return null;
   var lm=dayLimit(),k=lm>0?left/lm:null;
@@ -4592,10 +4625,11 @@ function paydayPet(){
   if(!got)return {mood:'think',msg:'Сегодня день зарплаты! Ждём пополнения'};
   var saved=payDaySavings(receipts);
   if(saved.all)return {mood:'happy',msg:'Сегодня кормим копилки! А денежки на жизнь бережём до следующей зарплаты'};
-  var spare=payPraiseSpare(),tip=payPraise(spare);
+  var lifeChoice=payDayChoseLifeRemainder(receipts);
+  var spare=payPraiseSpare(),tip=lifeChoice?null:payPraise(spare);
   if(tip)return {mood:'joy',tip:tip,msg:(saved.some?'Часть зарплатки — копилкам! ':'')+
     'Ух ты! Можно отложить до '+money(tip.left)+', и на жизнь по плану хватит. Отложим?'};
-  if(saved.some)return {mood:'calm',msg:'Часть зарплатки — копилкам, остальное оставим на жизнь'};
+  if(saved.some||lifeChoice)return {mood:'calm',msg:'Часть зарплатки — копилкам, остальное оставим на жизнь'};
   if(spare!=null&&spare<1)return {mood:'calm',msg:'Зарплатка пришла! Пока оставим денежки на жизнь'};
   return {mood:'happy',msg:'Ура-а-а! Зарплатка пришла!'};
 }
@@ -4742,7 +4776,7 @@ function viewHomeSimple(){
   var demo=S.demo?'<div class="note info"><b>Это примеры</b><span class="fine">Записи ниже показаны для знакомства.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="clearDemo">Очистить примеры</button><button class="btn sm ghost" data-a="help">Как пользоваться</button></div></div>':'';
   var hero='<div class="card hero">'+homeHeroHead()+homeBalanceHelp()+'<div class="balrow"><span class="big">'+money(bal)+'</span><button type="button" class="penb" data-a="editAcc" data-id="'+defAcc()+'" aria-label="Поправить остаток">✎</button><button type="button" class="pcard" data-a="editAcc" data-id="'+defAcc()+'">＋ карта</button></div>'+heroCards()+'<div class="stats">'+(irr?statTile('Хватит',irr.value,null,null,'main'):statTile('На сегодня',todayLeft==null?'—':money(todayLeft),null,null,'main'))+statTile('В среднем',money(lnet/dnum))+statTile('За месяц',money(lnet))+'</div>'+homeBudgetDetails(null,spentToday,todayLeft,{avg:lnet/dnum,total:lnet,extra:0,irrNote:irr&&irr.note})+'</div>';
   var rec=S.entries.slice().reverse().sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0}).slice(0,6);
-  var recent='<div class="card"><h2>🧾 Последние записи</h2>'+(rec.length?'<div class="list">'+rec.map(entryRow).join('')+'</div>':'<p class="empty">Пока пусто. Запиши первую трату, и тут появится история.</p><div class="btns"><button class="btn sm" data-a="newEntry">Добавить трату</button></div>')+'<div class="btns"><button class="btn ghost sm" data-a="tab" data-v="hist">Вся история</button></div></div>';
+  var recent='<div class="card"><h2>🧾 Последние записи</h2>'+(rec.length?'<div class="list">'+rec.map(function(x){return entryRow(x)}).join('')+'</div>':'<p class="empty">Пока пусто. Запиши первую трату, и тут появится история.</p><div class="btns"><button class="btn sm" data-a="newEntry">Добавить трату</button></div>')+'<div class="btns"><button class="btn ghost sm" data-a="tab" data-v="hist">Вся история</button></div></div>';
   return demo+oneNote()+fcHero(hero)+monsterCard(me,lnet,dnum)+tplCard()+progCard()+accountsCard()+recent;
 }
 function irrSummary(){var P=fcPace();if(P.kn<5)return {value:'…',note:'Мало записей для прогноза'};var r=fcRun(P.pace);return {value:r.date?r.days+' '+plw(r.days,'день','дня','дней'):'3+ мес.',note:r.date?'Хватит до '+r.date.slice(8)+'.'+r.date.slice(5,7):'Хватит при этом темпе'}}
@@ -4880,8 +4914,27 @@ function fxTransferUncertainBanner(){
   if(!n.length)return '';
   return '<div class="note warn" data-fx="transfer"><b>Сверь остатки</b><span class="fine">У '+(n.length===1?'старого перевода':'старых переводов ('+n.length+')')+' в другой валюте нет зафиксированной суммы списания. Native-остаток не угадываю — сверь с банком (Кошелёк → Сверить с банком) или заново сохрани перевод с суммой в валюте счёта.</span></div>';
 }
-function entryRow(x){
+function expensePlanLine(x,LK){
+  /* «В план дня» — вклад в dayNet/lifeNet (с возвратами). «со свободных» — только если источники plan≠live, не из‑за возврата. */
+  var plan=lifeNetL([x],LK),free=cashLifeAmount(x),planGross=expensePortion(x,isPlanId);
+  return '<div class="expense-plan">В план дня: '+esc(fundingMoney(plan))+
+    (Math.abs(planGross-free)>0.005?' · со свободных денег: '+esc(fundingMoney(free)):'')+'</div>';
+}
+function multiExpenseRow(x,LK,refund){
+  var c=CMAP[x.cat]||CMAP.other;
+  var sources=x.funding.map(function(p){
+    var a=accById(p.acc);return esc((a?accName(a):p.acc)+' '+fundingLabel(p));
+  }).join(' · ');
+  var note=esc(x.note||(x.cls?CLS[x.cls][0]:''))+grpTag(x)+(x.demo?' · пример':'')+
+    (x.skip?' · не в тратах':'')+(x.nobal?' · не с моих счетов':'')+(refund||'');
+  return '<button class="row multi-expense" data-a="edit" data-id="'+x.id+'">'+cdot(c)+
+    '<div class="grow"><div class="expense-head"><span class="t">'+esc(c.name)+'</span><span class="expense-total">Всего '+esc(expenseTotalLabel(x))+'</span></div>'+
+    (note?'<div class="s">'+note+'</div>':'')+'<div class="s expense-sources">'+sources+'</div>'+
+    expensePlanLine(x,LK)+'</div></button>';
+}
+function entryRow(x,LK){
   if(x.type==='t'){var fa=accById(x.from),ta=accById(x.to),tn=transferHistoryNote(x);return '<button class="row" data-a="edit" data-id="'+x.id+'"><span class="dot" style="background:var(--muted)"></span><div class="grow"><div class="t">Перевод</div><div class="s">'+esc((fa?accName(fa):'?')+' → '+(ta?accName(ta):'?'))+(tn?' · '+esc(tn):'')+'</div></div><span class="amt">'+entMoney(x)+'</span></button>'}
+  if(x.type==='e'&&x.funding&&x.funding.length>1)return multiExpenseRow(x,LK||refLinks());
   var c=CMAP[x.cat]||CMAP.other;
   return '<button class="row" data-a="edit" data-id="'+x.id+'">'+cdot(c)+'<div class="grow"><div class="t">'+esc(c.name)+'</div><div class="s">'+esc(x.note||(x.type==='e'&&x.cls?CLS[x.cls][0]:''))+grpTag(x)+accTag(x)+(x.demo?' · пример':'')+(x.skip?' · не в тратах':'')+(x.nobal?' · не с моих счетов':'')+'</div></div><span class="amt '+(x.skip?'skip':x.type==='i'?'in':'out')+'">'+(x.type==='i'?'+':'−')+entMoney(x)+(x.oc&&x.oa>0&&x.oc!==baseCur()?'<span class="fine" style="display:block;text-align:right">≈ '+money(x.amt)+'</span>':'')+'</span></button>';
 }
@@ -4963,11 +5016,13 @@ function netOf(x,LK){
   var b=backOf(x,LK);return Math.max(0,x.amt-b.back-b.pend);
 }
 function histRow(x,LK){
-  if(x.type!=='e'||x.skip)return entryRow(x);
+  if(x.type!=='e'||x.skip)return entryRow(x,LK);
   var rl=LK.byExp[x.id]||[],bo=backOf(x,LK),pend=bo.pend,inG=LK.gb&&LK.gb[x.id]!=null;
-  if(!rl.length&&!(pend>0.005)&&!(inG&&bo.back>0.005))return entryRow(x);
+  if(!rl.length&&!(pend>0.005)&&!(inG&&bo.back>0.005))return entryRow(x,LK);
   var c=CMAP[x.cat]||CMAP.other,back=bo.back,net=Math.max(0,x.amt-back-pend);
   var main='<button class="row" data-a="edit" data-id="'+x.id+'">'+cdot(c)+'<div class="grow"><div class="t">'+esc(c.name)+'</div><div class="s">'+esc(x.note||(x.cls?CLS[x.cls][0]:''))+grpTag(x)+accTag(x)+' · было '+money(x.amt)+(inG&&!rl.length&&back>0.005?' · доля возврата '+money(back):'')+(pend>0.005?' · ждёшь возврат '+money(pend):'')+'</div></div><span class="amt out">−'+money(net)+'</span></button>';
+  if(x.funding&&x.funding.length>1)main=multiExpenseRow(x,LK,' · после возвратов '+esc(money(net))+
+    (inG&&!rl.length&&back>0.005?' · доля возврата '+esc(money(back)):'')+(pend>0.005?' · ждёшь возврат '+esc(money(pend)):''));
   var subs=rl.map(function(r){
     var nt=String(r.note||'').replace(/^Возврат:\s*/i,'').trim();if(nt&&x.note&&norm(nt)===norm(x.note))nt='';
     return '<button class="row" data-a="edit" data-id="'+r.id+'" style="padding-top:0;padding-left:22px"><div class="grow"><div class="s">↩ вернули'+(nt?' · '+esc(nt):'')+(r.date!==x.date?' · '+fdate(r.date):'')+'</div></div><span class="amt in" style="font-size:14px">+'+money(r.amt)+'</span></button>'}).join('');
@@ -6968,8 +7023,8 @@ window.addEventListener('popstate',function(){
   if(NAV.tab){NAV.tab=false;tab='home';window.scrollTo(0,0);render();return}
 });
 /* то же окно перерисовывается (добавили строку, переключили вкладку) - остаёмся на том же месте, а не прыгаем наверх */
-function openSheet(html){if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),st=old?old.scrollTop:0,oh=old&&old.querySelector('h3')?old.querySelector('h3').textContent:null,wy=window.scrollY,key=String(sh&&sh.id||'');if(o.dataset.k!==key)oh=null;o.dataset.k=key;
-  o.innerHTML='<div class="sheet" role="dialog" aria-modal="true">'+html+'</div>';o.hidden=false;
+function openSheet(html,sheetClass){if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),st=old?old.scrollTop:0,oh=old&&old.querySelector('h3')?old.querySelector('h3').textContent:null,wy=window.scrollY,key=String(sh&&sh.id||'');if(o.dataset.k!==key)oh=null;o.dataset.k=key;
+  o.innerHTML='<div class="sheet'+(sheetClass?' '+sheetClass:'')+'" role="dialog" aria-modal="true">'+html+'</div>';o.hidden=false;
   if(oh!==null&&st>0){var nw=o.querySelector('.sheet'),nh=nw.querySelector('h3');if(nh&&nh.textContent===oh){nw.scrollTop=st;requestAnimationFrame(function(){nw.scrollTop=st})}}
   if(window.scrollY!==wy)window.scrollTo(0,wy)}
 function closeSheet(fromBack){
@@ -7094,20 +7149,22 @@ function entrySheet(){
   var splitH=isE?'<label class="chk"><input type="checkbox" id="f_split"'+(d.split?' checked':'')+'> Делю с кем-то, жду, что вернут часть</label><div class="f" id="f_splitbox"'+(d.split?'':' hidden')+'><label for="f_splitamt">Сколько должны вернуть, '+sym()+'</label><input id="f_splitamt" inputmode="decimal" value="'+esc(d.splitAmt||'')+'" placeholder="половина"><span class="fine">Монстрик на главной будет напоминать о возврате вместо своей фразы. Когда деньги придут, отметишь одним нажатием.</span></div>':'';
   var moreOpen=sh.more!==undefined?sh.more:entryMode(d)!=='own';
   var moreH=isT?'':'<details class="emore" id="f_more"'+(moreOpen?' open':'')+'><summary><span>Ещё</span><span class="fine" id="f_moresum">'+esc(moreSum(d))+'</span></summary><div class="f" style="gap:10px;margin-top:10px">'+(cardsOn()||isE?'':accH)+modeH+'</div></details>';
+  var actions=(sh.id&&!sh.confirm?'<button type="button" class="btn ghost" data-a="repeatEntry">Повторить сегодня</button>'+(isE?'<button type="button" class="btn ghost" data-a="tplFrom">Сделать регулярной</button>':''):'')+
+    (sh.id?(sh.confirm?delEntryConfirmHtml():'<button type="button" class="btn danger" data-a="askDel">Удалить запись</button>'):'');
+  var footer='<div class="btns stickb"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn">Сохранить</button></div>';
   openSheet('<h3>'+(sh.id?'Запись':'Новая запись')+'</h3>'+
    (d.rid?'':'<div class="seg st4">'+segs+'</div>')+
-   '<form id="fm" class="f ent" style="gap:10px" autocomplete="off">'+
+   '<form id="fm" class="f ent"'+(isE?'':' style="gap:10px"')+' autocomplete="off">'+
    '<div class="f"><div class="amtrow"><input id="f_amt" class="amount" aria-label="Сумма, '+sym(cc)+'" inputmode="decimal" placeholder="0 '+sym(cc)+'" value="'+esc(d.amt||'')+'">'+(isT?'':curPick(d))+''+(isT?'':'<button type="button" class="btn ghost addsum" data-a="amtMore" aria-label="Ещё сумма">+ ещё<br>сумма</button>')+'</div>'+(!isT&&!sh.id&&qrCan()?'<button type="button" class="fine" data-a="qrScan" style="align-self:flex-start;text-decoration:underline;background:none;border:0;cursor:pointer;margin-top:4px">📷 Сумма и дата из QR-кода на чеке</button>':'')+(!isT&&d.amtMore&&!(d.parts&&d.parts.length)?'<div class="amtmore" style="margin-top:8px"><span class="fine">Ещё одна сумма - куда?</span><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px"><button type="button" class="btn ghost sm" data-a="amtPlus" data-v="f_amt">➕ В ту же категорию</button><button type="button" class="btn ghost sm" data-a="partsOn">🧩 В другую</button></div></div>':'')+'<span class="fine" id="f_amtsum" hidden></span><span class="fine" id="f_fx" hidden></span>'+(!isT&&cc!==entAccCur(d)?'<div class="f" style="margin-top:6px"><label for="f_chg">'+(isE?'Списали с карты':'Пришло на карту')+', '+sym(entAccCur(d))+'</label><input id="f_chg" inputmode="decimal" value="'+esc(d.chg||'')+'" placeholder="по курсу"><span class="fine">Если знаешь точную сумму по банку - впиши, иначе посчитаю по курсу.</span></div>':'')+''+(d.payLeft?'<span class="fine">По плану можно отложить до '+money(d.payLeft)+'. Здесь можно указать меньшую сумму.</span>':'')+'</div>'+
    (!accH?fundingH:'')+
    qk+body+(isE||cardsOn()||d.type==='i'?accH:'')+(d.type==='i'&&d.cat!=='refund'&&S.irreg&&!sh.id?'<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="f_owed"> Ещё не пришло - в «Мне должны»</label>':'')+
    (sh.id&&(S.entries.filter(function(e){return e.id===sh.id})[0]||{}).hist?'<p class="note info fine" style="margin:0">Эта запись загружена из выписки. Она входит в траты и анализ, но остатки на счетах не меняет: при загрузке остатки выставлялись по банку. Если остаток в копилке неверный, нажми на копилку на главной и поправь сумму.</p>':'')+
    (d.rid?'<p class="fine" style="margin:0">Дата платежа · '+dlabel(d.date)+'</p>':
-     '<div class="f"><label>Дата</label><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden><div class="seg" id="f_dseg">'+dSeg+'</div></div>')+
+     '<div class="f entry-date"><label>Дата</label><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden><div class="seg" id="f_dseg">'+dSeg+'</div></div>')+
    splitH+moreH+
    '<p class="fine" id="f_err" style="color:var(--out)" hidden></p>'+
-   '<div class="btns stickb"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn">Сохранить</button></div>'+
-   (sh.id&&!sh.confirm?'<button type="button" class="btn ghost" data-a="repeatEntry">Повторить сегодня</button>'+(sh.d.type==='e'?'<button type="button" class="btn ghost" data-a="tplFrom">Сделать регулярной</button>':''):'')+(sh.id?(sh.confirm?delEntryConfirmHtml():'<button type="button" class="btn danger" data-a="askDel">Удалить запись</button>'):'')+
-   '</form>');
+   (isE?(actions&&!sh.confirm?'<div class="entry-actions">'+actions+'</div>':actions)+footer:footer+actions)+
+   '</form>',isE?'expense-sheet':'');
   if(!sh.id&&!d.amt){var initialAmt=document.getElementById('f_amt');setTimeout(function(){
     // Не перехватываем ввод в другом поле и не фокусируем уже заменённую форму.
     if(!initialAmt||!initialAmt.isConnected||document.getElementById('f_amt')!==initialAmt||initialAmt.value)return;
@@ -7279,7 +7336,7 @@ try{window.__schExpenseFunding={
   setAmount:function(d,accId,amt){return fundingSetAmount(d,accId,amt)},
   accounts:function(){return fundingAccounts()},
   validEntry:function(x){return validFunding(x)}
-};window.__schPayPraise={spare:function(){return payPraiseSpare()},check:function(){return payPraise()},earmarked:function(d){return payDayEarmarkedLive(d||T)}};
+};window.__schPayPraise={spare:function(){return payPraiseSpare()},check:function(){return payPraise()},earmarked:function(d){return payDayEarmarkedLive(d||T)},lifeChosen:function(d){return payDayChoseLifeRemainder(payDayReceipts(d||T))},pet:function(){return paydayPet()}};
 window.__schPayoutDist={
   open:function(day,ym,edit,occ){payoutSheet(+day,ym,!!edit,occ||null);poUpd();return this.state()},
   mode:function(m){poDistMode(m);return this.state()},
@@ -7295,7 +7352,11 @@ function fundingMoney(n,cur){
   return n.toLocaleString('ru-RU',{maximumFractionDigits:2}).replace(/\s/g,' ')+' '+sym(cur);
 }
 function fundingLabel(p){
+  if(!(p.nat>0)||p.fxUncertain)return fundingMoney(p.amt);
   return fundingMoney(p.nat,p.cur)+(p.cur!==baseCur()?' (≈ '+fundingMoney(p.amt)+')':'');
+}
+function expenseTotalLabel(x){
+  return fundingLabel({amt:x.amt,nat:x.oa||x.amt,cur:x.oc||baseCur()});
 }
 function fundingRows(parts){
   return '<div class="funding-rows">'+parts.map(function(p){
@@ -7359,7 +7420,7 @@ function fundingForm(d,old){
       var a=accById(id);if(!a)return '';
       var part=saved&&fundingPart(old,id),value=result.amounts&&result.amounts[id]!=null?result.amounts[id]:part?fundingSavedAmount(old,part):'';
       return '<div class="funding-source"><div class="funding-row"><div><b>'+esc(accName(a))+'</b><div class="fine">Доступно '+esc(fundingMoney(fundingAvailable(a,old,d.date),accCur(a)))+'</div></div>'+
-        '<label class="fine" for="f_fa_'+i+'">Сумма, '+esc(sym(cur))+'<input id="f_fa_'+i+'" data-funding-amount="'+i+'" inputmode="decimal" value="'+esc(value)+'" aria-describedby="f_fe_'+i+'"></label>'+
+        '<input id="f_fa_'+i+'" data-funding-amount="'+i+'" inputmode="decimal" value="'+esc(value)+'" placeholder="'+esc(sym(cur))+'" aria-label="Сумма, '+esc(sym(cur))+' · '+esc(accName(a))+'" aria-describedby="f_fe_'+i+'">'+
         '<button type="button" class="funding-remove" data-a="fundingRemove" data-i="'+i+'" aria-label="Убрать '+esc(accName(a))+'">×</button></div>'+
         '<p class="fine funding-short" id="f_fe_'+i+'" hidden></p></div>';
     }).join('')+'</div>':'')+
@@ -7398,10 +7459,25 @@ function fundingFeedback(d,old,result){
   status.innerHTML=(ids.length?(editable?'<div class="funding-row"><span>С основного счёта</span><strong>'+
     (remainder==null?'—':esc(fundingMoney(remainder,plan.primaryRemainderCur)))+'</strong></div>':
     plan?'<b>Распределение по источникам</b>'+fundingRows(plan.parts):''):'')+
-    (primary&&(ids.length||missing)?'<p class="fine">Доступно на основном счёте '+esc(fundingMoney(fundingAvailable(primary,old,d.date),accCur(primary)))+'</p>':'')+
+    (primary&&missing?'<p class="fine">Доступно на основном счёте '+esc(fundingMoney(fundingAvailable(primary,old,d.date),accCur(primary)))+'</p>':'')+
     (!blank&&missing&&!plan.errors.length?'<b class="funding-short" role="status">Не хватает '+esc(fundingMoney(plan.missing))+'</b>':'')+
-    (ids.length&&errors.length?'<p class="fine funding-short">'+esc(errors.join('. '))+'</p>':'');
+    (ids.length&&errors.length?'<p class="fine funding-short">'+esc(errors.join('. '))+'</p>':'')+
+    (result.ok&&!result.incomplete&&!missing&&plan&&plan.parts.length>1?fundingExpenseSummary(d,old,plan):'');
   status.hidden=!status.innerHTML;
+}
+function fundingExpenseSummary(d,old,plan){
+  var x=Object.assign({},old,{
+    type:'e',cat:d.cat,note:d.note,skip:d.skip,nobal:d.nobal,rid:d.rid||old&&old.rid,
+    acc:plan.parts[0].acc,funding:plan.parts
+  });
+  x.amt=expensePortion(x,function(){return true});
+  var total=fundingMoney(sumAmt(d.amt),entCur(d)),saved=old&&plan.parts===old.funding;
+  var LK=refLinks();
+  // Пока вводится ожидаемый возврат, показываем сумму покупки, а не неподтверждённое нетто.
+  var showPlan=!d.split||saved&&!!old.split===!!d.split&&
+    (!d.split||num(d.splitAmt)===num(entryDraft(old).splitAmt));
+  if(!d.split)delete x.split;
+  return '<div class="funding-summary"><span class="fine">Всего '+esc(total)+'</span>'+(showPlan?expensePlanLine(x,LK):'')+'</div>';
 }
 function fundingLive(){
   var el=document.getElementById('f_funding');if(!el||!sh||!sh.d)return;
@@ -9011,7 +9087,8 @@ document.addEventListener('click',function(ev){
     if(archivedEntry(x)){
       if(!x.funding){toast('Операция в архиве. Для изменения верни счёт из архива.');return}
       sh={};
-      openSheet('<h3>Распределение по источникам</h3><div class="funding">'+fundingRows(x.funding)+'</div><p class="fine">Для изменения операции верни счёт из архива.</p><button type="button" class="btn ghost" data-a="close">Закрыть</button>');return;
+      openSheet('<h3>Распределение по источникам</h3><div class="funding"><b>Всего '+esc(expenseTotalLabel(x))+'</b>'+fundingRows(x.funding)+
+        expensePlanLine(x,refLinks())+'</div><p class="fine">Для изменения операции верни счёт из архива.</p><button type="button" class="btn ghost" data-a="close">Закрыть</button>');return;
     }
     sh={id:id,d:entryDraft(x)};entrySheet();
   }
@@ -9600,7 +9677,7 @@ document.addEventListener('change',function(ev){var t=ev.target;if(!t||!t.datase
   if(t.dataset.pasDay){setPayoutPref(dayPrefKey(+t.dataset.pasDay),{mode:'all',allRest:t.value||'rules'});save();render()}});
 document.addEventListener('change',function(ev){var t=ev.target;if(t&&t.id==='f_date'&&sh&&sh.d){var ff=document.getElementById('f_for');if(ff){var dd=Object.assign({},sh.d,{date:t.value||sh.d.date,for:ff.value});ff.innerHTML=forOpts(dd);if(ff.value!==dd.for)ff.value=''}}});
 document.addEventListener('change',function(ev){var t=ev.target;if(t&&t.id==='f_for'&&sh&&sh.d)sh.d.forManual=true});
-document.addEventListener('change',function(ev){var t=ev.target;if(t&&(t.id==='f_cat'||(t.hasAttribute&&t.hasAttribute('data-pc')))&&sh&&sh.d)partsLive()});
+document.addEventListener('change',function(ev){var t=ev.target;if(t&&(t.id==='f_cat'||(t.hasAttribute&&t.hasAttribute('data-pc')))&&sh&&sh.d){partsLive();if(t.id==='f_cat')fundingLive()}});
 document.addEventListener('input',function(ev){var t=ev.target;if(!t||!sh||!sh.d)return;if(t.id==='f_note'||t.id==='f_amt'){var ff=document.getElementById('f_for');if(!ff||sh.d.forManual||ff.value)return;var nn=document.getElementById('f_note'),aa=document.getElementById('f_amt'),dd=document.getElementById('f_date');var am=refMatch(nn?nn.value:'',dd&&dd.value||sh.d.date||T,num(aa?aa.value:'')||0,S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip}));if(am)ff.value=am.id}});
 document.addEventListener('input',function(ev){var t=ev.target;if(t&&sh&&sh.wz&&/^w_(a|mo|n)/.test(t.id||''))wizPreview()});
 document.addEventListener('submit',function(ev){
@@ -9792,7 +9869,7 @@ document.addEventListener('input',function(ev){
   if(/^pc_/.test(ev.target.id)){planCalcOut();return}
   if(ev.target.id==='pu_name'&&sh&&sh.d){sh.d.uname=ev.target.value;return}
   if((ev.target.id==='f_amt'||ev.target.hasAttribute&&ev.target.hasAttribute('data-pa'))&&sh&&sh.d)partsLive();
-  if(ev.target.id==='f_amt'||ev.target.id==='f_chg')fundingLive();
+  if(ev.target.id==='f_amt'||ev.target.id==='f_chg'||ev.target.id==='f_splitamt')fundingLive();
   if(ev.target.id==='f_amt'||ev.target.id==='f_acc')setTimeout(fxHint,0);
   if(/^ob_(bal|lim|name)$/.test(ev.target.id)&&sh&&sh.onb){onbRead();onbLive();if(ev.target.id==='ob_lim'){var nb=document.querySelector('#ob_btns [data-a=onbNext]');if(nb)nb.textContent=num(sh.d.lim)>0?'Дальше':'Пропустить'}return}
   if(ev.target.id==='f_catq'){catList(ev.target.value);return}
@@ -9800,13 +9877,13 @@ document.addEventListener('input',function(ev){
   if(ev.target.id!=='f_note'||!sh||!sh.d||sh.d.manual||sh.d.type==='t')return;
   var d=sh.d,g=guess(ev.target.value,d.type),sel=document.getElementById('f_cat'),hint=document.getElementById('f_hint');
   if(g){sel.value=g;d.cat=g;d.auto=true;d.unk=false;if(hint){hint.textContent='Подобрана по заметке. Можно поменять.';hint.hidden=false}autoCls(g)}
-  else{d.auto=false;var has=ev.target.value.trim().length>=3;d.unk=has;if(hint){hint.textContent='Не удалось определить по заметке. Выбери категорию, в следующий раз запомню.';hint.hidden=!has}if(has&&!d.manual){sel.value='';d.cat=''}}catShow();
+  else{d.auto=false;var has=ev.target.value.trim().length>=3;d.unk=has;if(hint){hint.textContent='Не удалось определить по заметке. Выбери категорию, в следующий раз запомню.';hint.hidden=!has}if(has&&!d.manual){sel.value='';d.cat=''}}catShow();fundingLive();
 });
 document.addEventListener('change',function(ev){
   if(/^is_/.test(ev.target.id)||ev.target.name==='is_wd'){if(ev.target.id==='is_ratePreset'&&ev.target.value!=='custom')incomeGet('rateShare').value=ev.target.value;if(ev.target.id==='is_link'&&ev.target.value){var linked=S.incomes.find(function(r){return r.id===ev.target.value});if(linked)document.getElementById('is_second').value=linked.day}sourceFormLive();return}
   if(ev.target.id==='f_mode'){var mh=document.getElementById('f_modeh');if(mh)mh.textContent=MODEH[ev.target.value]||'';moreUpd();fundingLive();return}
   if(ev.target.id==='f_date'&&sh&&sh.d){var ds=document.getElementById('f_dseg');if(ds)ds.innerHTML=dateSeg(ev.target.value);fundingLive()}
-  if(ev.target.id==='f_split'){var bx=document.getElementById('f_splitbox'),sa=document.getElementById('f_splitamt'),fa=document.getElementById('f_amt');if(bx)bx.hidden=!ev.target.checked;if(ev.target.checked&&sa&&!sa.value&&fa&&num(fa.value)>0)sa.value=String(Math.round(num(fa.value)/2*100)/100);moreUpd();return}
+  if(ev.target.id==='f_split'){var bx=document.getElementById('f_splitbox'),sa=document.getElementById('f_splitamt'),fa=document.getElementById('f_amt');if(bx)bx.hidden=!ev.target.checked;if(ev.target.checked&&sa&&!sa.value&&fa&&num(fa.value)>0)sa.value=String(Math.round(num(fa.value)/2*100)/100);moreUpd();fundingLive();return}
   if(ev.target.id==='h_a'){if(hd)hd.a=ev.target.value;hdSync();return}
   if(ev.target.id==='t_rep'&&sh&&sh.tp){tplRead();tplSheet();return}
   if(ev.target.id==='h_c'){if(hd)hd.c=ev.target.value;hdSync();return}

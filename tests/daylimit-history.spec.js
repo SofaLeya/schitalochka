@@ -130,6 +130,7 @@ test('viewAn uses neutral color for unknown-limit days',async({page})=>{
    {id:'e2',type:'e',cat:'cafe',amt:700,date:'2026-11-24',acc:'main'}
   ];
   vym='2026-11';
+  analysisSection='trend';
   var html=viewAn();
   return {html:html,planOk:monthPlanKnown('2026-11')};
  });

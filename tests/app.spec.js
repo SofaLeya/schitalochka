@@ -505,7 +505,7 @@ test('карты: вторая карта в долларах «на жизнь�
 
 async function importTable(page, name, text) {
   await page.click('[data-a=settings]');
-  await page.locator('#ov summary', { hasText: 'Загрузить данные' }).click();
+  await page.locator('.ux-settings[data-k=import] > summary').click();
   await page.locator('#ov summary', { hasText: 'Траты из таблицы' }).click();
   await page.setInputFiles('#s_xl', { name, mimeType: 'text/csv', buffer: Buffer.from(text, 'utf8') });
   await expect(page.locator('#ov h3')).toContainText('Траты из таблицы');

@@ -97,6 +97,7 @@ test('g2 and viewAn ignore approximate limits for stars and overspend',async({pa
   ];
   var g=g2();
   vym='2026-11';
+  analysisSection='trend';
   var an=viewAn();
   return {days:g.days.map(function(x){return x.st}),stars:g.stars,html:an,exact22:dayLimitExact('2026-11-22'),exact23:dayLimitExact('2026-11-23')};
  });

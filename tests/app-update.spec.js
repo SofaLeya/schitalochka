@@ -258,7 +258,7 @@ test.describe('установка PWA', () => {
 
       await context.setOffline(true);
       await page.reload();
-      await expect(page.getByRole('heading', { name: 'считалОчка' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
       const asset = await page.evaluate(async () => (await fetch('tgbk.js')).text());
       expect(asset).toContain(`// fixture asset ${NEXT}`);

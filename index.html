@@ -1073,10 +1073,16 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 #ov .seg:has([data-a=vacPickCrit]) button{min-width:0;white-space:normal}
 @media (max-width:360px) and (max-height:500px){
   body{margin-block:0}
+  #app{gap:4px}
+  .hero{padding-block:2px}
   .hero .stats{width:min(100%,184px)}
+  .card.monster:not(.big){padding-block-start:4px}
   .card.monster:not(.big) .mstage{align-items:flex-start}
   .card.monster .mt .pet-heading{column-gap:2px}
 }
+.hero .hcard{border-radius:11px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,currentColor 16%,transparent)}
+#hlist .row>.amt{max-width:48%;white-space:normal;overflow-wrap:anywhere;text-align:right}
+#hlist .expense-total{overflow-wrap:anywhere}
 </style>
 
 <div id="app"></div>
@@ -5022,7 +5028,7 @@ function accountsCard(){
   if(!funds.length&&!debts.length)return fxWarn+cardsCard()+archiveCard()+'<div class="card"><h2>Копилки и долги</h2><p class="fine" style="margin:0">Добавь первую копилку для цели или долг, чтобы знать, сколько вернуть.</p><div class="btns"><button class="btn ghost sm" data-a="newAcc">Новая копилка</button><button class="btn ghost sm" data-a="newDebt">Новый долг</button></div></div>';
   var fs=0,ds=0;funds.forEach(function(a){fs+=accBal(a)});debts.forEach(function(a){ds+=accBal(a)});
   function row(a,many){var b=accBalN(a),M=function(n){return mon(n,isFx(a)?a.cur:baseCur())};
-    return accountRow(a,''+(many?'<span class="drag" aria-label="Перетащить">⠿</span>':'')+'<span class="cico" style="--cc:'+ACOL[a.type]+'" aria-hidden="true">'+(a.type==='debt'?(dkOf(a)?dkOf(a)[0]:'🏦'):a.type==='save'?accIco(a):'💳')+'</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">'+(S.irreg&&a.id===S.cushion?cushTxt(a):'')+(a.type==='save'&&!a.goal?'нажми, чтобы задать цель':a.type==='save'?'':a.type==='debt'&&dkOf(a)?dkOf(a)[1]:ATYPES[a.type])+(a.type==='debt'&&a.start<0?' · погашено '+M(Math.max(0,b-a.start))+' из '+M(-a.start):'')+(a.type==='debt'&&b<-0.5?debtEtaTxt(a,' · '):'')+(a.type==='debt'&&!S.simple&&wizSumTxt(a.id)?'<br>потом → '+wizSumTxt(a.id):'')+'</div>'+(a.type==='debt'&&a.start<0?'<div class="bar" style="margin-top:6px"><i style="width:'+Math.max(0,Math.min(100,(b-a.start)/-a.start*100))+'%;background:var(--in)"></i></div>':'')+(a.type==='save'?goalLine(a):'')+'</div><span class="amt'+(b<0?' out':'')+'">'+M(b)+(isFx(a)?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span>');
+    return accountRow(a,(many?'<span class="drag" aria-label="Перетащить">⠿</span>':'')+'<span class="cico" style="--cc:'+ACOL[a.type]+'" aria-hidden="true">'+(a.type==='debt'?(dkOf(a)?dkOf(a)[0]:'🏦'):a.type==='save'?accIco(a):'💳')+'</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">'+(S.irreg&&a.id===S.cushion?cushTxt(a):'')+(a.type==='save'&&!a.goal?'нажми, чтобы задать цель':a.type==='save'?'':a.type==='debt'&&dkOf(a)?dkOf(a)[1]:ATYPES[a.type])+(a.type==='debt'&&a.start<0?' · погашено '+M(Math.max(0,b-a.start))+' из '+M(-a.start):'')+(a.type==='debt'&&b<-0.5?debtEtaTxt(a,' · '):'')+(a.type==='debt'&&!S.simple&&wizSumTxt(a.id)?'<br>потом → '+wizSumTxt(a.id):'')+'</div>'+(a.type==='debt'&&a.start<0?'<div class="bar" style="margin-top:6px"><i style="width:'+Math.max(0,Math.min(100,(b-a.start)/-a.start*100))+'%;background:var(--in)"></i></div>':'')+(a.type==='save'?goalLine(a):'')+'</div><span class="amt'+(b<0?' out':'')+'">'+M(b)+(isFx(a)?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span>');
   }
   function head(k,title,sum,note){return fhead(k,title,money(sum),note)}
   var h=fxWarn+cardsCard()+archiveCard()+'<div class="card">'+head('save','💰 Копилки',fs,'Отложенное на цели. В «Свободные деньги» не входит.');
@@ -5074,8 +5080,9 @@ function multiExpenseRow(x,LK,refund){
 function entryRow(x,LK){
   if(x.type==='t'){var fa=accById(x.from),ta=accById(x.to),tn=transferHistoryNote(x);return '<button class="row" data-a="edit" data-id="'+x.id+'"><span class="dot" style="background:var(--muted)"></span><div class="grow"><div class="t">Перевод</div><div class="s">'+esc((fa?accName(fa):'?')+' → '+(ta?accName(ta):'?'))+(tn?' · '+esc(tn):'')+'</div></div><span class="amt">'+entMoney(x)+'</span></button>'}
   if(x.type==='e'&&x.funding&&x.funding.length>1)return multiExpenseRow(x,LK||refLinks());
-  var c=CMAP[x.cat]||CMAP.other;
-  return '<button class="row" data-a="edit" data-id="'+x.id+'">'+cdot(c)+'<div class="grow"><div class="t">'+esc(c.name)+'</div><div class="s">'+esc(x.note||(x.type==='e'&&x.cls?CLS[x.cls][0]:''))+grpTag(x)+accTag(x)+(x.demo?' · пример':'')+(x.skip?' · не в тратах':'')+(x.nobal?' · не с моих счетов':'')+'</div></div><span class="amt '+(x.skip?'skip':x.type==='i'?'in':'out')+'">'+(x.type==='i'?'+':'−')+entMoney(x)+(x.oc&&x.oa>0&&x.oc!==baseCur()?'<span class="fine" style="display:block;text-align:right">≈ '+money(x.amt)+'</span>':'')+'</span></button>';
+  var c=CMAP[x.cat]||CMAP.other,name=x.note||c.name;
+  var acct=!x.nobal&&accOf(x)===defAcc()?accById(defAcc()):null;
+  return '<button class="row" data-a="edit" data-id="'+x.id+'">'+cdot(c)+'<div class="grow"><div class="t">'+esc(name)+'</div><div class="s">'+(x.note?esc(c.name):esc(x.type==='e'&&x.cls?CLS[x.cls][0]:''))+grpTag(x)+(acct?' · '+esc(accName(acct)):accTag(x))+(x.demo?' · пример':'')+(x.skip?' · не в тратах':'')+(x.nobal?' · не с моих счетов':'')+'</div></div><span class="amt '+(x.skip?'skip':x.type==='i'?'in':'out')+'">'+(x.type==='i'?'+':'−')+entMoney(x)+(x.oc&&x.oa>0&&x.oc!==baseCur()?'<span class="fine" style="display:block;text-align:right">≈ '+money(x.amt)+'</span>':'')+'</span></button>';
 }
 var hq='',ha='',hc='',hacc='',hsk='',hfrom='',hto='',hMonths=2,hfo=false;
 function haN(v){return lc(v).toLocaleString('ru-RU').replace(/[\s\u202f]/g,' ')}

@@ -153,10 +153,11 @@ test('VX3-5: manual leave balance survives year switch; UI year/actions present'
     const balAfter = S.incomes[0].source.leaveBalance;
     vacYearSet(2027);
     tab = 'plan'; itab = 'vac'; save(); render();
-    const help = Array.from(document.querySelectorAll('.vac-help')).find(el => /независимо от года/.test(el.textContent));
-    const label = !!help && !help.open && help.querySelector('summary').textContent === 'Как считаются дни';
+    const label = document.querySelector('.vac-balance').textContent.includes('Доступно 33 · в плане 7 дн.');
+    migrateLeaveYears(S);
+    const migrated = [leaveBalanceOf('empA', 2027),leaveBalanceOf('empA', 2026)];
     return {
-      rem27: a27.remaining,
+      migrated, rem27: a27.remaining,
       avail27: a27.available,
       rem26: a26.remaining,
       balField, balAfter,
@@ -169,6 +170,7 @@ test('VX3-5: manual leave balance survives year switch; UI year/actions present'
   });
   expect(r.avail27).toBe(33);
   expect(r.rem27).toBe(26);
+  expect(r.migrated).toEqual([26,0]);
   expect(r.rem26).toBe(26);
   expect(r.balField).toBe(33);
   expect(r.balAfter).toBe(33);
@@ -186,7 +188,7 @@ test('VX3-6: add sheet preview immediate; edit does not double-subtract leave', 
     tab = 'plan'; itab = 'vac'; save(); render();
     vacAddSheet();
     const addPrev = (document.getElementById('vac_prev') || {}).textContent || '';
-    const addPay = vacPeriodTotals({ id: '_p', kind: 'vac', from: T, to: iso(addDays(parse(T), 13)), status: 'draft', sourceIds: ['empA'], policies: { empA: 'paidLeave' } }).totals.vacPay;
+    const addPay = vacPeriodTotals({ id: '_p', kind: 'vac', from: T, to: iso(addDays(parse(T), 6)), status: 'draft', sourceIds: ['empA'], policies: { empA: 'paidLeave' } }).totals.vacPay;
     closeSheet();
     vacAddSheet('v1');
     const editTxt = (document.getElementById('vac_prev') || {}).textContent || '';
@@ -202,7 +204,7 @@ test('VX3-6: add sheet preview immediate; edit does not double-subtract leave', 
     };
   });
   expect(r.addHasPay).toBe(true);
-  expect(r.addPay).toBe(Math.round(100000 / 29.3 * 14 / 100) * 100);
+  expect(r.addPay).toBe(Math.round(100000 / 29.3 * 7 / 100) * 100);
   expect(r.editHas).toBe(true);
   expect(r.remEx).toBe(28);
   expect(r.chg).toBe(7);
@@ -280,14 +282,17 @@ test('VX3-8: year totals clip at year boundary; unique charged days', async ({ p
     const clip27 = vacPeriodTotals(Object.assign({}, S.periods[0], { from: '2027-01-01', to: '2027-01-10' })).totals.vacPay;
     const clip26 = vacPeriodTotals(Object.assign({}, S.periods[0], { from: '2026-12-28', to: '2026-12-31' })).totals.vacPay;
     tab = 'plan'; itab = 'vac'; vacYearSet(2027); render();
-    const txt27 = document.body.innerText;
+    const show27 = !!document.querySelector('[data-a=vacMore][data-id=ny]');
+    const summary27 = document.querySelector('.vac-summary').textContent;
     vacYearSet(2026); render();
-    const txt26 = document.body.innerText;
+    const show26 = !!document.querySelector('[data-a=vacMore][data-id=ny]');
+    const summary26 = document.querySelector('.vac-summary').textContent;
+    const payouts = ['2026-12','2027-01'].flatMap(m=>incomeRows(m)).filter(r=>r.vacPay);
     return {
       full, clip27, clip26,
       sumClips: clip26 + clip27,
-      show27: txt27.indexOf(money(clip27)) >= 0,
-      show26: txt26.indexOf(money(clip26)) >= 0,
+      show27, show26, summary27, summary26, combinedPay:vacEstimate(full),
+      paymentMonths:payouts.map(r=>r.sourceYM), totalInPlan:payouts.reduce((n,r)=>n+r.amt,0),
       charged27: vacChargedDays('2027-01-01', '2027-01-10'),
       charged26: vacChargedDays('2026-12-28', '2026-12-31')
     };
@@ -297,8 +302,13 @@ test('VX3-8: year totals clip at year boundary; unique charged days', async ({ p
   expect(r.clip27).toBeGreaterThan(0);
   expect(r.clip26).toBeGreaterThan(0);
   expect(r.sumClips).toBe(r.full);
+  expect(r.paymentMonths).toEqual(['2026-12']);
+  expect(r.totalInPlan).toBe(r.full);
   expect(r.show27).toBe(true);
   expect(r.show26).toBe(true);
+  expect(r.summary27).not.toContain('Ожидаемые отпускные');
+  expect(r.summary27).toContain('входит в сводку года, в котором начинается');
+  expect(r.summary26).toContain('Ожидаемые отпускные' + r.combinedPay);
 });
 
 test('VX3-9: два работодателя, нехватка дней и сравнение на 320 px', async ({ page }) => {
@@ -341,7 +351,7 @@ test('VX3-9: два работодателя, нехватка дней и ср�
   }
   await checkFooter();
   await preview.getByText('Как посчитано').click();
-  await expect(preview.getByText('Зарплата без отпуска')).toBeVisible();
+  await expect(preview.getByText(/Сравниваем затронутые выплаты/)).toBeVisible();
   await checkFooter();
   await page.locator('[data-a=vacSaveDraft]').click();
   await expect(page.locator('.vac-balance .vac-stat').filter({ hasText: '39' })).toHaveCount(2);
@@ -365,12 +375,11 @@ test('VX3-9: два работодателя, нехватка дней и ср�
   await page.getByRole('button', { name: 'Сравнить' }).click();
   const results = page.locator('#vac_pick_res');
   await expect(results.locator('.vac-result')).toHaveCount(8);
-  await expect(results.locator('[data-diff=gain]').first()).toHaveText(/^\+/);
+  await expect(results.locator('[data-diff=gain]').first()).toHaveText(/^≈ \+/);
   const first = results.locator('.vac-result').first();
-  await first.getByText('По работодателям').click();
-  await expect(first.getByText('Зарплата с отпуском', { exact: true })).toHaveCount(2);
-  await expect(first.getByText('Маяк', { exact: true })).toBeVisible();
-  await expect(first.getByText('Вектор', { exact: true })).toBeVisible();
+  await first.getByText('Что и когда придёт').click();
+  await expect(first.getByText('Маяк · Отпускные', { exact: true })).toBeVisible();
+  await expect(first.getByText('Вектор · Отпускные', { exact: true })).toBeVisible();
   await first.getByRole('button', { name: 'В черновик' }).click();
   await expect(page.locator('.vac-period-main')).toContainText('черновик');
 });

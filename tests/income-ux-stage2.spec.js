@@ -209,12 +209,12 @@ test('saving leave, dated expectations and real payout preferences updates only 
   await expect(page.locator('[data-a=incomeSection][data-v=dates]')).toContainText('Аванс 25-го');
   await expect(page.locator('[data-a=incomeSection][data-v=bonus]')).toContainText('Премия');
   await openIncomeSection(page, 'leave');
-  await expect(page.getByText('Сколько дней отпуска осталось?', { exact: true })).toBeVisible();
-  await page.fill('#is_leaveBal', '9');
+  await expect(page.locator('#is_leavebox')).toContainText('во вкладке «Отпуска»');
+  await page.selectOption('#is_restPolicy', 'keep');
   await continueIncome(page);
   const leave = await state(page);
   expect(leave).toEqual({
-    ...before, incomes: [{ ...before.incomes[0], source: { ...before.incomes[0].source, leaveBalance: 9 } }, before.incomes[1]],
+    ...before, incomes: [{ ...before.incomes[0], source: { ...before.incomes[0].source, restPolicy: 'keep' } }, before.incomes[1]],
   });
 
   await openIncomeSection(page, 'dates');

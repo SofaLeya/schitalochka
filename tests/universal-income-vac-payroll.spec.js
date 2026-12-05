@@ -43,16 +43,17 @@ test('VP-1: monthly salary — one loss; first-half vacation hits only first twi
     ];
     const mRow = incomeRows('2026-08').find(x => sourceRootId(x) === 'm' && !x.vacPay);
     const t0 = incomeRows('2026-08').find(x => sourceRootId(x) === 't' && x.slot === 0);
-    const t1 = incomeRows('2026-08').find(x => sourceRootId(x) === 't' && x.slot === 1);
+    const t1 = incomeRows('2026-09').find(x => sourceRootId(x) === 't' && x.slot === 1);
     const parts = perIncLossParts('t', '2026-08');
     return {
       mAdj: perIncAdj(mRow, '2026-08'),
       mNat: incomeNativeExpected(mRow, '2026-08'),
       t0: perIncAdj(t0, '2026-08'),
-      t1: perIncAdj(t1, '2026-08'),
+      t1: perIncAdj(t1, '2026-09'),
+      previousRemainder: incomeNativeExpected(incomeRows('2026-08').find(x => sourceRootId(x) === 't' && x.slot === 1), '2026-08'),
       tot: parts.tot, first: parts.first, second: parts.second,
       n0: incomeNativeExpected(t0, '2026-08'),
-      n1: incomeNativeExpected(t1, '2026-08')
+      n1: incomeNativeExpected(t1, '2026-09')
     };
   });
   /* 100000 * 10/21 → 47619.05 → r100 = 47600; spill 7600 на 2-й слот */
@@ -62,6 +63,7 @@ test('VP-1: monthly salary — one loss; first-half vacation hits only first twi
   expect(r.first).toBe(47600);
   expect(r.second).toBe(0);
   expect(r.t0).toBe(40000); /* cap по базе аванса */
+  expect(r.previousRemainder).toBe(60000);
   expect(r.t1).toBe(7600); /* непокрытый остаток → окончательный расчёт */
   expect(r.n0).toBe(0);
   expect(r.n1).toBe(52400);
@@ -85,12 +87,12 @@ test('VP-2: second-half vacation reduces only second slot; worked first half kep
       sourceIds: ['job'], policies: { job: 'paidLeave' }
     }];
     const a = incomeRows('2026-08').find(x => x.slot === 0);
-    const b = incomeRows('2026-08').find(x => x.slot === 1);
+    const b = incomeRows('2026-09').find(x => x.slot === 1);
     const parts = perIncLossParts('job', '2026-08');
     return {
       tot: parts.tot, first: parts.first, second: parts.second,
-      adj0: perIncAdj(a, '2026-08'), adj1: perIncAdj(b, '2026-08'),
-      n0: incomeNativeExpected(a, '2026-08'), n1: incomeNativeExpected(b, '2026-08')
+      adj0: perIncAdj(a, '2026-08'), adj1: perIncAdj(b, '2026-09'),
+      n0: incomeNativeExpected(a, '2026-08'), n1: incomeNativeExpected(b, '2026-09')
     };
   });
   /* 10 раб.дней во 2-й половине: 100000*10/21 → 47600 */
@@ -234,10 +236,10 @@ test('VP-7: payroll hours + pct/fixed advance — leave via perIncAdj with spill
     ];
     function pack(id) {
       const rows = incomeRows('2026-08').filter(x => sourceRootId(x) === id && !x.vacPay);
-      const a0 = rows.find(x => x.slot === 0), a1 = rows.find(x => x.slot === 1);
+      const a0 = rows.find(x => x.slot === 0), a1 = incomeRows('2026-09').find(x => sourceRootId(x) === id && x.slot === 1);
       const parts = perIncLossParts(id, '2026-08');
-      const adj0 = perIncAdj(a0, '2026-08'), adj1 = perIncAdj(a1, '2026-08');
-      const n0 = incomeNativeExpected(a0, '2026-08'), n1 = incomeNativeExpected(a1, '2026-08');
+      const adj0 = perIncAdj(a0, '2026-08'), adj1 = perIncAdj(a1, '2026-09');
+      const n0 = incomeNativeExpected(a0, '2026-08'), n1 = incomeNativeExpected(a1, '2026-09');
       return {
         usesPay: sourceUsesPayrollLeave(S.incomes.find(x => x.id === id).source),
         tot: parts.tot, first: parts.first, second: parts.second,

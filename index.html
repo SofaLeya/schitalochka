@@ -627,6 +627,31 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .expense-sheet .stickb>.btn{min-height:44px}
 .vac-page{display:grid;gap:8px;min-width:0}
 .vac-page .card,.vac-sheet{gap:8px;padding:12px}
+.vac-page .vac-empty{display:grid;gap:6px;padding:2px 0 4px}
+.vac-page .vac-empty .empty{margin:0}
+.vac-page .card:has(> .vac-empty){padding-block:10px;gap:6px}
+.ux-month-more{margin-top:6px;border-radius:14px;background:var(--surface2);padding:0 10px}
+.ux-month-more>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;cursor:pointer;list-style:none;font-weight:700;font-size:14px}
+.ux-month-more>summary::-webkit-details-marker{display:none}
+.ux-month-more>summary .wallet-chevron{flex:none;transform:rotate(45deg)}
+.ux-month-more[open]>summary .wallet-chevron{transform:rotate(225deg)}
+.ux-month-more .ux-month-body{display:grid;gap:8px;padding:0 0 10px}
+.ux-prev-card{gap:6px}
+.ux-prev-card>h2{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 8px}
+.ux-prev-card .ux-prev-count{font-weight:700;color:var(--accent);font-size:13px}
+.ux-prev-item{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;padding-block:8px;border-top:1px solid var(--line)}
+.ux-prev-item .ux-prev-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.ux-prev-item .ux-prev-actions>.btn{flex:1 1 120px;min-height:44px}
+.ux-prev-more{border-top:1px solid var(--line)}
+.ux-prev-more>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;cursor:pointer;list-style:none;font-weight:600;font-size:13.5px;padding-block:4px}
+.ux-prev-more>summary::-webkit-details-marker{display:none}
+.ux-prev-more>summary .wallet-chevron{flex:none;transform:rotate(45deg)}
+.ux-prev-more[open]>summary .wallet-chevron{transform:rotate(225deg)}
+.expense-sheet .cls-chips{gap:4px}
+.expense-sheet .cls-chips button{min-height:44px;min-width:0;padding:6px 4px;font-size:12.5px;line-height:1.15;white-space:normal;overflow-wrap:anywhere}
+@media (max-width:360px){
+  .expense-sheet .cls-chips button{font-size:11.5px;padding:6px 2px}
+}
 .vac-sheet{padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
 .vac-sheet h3{margin:0}
 .vac-sheet .two{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -3949,7 +3974,7 @@ function dayPlanSheet(){var pi=planInfo(),df=planDefaults(),h=planByHistory(),ph
        ro('x2','Платежи со свободных денег',fp.fixed,fp.fromAcc?'ещё '+money(fp.fromAcc)+' в месяц платится из копилок':'')+
        ro('x3','Откладывать в копилки',fp.save,S.rules.length?'по правилам раскладки':'правил раскладки нет')+
      '</div>'+
-     '<p class="fine">На жизнь считаются только траты со свободных денег. Отмеченные платежи («Потрачено») и траты из копилок в план не входят.</p>'+
+     '<p class="fine">На жизнь считаются только траты со свободных денег. Отмеченные платежи («Оплачено») и траты из копилок в план не входят.</p>'+
      '<div class="btns"><button type="button" class="btn ghost" data-a="close">Закрыть</button><button type="button" class="btn" data-a="goPlanTab">Изменить в плане</button></div>');
     return}
   openSheet('<h3>План трат на день</h3><p class="fine">Сколько можно тратить в день на жизнь, чтобы хватило на всё обязательное и получилось отложить. Сейчас: '+(pi.v?'<b>'+money(pi.v)+'</b> ('+PLANSRC[pi.src]+')':'план не задан')+'.</p>'+
@@ -5531,13 +5556,14 @@ function reviewCard(){
         if(!ds.length)return '';
         return '<div style="border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px"><span class="fine" style="font-size:12px">Перед зарплатой оставалось</span>'+
           ds.map(function(d){var v=balanceBefore(d);return '<div style="display:flex;justify-content:space-between;gap:8px"><span>'+dlabel(d)+'</span><b style="color:'+(v>=0?'var(--ink)':'var(--out)')+'">'+money(v)+'</b></div>'}).join('')+'</div>'})()+'</div>'})();
+  var more='';
   /* 2. категории */
   var keys={};Object.keys(curCat).concat(Object.keys(baseCat)).forEach(function(kk){keys[kk]=1});
   var ch=Object.keys(keys).map(function(kk){var c=curCat[kk]||0,b=baseCat[kk]||0;return {k:kk,c:c,b:b,df:c-b}});
   var up=ch.filter(function(x){return x.df>=1000&&(x.b===0||x.df/x.b>=0.3)}).sort(function(p,q){return q.df-p.df}).slice(0,3);
   var down=ch.filter(function(x){return x.df<=-1000&&x.b>0&&-x.df/x.b>=0.3}).sort(function(p,q){return p.df-q.df}).slice(0,2);
   if(prev.length&&(up.length||down.length)){
-    H+='<div class="fine" style="font-weight:700;margin-top:4px">↕️ Больше или меньше обычного</div><div class="list">'+
+    more+='<div class="fine" style="font-weight:700;margin-top:4px">↕️ Больше или меньше обычного</div><div class="list">'+
       up.concat(down).map(function(x){return '<div class="row">'+cdot(CMAP[x.k]||CMAP.other)+'<div class="grow"><div class="t">'+esc(cname(x.k))+'</div><div class="s">'+money(x.c)+' · обычно '+money(x.b)+'</div></div><span class="amt '+(x.df>0?'out':'in')+'">'+(x.df>0?'+':'−')+money(Math.abs(x.df))+'</span></div>'}).join('')+'</div>';
   }
   /* 3. необычные траты */
@@ -5548,19 +5574,19 @@ function reviewCard(){
     return v>=Math.max(5000,spent*0.2);
   }).sort(function(p,q){return nv(q)-nv(p)}).slice(0,3);
   if(odd.length){
-    H+='<div class="fine" style="font-weight:700;margin-top:4px">Необычно крупные траты</div><div class="list">'+odd.map(function(x){return '<div class="row">'+cdot(CMAP[x.cat]||CMAP.other)+'<div class="grow"><div class="t">'+esc(x.note||cname(x.cat))+'</div><div class="s">'+esc(cname(x.cat))+' · '+dlabel(x.date)+'</div></div><span class="amt out">'+money(nv(x))+'</span></div>'}).join('')+'</div>';
+    more+='<div class="fine" style="font-weight:700;margin-top:4px">Необычно крупные траты</div><div class="list">'+odd.map(function(x){return '<div class="row">'+cdot(CMAP[x.cat]||CMAP.other)+'<div class="grow"><div class="t">'+esc(x.note||cname(x.cat))+'</div><div class="s">'+esc(cname(x.cat))+' · '+dlabel(x.date)+'</div></div><span class="amt out">'+money(nv(x))+'</span></div>'}).join('')+'</div>';
   }
   /* 4. регулярные, но не в плане */
   rvCands=regCands(ym).slice(0,3);
   if(rvCands.length){
-    H+='<div class="fine" style="font-weight:700;margin-top:4px">🔁 Похоже на регулярные платежи</div><div class="list">'+rvCands.map(function(c,i){return '<div class="row"><div class="grow"><div class="t">'+esc(c.name)+'</div><div class="s">около '+money(c.amt)+' каждый месяц, примерно '+c.day+'-го</div></div>'+(S.simple?'':'<button class="btn ghost sm" style="flex:none" data-a="rvAddRec" data-id="'+i+'">В платежи</button>')+'</div>'}).join('')+'</div>';
+    more+='<div class="fine" style="font-weight:700;margin-top:4px">🔁 Похоже на регулярные платежи</div><div class="list">'+rvCands.map(function(c,i){return '<div class="row"><div class="grow"><div class="t">'+esc(c.name)+'</div><div class="s">около '+money(c.amt)+' каждый месяц, примерно '+c.day+'-го</div></div>'+(S.simple?'':'<button class="btn ghost sm" style="flex:none" data-a="rvAddRec" data-id="'+i+'">В платежи</button>')+'</div>'}).join('')+'</div>';
   }
   /* 5. копилки */
   /* копилка на платежи - не накопления, как в прогрессе */
   function saved(m){return g2Saved(m)}
   var sv=saved(ym),svb=prev.length?prev.reduce(function(s,m){return s+saved(m)},0)/prev.length:0;
   var incM=S.entries.filter(function(x){return x.type==='i'&&x.cat!=='refund'&&!x.skip&&vis(x)&&x.date.slice(0,7)===ym}).reduce(function(s,x){return s+x.amt},0);
-  if(sv||svb)H+='<div class="row" style="margin-top:4px"><div class="grow"><div class="t">Отложено в копилки</div><div class="s">'+(incM>0?pct(sv/incM)+' от пришедшего за месяц':'')+(incM>0&&svb?' · ':'')+(svb?'обычно '+money(svb)+' в месяц':(incM>0?'':'в этом месяце'))+'</div></div><span class="amt in">'+money(sv)+'</span></div>';
+  if(sv||svb)more+='<div class="row" style="margin-top:4px"><div class="grow"><div class="t">Отложено в копилки</div><div class="s">'+(incM>0?pct(sv/incM)+' от пришедшего за месяц':'')+(incM>0&&svb?' · ':'')+(svb?'обычно '+money(svb)+' в месяц':(incM>0?'':'в этом месяце'))+'</div></div><span class="amt in">'+money(sv)+'</span></div>';
   /* 6. подсказки */
   if(cur&&planM>0&&left>0){var remP=planM-spent;
     var pdT=null;if(!S.simple&&(S.incomes||[]).length){try{pdT=perDay()}catch(e){}}
@@ -5579,7 +5605,7 @@ function reviewCard(){
   if(cur)tipsNow().forEach(function(t){if(t.t==='small')tips.push(t.text)});
   if(!tips.length&&base)tips.push('Траты в пределах твоей нормы, всё ровно. Так держать!');
   if(tips.length)H+='<div class="fine" style="font-weight:700;margin-top:4px">💡 Подсказки</div><ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px">'+tips.map(function(t){return '<li>'+esc(t)+'</li>'}).join('')+'</ul>';
-  H+='<div class="row" style="justify-content:flex-end;gap:8px"><span class="fine">Как считается</span>'+tipBtn('rv')+'</div>'+tipBox('rv','Считается по твоим записям. Из трат вычтены возвраты. Платежи, уже учтённые в плане, и записи с галочкой «не считать в тратах» сюда не входят. Для подробного разбора отправь выгрузку в чат с ИИ (Claude, ChatGPT, DeepSeek, Алиса).');
+  if(more)H+='<details class="ux-month-more"><summary><span>Подробности разбора</span><span class="wallet-chevron" aria-hidden="true"></span></summary><div class="ux-month-body">'+more+'<div class="row" style="justify-content:flex-end;gap:8px"><span class="fine">Как считается</span>'+tipBtn('rv')+'</div>'+tipBox('rv','Считается по твоим записям. Из трат вычтены возвраты. Платежи, уже учтённые в плане, и записи с галочкой «не считать в тратах» сюда не входят. Для подробного разбора отправь выгрузку в чат с ИИ (Claude, ChatGPT, DeepSeek, Алиса).')+'</div></details>';
   return H+'</div>';
 }
 
@@ -6567,7 +6593,7 @@ function planRow(kind,r,ym,noMark){ // noMark: на вкладке «План» 
   var fact=done?(kind==='i'?incomeReceived(r,period).reduce(function(a,x){return a+x.amt},0):S.entries.filter(function(x){return x.rid===r.id&&x.date.slice(0,7)===ym}).reduce(function(a,x){return a+x.amt},0)):0;
   var when=kind!=='i'?r.day+'-го числа':(r.sourceOccurrence||nomDate)?(dlabel(d)+(shifted?' · перенесено с '+dlabel(nomDate):'')):(shifted?dlabel(d)+' · перенесено с '+r.day+'-го':r.day+'-го числа');
   var amtTxt=kind==='i'?((r.payroll||r.sourceOccurrence)?'≈ ':'')+incomeAmtTxt(r,period):(Number.isFinite(rb)?(rc!==baseCur()?mon(recurNative(r),rc)+'<span class="fine" style="display:block;text-align:right">'+(recurRateApprox(rc)?'≈ '+money(rb)+' · примерный курс':'≈ '+money(rb))+'</span>':money(rb)):'нет курса');
-  return '<div class="row" style="padding-block:10px;border-top:1px solid var(--line)'+(done&&!noMark?';opacity:.6':'')+'">'+pIco(kind,r)+'<button class="grow" style="text-align:left" data-a="editPlan" data-k="'+kind+'" data-id="'+(r.parent||r.id)+'"><div class="t">'+esc(r.name)+'</div><div class="s">'+when+(done&&Math.abs(fact-expected)>=1?' · было '+money(fact):'')+(kind==='r'&&+r.every>1?' · раз в '+r.every+' мес.':'')+(kind==='r'?pSrc(r):'')+' '+chip+'</div></button><div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="amt '+(kind==='i'?'in':'out')+'">'+amtTxt+'</span>'+(noMark?'':'<button class="btn sm '+(done?'ghost':'')+'" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'">'+(done?'Отменить':(kind==='r'?'Потрачено':'Пришло'))+'</button>')+'</div></div>';
+  return '<div class="row" style="padding-block:10px;border-top:1px solid var(--line)'+(done&&!noMark?';opacity:.6':'')+'">'+pIco(kind,r)+'<button class="grow" style="text-align:left" data-a="editPlan" data-k="'+kind+'" data-id="'+(r.parent||r.id)+'"><div class="t">'+esc(r.name)+'</div><div class="s">'+when+(done&&Math.abs(fact-expected)>=1?' · было '+money(fact):'')+(kind==='r'&&+r.every>1?' · раз в '+r.every+' мес.':'')+(kind==='r'?pSrc(r):'')+' '+chip+'</div></button><div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="amt '+(kind==='i'?'in':'out')+'">'+amtTxt+'</span>'+(noMark?'':'<button class="btn sm '+(done?'ghost':'')+'" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'">'+(done?'Отменить':(kind==='r'?'Оплачено':'Пришло'))+'</button>')+'</div></div>';
 }
 
 function bigAcc(r){var a=accById(r.acc),n=((a?a.name:'')+' '+r.name).toLowerCase();return /подкоп|подушк|платеж|платёж/.test(n)}
@@ -7225,7 +7251,7 @@ function viewVacationsTab(){
       '<div class="vac-line"><span class="fine">'+vacDaysHtml(vacSpanDays(p.from,p.to),vacChargedForPeriod(p))+'</span>'+
       (impact?(impact.missing?'<span class="fine">Нет курса</span>':vacDiff(impact.diff)):'')+'</div></button>'+
       '<button type="button" class="btn sm danger" data-a="perDel" data-id="'+esc(p.id)+'" aria-label="Удалить отпуск">×</button></div>';
-  }).join(''):'<p class="empty">На этот год отпусков пока нет.</p>';
+  }).join(''):'<div class="vac-empty"><p class="empty">На этот год отпусков пока нет.</p><button type="button" class="btn ghost sm" data-a="vacAddEmpty">Добавить период</button></div>';
   var summary='';
   if(planned.length){
     // У нескольких отпусков могут совпадать затронутые выплаты.
@@ -7270,8 +7296,9 @@ function viewPlan(){
   var pym=nextYM(ym,-1),pA=pym.split('-'),prevL=[];
   function prevOk(kind,r){var d=itemDate(kind,r,pym),f=kind==='r'?'rid':'iid';if(kind==='r'&&!dueIn(r,pym))return false;if(S.planFrom&&d<S.planFrom)return false;if(r.added&&r.added>d)return false;return !doneFor(f,r.id,pym)&&!markSkipped(kind,r.id,pym)}
   S.recur.forEach(function(r){if(prevOk('r',r))prevL.push(['r',r])});incomeRows(pym).forEach(function(r){if(prevOk('i',r))prevL.push(['i',r])});
-  var prevCard=prevL.length?'<div class="card" style="gap:6px"><h2>⏰ Не отмечено в '+MONTHS_P[+pA[1]-1]+'</h2><p class="fine" style="margin:0">Отметь, что было. Если платежа или дохода не было, нажми «Не было».</p>'+prevL.map(function(o){var r=o[1],kind=o[0];
-    return '<div class="row" style="padding-block:8px;border-top:1px solid var(--line)">'+pIco(kind,r)+'<div class="grow"><div class="t">'+esc(r.name)+'</div><div class="s">'+dlabel(itemDate(kind,r,pym))+' · '+(kind==='i'?incomeAmtTxt(r,r.sourceYM||pym):money(r.amt))+'</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'" data-v="'+pym+'">'+(kind==='r'?'Потрачено':'Пришло')+'</button><button class="btn sm ghost" data-a="markSkip" data-k="'+kind+'" data-id="'+r.id+'" data-v="'+pym+'">Не было</button></div></div>'}).join('')+'</div>':'';
+  function prevItem(o){var r=o[1],kind=o[0];
+    return '<div class="ux-prev-item">'+pIco(kind,r)+'<div class="grow"><div class="t">'+esc(r.name)+'</div><div class="s">'+dlabel(itemDate(kind,r,pym))+' · '+(kind==='i'?incomeAmtTxt(r,r.sourceYM||pym):money(r.amt))+'</div></div><div class="ux-prev-actions"><button type="button" class="btn sm" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'" data-v="'+pym+'">'+(kind==='r'?'Оплачено':'Пришло')+'</button><button type="button" class="btn sm ghost" data-a="markSkip" data-k="'+kind+'" data-id="'+r.id+'" data-v="'+pym+'">Не было</button></div></div>'}
+  var prevCard=prevL.length?'<div class="card ux-prev-card"><h2>⏰ Не отмечено в '+MONTHS_P[+pA[1]-1]+' <span class="ux-prev-count">'+prevL.length+' '+plw(prevL.length,'событие','события','событий')+'</span></h2><p class="fine" style="margin:0">Отметь, что было. Если платежа или дохода не было, нажми «Не было».</p>'+prevItem(prevL[0])+(prevL.length>1?'<details class="ux-prev-more"><summary><span>Ещё '+(prevL.length-1)+' · показать</span><span class="wallet-chevron" aria-hidden="true"></span></summary>'+prevL.slice(1).map(prevItem).join('')+'</details>':'')+'</div>':'';
   var rTot=0,iTot=0,rLate=0;S.recur.forEach(function(r){rTot+=perMonth(r);if(dueIn(r,ym)&&!doneFor('rid',r.id,ym)&&planned(ym,r.day)<=T&&!(S.planFrom&&planned(ym,r.day)<S.planFrom))rLate++});incomeRows(ym).forEach(function(r){var ib=incomeBaseExpected(r,r.sourceYM||ym);if(Number.isFinite(ib))iTot+=ib});
   var planTabs=[['m','Календарь','ptab'],['inc','Доходы','itab'],['p','Платежи','ptab'],['save','Копилки','itab']];
   if(!(S.ui&&S.ui.hideVacations))planTabs.push(['vac','Отпуска','itab']);
@@ -7474,7 +7501,7 @@ function entrySheet(){
   }else{
     body='<div class="f"><input id="f_note" aria-label="'+(isE?'На что потратили':(d.cat==='refund'?'Что вернули или кто перевёл':'Откуда доход'))+'" value="'+esc(d.note||'')+'" placeholder="'+(isE?'На что: Пятёрочка, такси домой':(d.cat==='refund'?'Что вернули: половина за продукты':'Откуда: аванс, подработка, подарок'))+'"></div>'+
      (d.type==='i'&&d.cat==='refund'?forSelect(d):'<div class="f cbx"><label for="f_catq">Категория</label><input id="f_catq" type="text" autocomplete="off" enterkeyhint="done" placeholder="Выбери или начни вводить" value="'+esc(d.cat&&CMAP[d.cat]?CMAP[d.cat].name:'')+'"><div id="f_catl" class="catl" data-nosw="1" hidden></div><select id="f_cat" hidden tabindex="-1">'+opts(isE?CATS:ICATS.filter(function(c){return c.id!=='refund'}),d.cat)+NEWCAT+'</select><span class="fine" id="f_hint"'+(d.auto||d.unk?'':' hidden')+'>'+(d.auto?'Подобрана по заметке. Можно поменять.':'Не удалось определить по заметке. Выбери категорию, в следующий раз запомню.')+'</span></div>')+
-     (isE&&!S.simple?'<div class="f"><label>Какая это трата?'+(d.clsSet?'':' <span class="fine" style="font-weight:400">· не отмечено</span>')+'</label><div class="seg">'+['need','mind','imp'].map(function(k){return '<button type="button" data-a="scls" data-v="'+k+'" class="'+(d.clsSet&&d.cls===k?'on':'')+'">'+CLSI[k]+' '+CLS[k][0]+'</button>'}).join('')+'</div></div>':'');
+     (isE&&!S.simple?'<div class="f"><label>Какая это трата?'+(d.clsSet?'':' <span class="fine" style="font-weight:400">· не отмечено</span>')+'</label><div class="seg cls-chips" role="group" aria-label="Какая это трата">'+['need','mind','imp'].map(function(k){return '<button type="button" data-a="scls" data-v="'+k+'" class="'+(d.clsSet&&d.cls===k?'on':'')+'" aria-pressed="'+(d.clsSet&&d.cls===k)+'">'+CLSI[k]+' '+CLS[k][0]+'</button>'}).join('')+'</div></div>':'');
     if(isE)body+=partsH(d);
     accH=((isE&&activeAccounts().some(function(a){return a.type==='save'||a.type==='other'}))||(d.type==='i'&&activeAccounts().some(function(a){return a.type!=='main'}))?'<div class="f"><label for="f_acc">'+(d.type==='i'?'Куда пришли':S.simple&&!cardsOn()?'Со счёта':'Чем оплачено')+'</label><select id="f_acc">'+(d.type==='i'?accOpts(d.acc||defAcc()):srcOpts(d.acc))+'</select><span class="fine" id="f_fh"'+(d.fund?'':' hidden')+'>'+(d.fund?'Копилка найдена по заметке. Можно поменять.':'')+'</span>'+fundingH+'</div>':'');
   }
@@ -9695,7 +9722,7 @@ document.addEventListener('click',function(ev){
     if(pk2==='vac'){tab='plan';itab='vac';render();vacAddSheet();document.getElementById('vac_f').value=pf;document.getElementById('vac_t').value=pt;vacAddRefreshPreview();return}
     S.periods=(S.periods||[]).concat([{id:'pe'+Date.now(),kind:pk2,from:pf,to:pt,status:'planned'}]);save();render();settingsSheet();toast('Отмечено')}
   else if(a==='perDel'){S.periods=(S.periods||[]).filter(function(p){return p.id!==id});save();render();if(itab==='vac')render();else settingsSheet()}
-  else if(a==='vacAdd'){vacAddSheet()}
+  else if(a==='vacAdd'||a==='vacAddEmpty'){vacAddSheet()}
   else if(a==='vacEdit'){vacAddSheet(id)}
   else if(a==='vacPick'){vacPickSheet(id)}
   else if(a==='vacPickRun'){vacPickRun()}

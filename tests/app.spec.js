@@ -29,6 +29,16 @@ async function addExpense(page, amount, note) {
 
 const heroNumber = async page => parseInt((await page.locator('.hero .big').innerText()).replace(/\D/g, ''), 10);
 
+async function openWallet(page, kind) {
+  const btn = page.locator(`.ux-wallet-nav [data-a=walletPage][data-v="${kind}"]`);
+  if (await page.locator('.ux-wallet-page').count()) {
+    await btn.evaluate(el => el.click());
+  } else {
+    await btn.click();
+  }
+  await expect(page.locator('.ux-wallet-page')).toBeVisible();
+}
+
 test('приложение открывается без ошибок в консоли', async ({ page }) => {
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
@@ -123,9 +133,17 @@ test('настройки открываются, крупный текст вк�
   await expect(page.locator('html')).toHaveClass(/bigtext/);
 });
 
-test('нет копилок и долгов - одна компактная карточка', async ({ page }) => {
+test('нет копилок и долгов - компактные ссылки на разделы', async ({ page }) => {
   await start(page);
-  await expect(page.getByRole('heading', { name: 'Копилки и долги' })).toBeVisible();
+  const nav = page.locator('.ux-wallet-nav');
+  await expect(nav.getByRole('button', { name: /Другие карты/ })).toBeVisible();
+  await expect(nav.getByRole('button', { name: /Копилки/ })).toBeVisible();
+  await expect(nav.getByRole('button', { name: /Долги/ })).toBeVisible();
+  await nav.getByRole('button', { name: /Копилки/ }).click();
+  await expect(page.locator('.ux-wallet-page h3')).toHaveText('Копилки');
+  await expect(page.getByRole('button', { name: '＋ Копилка' })).toBeVisible();
+  await page.click('[data-a=walletBack]');
+  await expect(page.locator('.ux-wallet-page')).toHaveCount(0);
 });
 
 test('знакомство с монстриком: реагирует на ввод, выбранный монстрик и имя сохраняются', async ({ page }) => {
@@ -342,9 +360,11 @@ test('валюта: счёт в другой валюте, трата с нег�
   await page.click('[data-a=curOpen]');
   await page.fill('#mr_GEL', '30');
   await page.click('[data-a=curSave]');
-  const row = page.locator('.row[data-a=accountDetails]:has-text("Карта в лари")');
+  await openWallet(page, 'cards');
+  const row = page.locator('.ux-wallet-page .row[data-a=accountDetails]:has-text("Карта в лари")');
   await expect(row).toContainText('100 ₾');
   await expect(row).toContainText('≈ 3 000 ₽');
+  await page.click('[data-a=walletBack]');
   // трата 10 ₾ с этой карты
   await page.click('.tabs .plus');
   await page.fill('#f_amt', '10');
@@ -354,7 +374,9 @@ test('валюта: счёт в другой валюте, трата с нег�
   await expect(page.locator('#f_fx')).toContainText('≈ 300 ₽');
   await page.locator('#fm button[type=submit]').click();
   await expect(page.locator('#ov .sheet')).toBeHidden();
+  await openWallet(page, 'cards');
   await expect(row).toContainText('90 ₾');
+  await page.click('[data-a=walletBack]');
   expect(await heroNumber(page)).toBe(20000);
   // обмен: 3 000 ₽ со свободных денег -> пришло 95 ₾
   await page.click('.tabs .plus');
@@ -366,7 +388,9 @@ test('валюта: счёт в другой валюте, трата с нег�
   await expect(page.locator('#f_amt2')).toHaveValue('95');
   await page.locator('#fm button[type=submit]').click();
   await expect(page.locator('#ov .sheet')).toBeHidden();
+  await openWallet(page, 'cards');
   await expect(row).toContainText('185 ₾');
+  await page.click('[data-a=walletBack]');
   expect(await heroNumber(page)).toBe(17000);
   await page.click('.tabs [data-a=tab][data-v=hist]');
   await expect(page.locator('.row:has-text("Пятёрочка Тбилиси")')).toContainText('10 ₾');
@@ -553,12 +577,14 @@ test('таблица: расход и приход в разных столбц�
 test('долги: вид долга - кредитка, кредит, займ, долг человеку', async ({ page }) => {
   const errs = [];
   await start(page, errs);
+  await openWallet(page, 'debt');
   await page.click('[data-a=newDebt]');
   await page.fill('#a_name', 'Маме');
   await page.selectOption('#a_dk', 'person');
   await page.fill('#a_start', '5000');
   await page.locator('#fm button[type=submit]').click();
-  const r = page.locator('.row[data-a=accountDetails]:has-text("Маме")');
+  await openWallet(page, 'debt');
+  const r = page.locator('.ux-wallet-page .row[data-a=accountDetails]:has-text("Маме")');
   await expect(r).toContainText('Долг человеку');
   await expect(r).toContainText('🤝');
   await r.click();
@@ -566,6 +592,7 @@ test('долги: вид долга - кредитка, кредит, займ, 
   await expect(page.locator('#a_dk')).toHaveValue('person');
   await page.selectOption('#a_dk', 'card');
   await page.locator('#fm button[type=submit]').click();
+  await openWallet(page, 'debt');
   await expect(r).toContainText('Кредитка');
   expect(errs).toEqual([]);
 });
@@ -591,7 +618,8 @@ test('раскладка с условием: после цели копилки
   expect(d.sim).toEqual([{ r1: 5000 }, { r2: 15000 }, { r2: 15000 }, {}]);
   expect(d.eta[0]).toMatch(/^\d{4}-\d{2}$/);
   // в карточке долга видна дата закрытия
-  const r = page.locator(".row[data-a=accountDetails][data-id=dv]");
+  await openWallet(page, 'debt');
+  const r = page.locator('.ux-wallet-page .row[data-a=accountDetails][data-id=dv]');
   await expect(r).toContainText('закроется в');
   // окно долга: план погашения и кнопка добавить платёж
   await r.click();
@@ -647,8 +675,9 @@ test('«Куда дальше?»: одно окно настраивает пе�
     rules: [{ id: 'r1', name: 'Подкопка', amt: 10000, day: 10, acc: 'pk' }, { id: 'r2', name: 'Подкопка', amt: 10000, day: 25, acc: 'pk' }],
   });
   await page.reload();
-  await page.locator('.row[data-a=accountDetails]:has-text("Подкопка")').click();
-    await page.locator('#ov [data-a=editAcc]').click();
+  await openWallet(page, 'save');
+  await page.locator('.ux-wallet-page .row[data-a=accountDetails]:has-text("Подкопка")').click();
+  await page.locator('#ov [data-a=editAcc]').click();
   await page.click('[data-a=wiz]');
   await expect(page.locator('#ov .sheet')).toContainText('20 000');
   await expect(page.locator('#w_t0')).toHaveValue('dv'); // долг подставлен сам
@@ -666,10 +695,11 @@ test('«Куда дальше?»: одно окно настраивает пе�
   const auto = st.rules.filter(r => r.auto === 'pk').map(r => `${r.acc === 'dv' ? 'dv' : 'fund'}:${r.day}:${r.amt}:${r.after}`).sort();
   expect(auto).toEqual(['dv:10:7500:pk', 'dv:25:7500:pk', 'fund:10:2500:pk', 'fund:25:2500:pk']);
   expect(st.rules.filter(r => r.acc === 'pk').every(r => r.stop === 1)).toBe(true);
-  await expect(page.locator('.row[data-a=accountDetails]:has-text("Подкопка")')).toContainText('потом → Вадиму');
+  await openWallet(page, 'save');
+  await expect(page.locator('.ux-wallet-page .row[data-a=accountDetails]:has-text("Подкопка")')).toContainText('потом → Вадиму');
   // повторное открытие показывает настроенное, «Готово» не плодит дубли
-  await page.locator('.row[data-a=accountDetails]:has-text("Подкопка")').click();
-    await page.locator('#ov [data-a=editAcc]').click();
+  await page.locator('.ux-wallet-page .row[data-a=accountDetails]:has-text("Подкопка")').click();
+  await page.locator('#ov [data-a=editAcc]').click();
   await page.click('[data-a=wiz]');
   await expect(page.locator('#w_a0')).toHaveValue('15000');
   await page.locator('#fm button[type=submit]').click();
@@ -688,8 +718,9 @@ test('«Куда дальше?» без правил: спрашивает су�
     rules: [],
   });
   await page.reload();
-  await page.locator('.row[data-a=accountDetails]:has-text("Отпуск")').click();
-    await page.locator('#ov [data-a=editAcc]').click();
+  await openWallet(page, 'save');
+  await page.locator('.ux-wallet-page .row[data-a=accountDetails]:has-text("Отпуск")').click();
+  await page.locator('#ov [data-a=editAcc]').click();
   await page.click('[data-a=wiz]');
   await page.fill('#w_mo', '6000');
   await page.fill('#w_a0', '6000');
@@ -709,8 +740,9 @@ test('«Куда дальше?» подхватывает правила «по�
       { id: 'm1', name: 'Долг: Вадиму', amt: 7500, day: 10, acc: 'dv', after: 'pk' }, { id: 'm2', name: 'Долг: Вадиму', amt: 7500, day: 25, acc: 'dv', after: 'pk' }],
   });
   await page.reload();
-  await page.locator('.row[data-a=accountDetails]:has-text("Подкопка")').click();
-    await page.locator('#ov [data-a=editAcc]').click();
+  await openWallet(page, 'save');
+  await page.locator('.ux-wallet-page .row[data-a=accountDetails]:has-text("Подкопка")').click();
+  await page.locator('#ov [data-a=editAcc]').click();
   await expect(page.locator('#ov .sheet')).toContainText('Вадиму 15 000');
   await page.click('[data-a=wiz]');
   await expect(page.locator('#w_t0')).toHaveValue('dv');
@@ -914,7 +946,9 @@ test('нерегулярный доход: на сколько дней хват
   expect(st.cushion).toBe('cu');
   await page.getByRole('button', { name: 'Назад в настройки' }).click();
   await page.locator('#ov [data-a=close]').click();
-  await expect(page.locator('.row:visible', { hasText: 'Подушка' }).filter({hasText:'из 3 мес. жизни'})).toContainText('из 3 мес. жизни');
+  await openWallet(page, 'save');
+  await expect(page.locator('.ux-wallet-page .row:visible', { hasText: 'Подушка' }).filter({hasText:'из 3 мес. жизни'})).toContainText('из 3 мес. жизни');
+  await page.click('[data-a=walletBack]');
   // доход 5 000 -> предложение отложить 500
   await page.click('.tabs .plus');
   await page.click('[data-a=stype][data-v=i]');
@@ -1037,14 +1071,16 @@ test('копилки: мешочек по умолчанию и своя кар�
     d.unameAsked = 1; localStorage.setItem('podkopka-v1', JSON.stringify(d));
   });
   await page.reload();
-  const row = page.locator('.ux-account-row[data-acc=f1] .row');
+  await openWallet(page, 'save');
+  const row = page.locator('.ux-wallet-page .ux-account-row[data-acc=f1] .row');
   await expect(row).toContainText('💰');
   await row.click();
   await page.locator('#ov [data-a=editAcc]').click();
   await page.locator('#ov details.icod summary').click();
   await page.click('#ov .icob[data-e="🏖️"]');
   await page.locator('#fm button[type=submit]').click();
-  await expect(page.locator('.ux-account-row[data-acc=f1] .row')).toContainText('🏖️');
+  await openWallet(page, 'save');
+  await expect(page.locator('.ux-wallet-page .ux-account-row[data-acc=f1] .row')).toContainText('🏖️');
   expect((await stored(page)).accounts.find(a => a.id === 'f1').ico).toBe('🏖️');
   expect(errs).toEqual([]);
 });
@@ -1407,18 +1443,26 @@ test('архив: закрытие карты, долга и копилки со
   await page.click('[data-a=askDel]');
   await page.click('[data-a=delAcc]');
   await expect(page.locator('#ov .sheet')).toBeHidden();
-  for (const name of ['Закрываемая кредитка','Закрываемая копилка']) {
-    await page.locator('.row[data-a=accountDetails]', {hasText:name}).click();
-    await page.locator('#ov [data-a=editAcc]').click();
-    await page.click('[data-a=askDel]');
-    await page.click('[data-a=delAcc]');
-    await expect(page.locator('#ov .sheet')).toBeHidden();
-  }
+  await openWallet(page, 'debt');
+  await page.locator('.ux-wallet-page .row[data-a=accountDetails]', {hasText:'Закрываемая кредитка'}).click();
+  await page.locator('#ov [data-a=editAcc]').click();
+  await page.click('[data-a=askDel]');
+  await page.click('[data-a=delAcc]');
+  await expect(page.locator('.ux-wallet-page h3')).toHaveText('Долги');
+  await page.click('[data-a=walletBack]');
+  await openWallet(page, 'save');
+  await page.locator('.ux-wallet-page .row[data-a=accountDetails]', {hasText:'Закрываемая копилка'}).click();
+  await page.locator('#ov [data-a=editAcc]').click();
+  await page.click('[data-a=askDel]');
+  await page.click('[data-a=delAcc]');
+  await expect(page.locator('.ux-wallet-page h3')).toHaveText('Копилки');
+  await page.click('[data-a=walletBack]');
   const after = await snapshot();
   expect(after.balance).toBe(before.balance);
   expect(after.life).toBe(before.life);
   expect(after.entries).toBe(before.entries);
   expect(after.accounts).toEqual(before.accounts.filter(a=>!a.id.startsWith('closed')));
+  await openWallet(page, 'cards');
   await expect(page.locator('[data-a=unarchiveAcc]')).toHaveCount(3);
   await page.reload();
   expect((await snapshot()).life).toBe(before.life);
@@ -1435,7 +1479,9 @@ test('архив: закрытие карты, долга и копилки со
   }
   await page.click('#ov [data-a=close]');
   await page.click('.tabs [data-a=tab][data-v=home]');
+  await openWallet(page, 'cards');
   await page.click('[data-a=unarchiveAcc][data-id=closedCard]');
+  await page.click('[data-a=walletBack]');
   await expect(page.locator('.hero .hcard', {hasText:'Закрываемая карта'})).toBeVisible();
   expect((await snapshot()).balance).toBe(before.balance);
   expect((await snapshot()).life).toBe(before.life);
@@ -1452,8 +1498,9 @@ test('архив: нельзя закрыть ненулевой счёт или
     localStorage.setItem('podkopka-v1',JSON.stringify(d));
   });
   await page.reload();
-  for(const [name, msg] of [['С остатком','Сначала обнули остаток'],['Связанная копилка','Сначала перенеси связанные платежи']]){
-    await page.locator('.row[data-a=accountDetails]',{hasText:name}).click();
+  for(const [kind, name, msg] of [['cards','С остатком','Сначала обнули остаток'],['save','Связанная копилка','Сначала перенеси связанные платежи']]){
+    await openWallet(page, kind);
+    await page.locator('.ux-wallet-page .row[data-a=accountDetails]',{hasText:name}).click();
     await page.locator('#ov [data-a=editAcc]').click();
     await page.click('[data-a=askDel]');
     await page.click('[data-a=delAcc]');

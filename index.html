@@ -1132,6 +1132,20 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .ux-settings-menu .ux-settings .ss{display:block;line-height:1.25}
 .ux-settings-page .ux-sheet-head{justify-content:flex-start}
 .ux-settings-page .ux-sheet-head button{flex:none}
+.ux-wallet-page .ux-sheet-head{justify-content:flex-start}
+.ux-wallet-page .ux-sheet-head button{flex:none}
+.ux-wallet-nav{gap:6px}
+.ux-wallet-link{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 4px;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ux-wallet-nav .ux-wallet-link{padding:8px 2px;border-radius:12px}
+.ux-wallet-link .grow{min-width:0;flex:1}
+.ux-wallet-link .t{font-weight:700;overflow-wrap:anywhere}
+.ux-wallet-end{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:none;margin-left:auto;max-width:58%;min-width:0}
+.ux-wallet-link .amt{font-weight:800;white-space:nowrap;color:var(--ink);overflow:hidden;text-overflow:ellipsis;max-width:100%;text-align:right}
+.ux-wallet-chev{flex:none;color:var(--accent);font-size:22px;line-height:1}
+.ux-wallet-page .list{margin-top:4px}
+.ux-wallet-page .ux-wallet-sum{font-size:28px;font-weight:800;letter-spacing:-.02em;margin:2px 0 4px}
+.ux-wallet-page .ux-wallet-actions{margin:0 0 4px}
+@media(max-width:360px){.ux-wallet-end{max-width:52%}.ux-wallet-link .amt{font-size:13.5px}}
 .ux-settings-list [data-a=ccIco]{min-width:44px;min-height:44px}
 .ux-settings-list :is(.chk,.srow){min-height:44px}
 .ptabs button{min-height:var(--ux-hit)}
@@ -4998,7 +5012,7 @@ function viewHomeSimple(){
   var hero='<div class="card hero">'+homeHeroHead()+homeBalanceHelp()+homeBalanceRow(bal)+heroCards()+'<div class="stats">'+(irr?statTile('Хватит',irr.value,null,null,'main'):statTile('На сегодня',todayLeft==null?'—':money(todayLeft),null,null,'main'))+statTile('В среднем',money(lnet/dnum))+statTile('За месяц',money(lnet))+'</div>'+homeBudgetDetails(null,spentToday,todayLeft,{avg:lnet/dnum,total:lnet,extra:0,irrNote:irr&&irr.note})+'</div>';
   var rec=S.entries.slice().reverse().sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0}).slice(0,6);
   var recent='<div class="card"><h2>🧾 Последние записи</h2>'+(rec.length?'<div class="list">'+rec.map(function(x){return entryRow(x)}).join('')+'</div>':'<p class="empty">Пока пусто. Запиши первую трату, и тут появится история.</p><div class="btns"><button class="btn sm" data-a="newEntry">Добавить трату</button></div>')+'<div class="btns"><button class="btn ghost sm" data-a="tab" data-v="hist">Вся история</button></div></div>';
-  return demo+oneNote()+fcHero(hero)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+modeSwitch()+accountsCard()+tplCard()+recent;
+  return demo+oneNote()+fcHero(hero)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+modeSwitch()+walletNavCard()+tplCard()+recent;
 }
 function irrSummary(){var P=fcPace();if(P.kn<5)return {value:'…',note:'Мало записей для прогноза'};var r=fcRun(P.pace);return {value:r.date?r.days+' '+plw(r.days,'день','дня','дней'):'3+ мес.',note:r.date?'Хватит до '+r.date.slice(8)+'.'+r.date.slice(5,7):'Хватит при этом темпе'}}
 function tileStars(){return '<svg class="tile-stars" viewBox="0 0 104 28" preserveAspectRatio="none" aria-hidden="true" focusable="false"><g fill="currentColor" opacity=".65"><path d="M12 11Q12 19 20 19Q12 19 12 27Q12 19 4 19Q12 19 12 11ZM92 11Q92 19 100 19Q92 19 92 27Q92 19 84 19Q92 19 92 11ZM25 21Q25 25 29 25Q25 25 25 29Q25 25 21 25Q25 25 25 21ZM79 21Q79 25 83 25Q79 25 79 29Q79 25 75 25Q79 25 79 21ZM8 1Q8 4 11 4Q8 4 8 7Q8 4 5 4Q8 4 8 1ZM96 1Q96 4 99 4Q96 4 96 7Q96 4 93 4Q96 4 96 1Z"/></g><path d="M2 5V18Q2 26 12 26M102 5V18Q102 26 92 26" stroke="currentColor" fill="none" stroke-width=".8" opacity=".4"/></svg>'}
@@ -5027,7 +5041,7 @@ function viewHome(){
    statTile('За месяц',money(lifeNet(me)))+'</div>'+homeBudgetDetails(pd,spentToday,todayLeft,{avg:lifeNet(me)/dnum,total:lifeNet(me),extra:Math.round(exp-sum(life(me),'e')),irrNote:irr&&irr.note})+'</div>';
   var demo=S.demo?'<div class="note info"><b>Это примеры</b><span class="fine">Записи и свободные деньги ниже показаны для знакомства. Когда захочешь, очисти их.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="clearDemo">Очистить примеры</button><button class="btn sm ghost" data-a="help">Как пользоваться</button></div></div>':'';
   var pend=pendingPayouts(),nudge=pend.length?'<div class="note info"><b>Разложить по плану</b><span>Выплат ждёт раскладки: '+pend.length+', всего '+money(pend.reduce(function(a,p){return a+p.sum},0))+' в копилки.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="tab" data-v="plan">Открыть</button></div></div>':'';
-  return demo+oneNote()+fcHero(hero)+monsterCard(me,lifeNet(me),dnum)+(S.nopet?progCard():'')+nudge+modeSwitch()+accountsCard()+tplCard();
+  return demo+oneNote()+fcHero(hero)+monsterCard(me,lifeNet(me),dnum)+(S.nopet?progCard():'')+nudge+modeSwitch()+walletNavCard()+tplCard();
 }
 
 
@@ -5075,11 +5089,68 @@ function heroCards(){
     all.map(function(a){return '<button type="button" class="hcard" data-a="accountDetails" data-id="'+esc(a.id)+'"><span>▰ '+esc(a.type==='main'?(a.name||'Основная карта'):a.name)+'</span><i>'+mon(accBalN(a),accCur(a))+'</i></button>'}).join('')+
     '</div></div></div></div>';
 }
-function cardsCard(){ // карты не на жизнь (запас): живут отдельно от свободных денег
-  var cs=activeAccounts().filter(function(a){return a.type==='other'&&!isLive(a)});if(!cs.length)return '';var tot=0;cs.forEach(function(a){tot+=accBal(a)});
-  function row(a){var b=accBalN(a),fx=isFx(a);
-    return accountRow(a,'<span class="cico" style="--cc:var(--accent)" aria-hidden="true">💳</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">не входит в свободные деньги</div></div><span class="amt'+(b<0?' out':'')+'">'+mon(b,accCur(a))+(fx?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span>')}
-  return '<div class="card">'+fhead('cards','💳 Другие карты',money(tot),'Остатки этих карт лежат отдельно от свободных денег. Участие расходов в бюджете можно изменить в настройках карты.')+(uiFold('cards')?'':'<div class="list">'+cs.map(row).join('')+'</div>')+'</div>'}
+function reserveCards(){return activeAccounts().filter(function(a){return a.type==='other'&&!isLive(a)})}
+function saveFunds(){return activeAccounts().filter(function(a){return a.type==='save'})}
+function debtFunds(){return activeAccounts().filter(function(a){return a.type==='debt'})}
+function sumAccBal(list){var t=0;list.forEach(function(a){t+=accBal(a)});return t}
+function cardAccRow(a){var b=accBalN(a),fx=isFx(a);
+  return accountRow(a,'<span class="cico" style="--cc:var(--accent)" aria-hidden="true">💳</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">не входит в свободные деньги</div></div><span class="amt'+(b<0?' out':'')+'">'+mon(b,accCur(a))+(fx?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span>')}
+function fundAccRow(a,many){var b=accBalN(a),M=function(n){return mon(n,isFx(a)?a.cur:baseCur())};
+  return accountRow(a,(many?'<span class="drag" aria-label="Перетащить">⠿</span>':'')+'<span class="cico" style="--cc:'+ACOL[a.type]+'" aria-hidden="true">'+(a.type==='debt'?(dkOf(a)?dkOf(a)[0]:'🏦'):a.type==='save'?accIco(a):'💳')+'</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">'+(S.irreg&&a.id===S.cushion?cushTxt(a):'')+(a.type==='save'&&!a.goal?'нажми, чтобы задать цель':a.type==='save'?'':a.type==='debt'&&dkOf(a)?dkOf(a)[1]:ATYPES[a.type])+(a.type==='debt'&&a.start<0?' · погашено '+M(Math.max(0,b-a.start))+' из '+M(-a.start):'')+(a.type==='debt'&&b<-0.5?debtEtaTxt(a,' · '):'')+(a.type==='debt'&&!S.simple&&wizSumTxt(a.id)?'<br>потом → '+wizSumTxt(a.id):'')+'</div>'+(a.type==='debt'&&a.start<0?'<div class="bar" style="margin-top:6px"><i style="width:'+Math.max(0,Math.min(100,(b-a.start)/-a.start*100))+'%;background:var(--in)"></i></div>':'')+(a.type==='save'?goalLine(a):'')+'</div><span class="amt'+(b<0?' out':'')+'">'+M(b)+(isFx(a)?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span>')}
+function walletNavRow(id,ico,title,sum){
+  return '<button type="button" class="ux-wallet-link" data-a="walletPage" data-v="'+id+'"><span class="grow"><span class="t">'+ico+' '+title+'</span></span><span class="ux-wallet-end"><span class="amt">'+money(sum)+'</span><span class="ux-wallet-chev" aria-hidden="true">›</span></span></button>'}
+function walletNavCard(){
+  return fxTransferUncertainBanner()+'<div class="card ux-wallet-nav">'+
+    walletNavRow('cards','💳','Другие карты',sumAccBal(reserveCards()))+
+    walletNavRow('save','💰','Копилки',sumAccBal(saveFunds()))+
+    walletNavRow('debt','🏦','Долги',sumAccBal(debtFunds()))+
+    '</div>'}
+function myPiggiesLink(){
+  return '<div class="card" style="padding:10px 14px"><button type="button" class="ux-wallet-link" data-a="walletPage" data-v="save"><span class="grow"><span class="t">💰 Мои копилки</span><span class="fine" style="display:block">остатки, цели и действия</span></span><span class="ux-wallet-end"><span class="amt">'+money(sumAccBal(saveFunds()))+'</span><span class="ux-wallet-chev" aria-hidden="true">›</span></span></button></div>'}
+function cardsPageBody(){
+  var cs=reserveCards(),tot=sumAccBal(cs);
+  var list=cs.length?'<div class="list">'+cs.map(cardAccRow).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет отдельных карт. Добавь запасной счёт или карту другого банка.</p>';
+  return '<p class="fine" style="margin:0">Остатки этих карт лежат отдельно от свободных денег. Участие расходов в бюджете можно изменить в настройках карты.</p>'+
+    '<div class="ux-wallet-sum">'+money(tot)+'</div>'+
+    '<div class="btns ux-wallet-actions"><button type="button" class="btn ghost sm" data-a="newCard">＋ Карта или счёт</button></div>'+list+archiveCard()}
+function savePageBody(){
+  var funds=saveFunds(),fs=sumAccBal(funds);
+  var list=funds.length?'<div class="list" id="acclist">'+funds.map(function(a){return fundAccRow(a,funds.length>1)}).join('')+'</div>'+(funds.length>1?'<p class="fine" style="margin:0">Порядок меняется: потяни за ⠿</p>':''):'<p class="fine" style="margin:0">Копилок пока нет. Заведи, например, «Отпуск», «Подушка» или «Подарки».</p>';
+  return '<p class="fine" style="margin:0">Отложенное на цели. В «Свободные деньги» не входит.</p>'+
+    '<div class="ux-wallet-sum">'+money(fs)+'</div>'+
+    '<div class="btns ux-wallet-actions"><button type="button" class="btn ghost sm" data-a="newDeposit">Отложить</button><button type="button" class="btn ghost sm" data-a="newWithdraw">Достать</button><button type="button" class="btn ghost sm" data-a="newAcc">＋ Копилка</button></div>'+list}
+function debtPageBody(){
+  var debts=debtFunds(),ds=sumAccBal(debts);
+  var list=debts.length?'<div class="list">'+debts.map(function(a){return fundAccRow(a,debts.length>1)}).join('')+'</div>':'<p class="fine" style="margin:0">Долгов пока нет. Добавь кредит, займ или долг человеку — будет видно, сколько осталось вернуть.</p>';
+  return '<div class="ux-wallet-sum">'+money(ds)+'</div>'+
+    '<div class="btns ux-wallet-actions"><button type="button" class="btn ghost sm" data-a="newDebt">＋ Долг</button></div>'+list}
+function walletPageTitle(id){return id==='cards'?'Другие карты':id==='save'?'Копилки':id==='debt'?'Долги':'Кошелёк'}
+function walletPageBody(id){return id==='cards'?cardsPageBody():id==='save'?savePageBody():id==='debt'?debtPageBody():''}
+function walletPageSheet(){
+  if(!NAV.walletPage)return;
+  if(NAV.walletChild){var d=NAV.walletDepth||1;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletNest=false;if(d>0)navBack(d)}
+  openSheet('<header class="ux-sheet-head"><button type="button" data-a="walletBack" aria-label="Назад">‹</button><h3>'+
+    esc(walletPageTitle(NAV.walletPage))+'</h3></header><div class="f" style="gap:10px">'+walletPageBody(NAV.walletPage)+'</div>','ux-wallet-page')}
+function openWalletPage(id){
+  if(id!=='cards'&&id!=='save'&&id!=='debt')return;
+  NAV.walletPage=id;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletNest=false;sh={};walletPageSheet()}
+function walletBack(){
+  if(!NAV.walletPage)return;
+  if(NAV.walletChild){
+    if((NAV.walletDepth||1)>1){
+      NAV.walletDepth--;
+      var ret=NAV.walletReturn;NAV.walletReturn=null;NAV.walletNest=false;
+      NAV.walletRestoring=true;
+      try{if(ret)ret();else{NAV.walletChild=false;NAV.walletDepth=0;walletPageSheet()}}finally{NAV.walletRestoring=false}
+      return;
+    }
+    NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletNest=false;walletPageSheet();return;
+  }
+  NAV.walletPage='';NAV.walletReturn=null;NAV.walletNest=false;NAV.sheet=false;var o=document.getElementById('ov');
+  try{if(document.activeElement&&o.contains(document.activeElement))document.activeElement.blur()}catch(e){}
+  o.hidden=true;o.innerHTML='';sh=null;try{applyPetTheme()}catch(e){}
+  if(pendingR){pendingR=false;render()}}
+function refreshWalletOrRender(){if(NAV.walletPage&&!NAV.walletChild){render();walletPageSheet()}else render()}
 function debtEtaTxt(a,pre){var e=ruleEta(a);if(e===null)return '';return pre+(e?'закроется в '+ymWord(e):'по нынешнему плану не закрывается')}
 function pctParts(x){return (S.pct||[]).filter(function(r){return accById(r.acc)}).map(function(r){return {r:r,v:Math.round(x.amt*r.pct/100/lc(10))*lc(10)}}).filter(function(o){return o.v>0})}
 function pctOffer(id){var x=S.entries.filter(function(e){return e.id===id})[0];if(!x)return;var ps=pctParts(x);if(!ps.length)return;sh={id:'pct',pct:id};
@@ -5120,24 +5191,7 @@ function irrWiz(st){sh={id:'irrwz',wz:st};var hd='<p class="fine" style="margin:
     btn='<button type="button" class="btn ghost" data-a="irrWiz" data-v="2">Назад</button><button type="button" class="btn" data-a="irrWizEnd">Готово</button>'}
   openSheet(hd+body+'<div class="btns">'+btn+'</div>')}
 function cushTxt(a){var d=dayLimit()||fcPace().pace;if(!(d>0))return '🛟 подушка';var m=Math.max(0,accBal(a))/d/30.4,g=cushGoal(),r=Math.min(1,m/g);return '🛟 '+(m>=g?'цель есть: ':'')+String(Math.floor(m*10)/10).replace('.',',')+' из '+g+' мес. жизни<span class="pbar" style="display:block;margin-top:5px"><i style="width:'+Math.round(r*100)+'%;background:#7ee2a8"></i></span>'}
-function accountsCard(){
-  var funds=activeAccounts().filter(function(a){return a.type==='save'}),debts=activeAccounts().filter(function(a){return a.type==='debt'});
-  var fxWarn=fxTransferUncertainBanner();
-  if(!funds.length&&!debts.length)return fxWarn+cardsCard()+archiveCard()+'<div class="card"><h2>Копилки и долги</h2><p class="fine" style="margin:0">Добавь первую копилку для цели или долг, чтобы знать, сколько вернуть.</p><div class="btns"><button class="btn ghost sm" data-a="newAcc">Новая копилка</button><button class="btn ghost sm" data-a="newDebt">Новый долг</button></div></div>';
-  var fs=0,ds=0;funds.forEach(function(a){fs+=accBal(a)});debts.forEach(function(a){ds+=accBal(a)});
-  function row(a,many){var b=accBalN(a),M=function(n){return mon(n,isFx(a)?a.cur:baseCur())};
-    return accountRow(a,(many?'<span class="drag" aria-label="Перетащить">⠿</span>':'')+'<span class="cico" style="--cc:'+ACOL[a.type]+'" aria-hidden="true">'+(a.type==='debt'?(dkOf(a)?dkOf(a)[0]:'🏦'):a.type==='save'?accIco(a):'💳')+'</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">'+(S.irreg&&a.id===S.cushion?cushTxt(a):'')+(a.type==='save'&&!a.goal?'нажми, чтобы задать цель':a.type==='save'?'':a.type==='debt'&&dkOf(a)?dkOf(a)[1]:ATYPES[a.type])+(a.type==='debt'&&a.start<0?' · погашено '+M(Math.max(0,b-a.start))+' из '+M(-a.start):'')+(a.type==='debt'&&b<-0.5?debtEtaTxt(a,' · '):'')+(a.type==='debt'&&!S.simple&&wizSumTxt(a.id)?'<br>потом → '+wizSumTxt(a.id):'')+'</div>'+(a.type==='debt'&&a.start<0?'<div class="bar" style="margin-top:6px"><i style="width:'+Math.max(0,Math.min(100,(b-a.start)/-a.start*100))+'%;background:var(--in)"></i></div>':'')+(a.type==='save'?goalLine(a):'')+'</div><span class="amt'+(b<0?' out':'')+'">'+M(b)+(isFx(a)?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span>');
-  }
-  function head(k,title,sum,note){return fhead(k,title,money(sum),note)}
-  var h=fxWarn+cardsCard()+archiveCard()+'<div class="card">'+head('save','💰 Копилки',fs,'Отложенное на цели. В «Свободные деньги» не входит.');
-  if(!uiFold('save'))h+=(funds.length?'<div class="list" id="acclist">'+funds.map(function(a){return row(a,funds.length>1)}).join('')+'</div>'+(funds.length>1?'<p class="fine" style="margin:0">Порядок меняется: потяни за ⠿</p>':''):'<p class="fine">Копилок пока нет. Заведи, например, «Отпуск», «Подушка» или «Подарки».</p>');
-  h+='<div class="btns"><button class="btn ghost sm" data-a="newDeposit">Отложить</button><button class="btn ghost sm" data-a="newWithdraw">Достать</button><button class="btn ghost sm" data-a="newAcc">＋ Копилка</button></div></div>';
-  if(!debts.length)h+='<div class="card" style="padding:12px 14px"><div class="row" style="gap:10px"><div class="grow"><b>🏦 Долги</b> <span class="fine">· долгов нет</span></div><button class="btn ghost sm" style="flex:none" data-a="newDebt">＋ Долг</button></div></div>';
-  else{h+='<div class="card">'+head('debt','🏦 Долги',ds,'');
-  if(!uiFold('debt'))h+='<div class="list">'+debts.map(function(a){return row(a,debts.length>1)}).join('')+'</div>';
-  h+='<div class="btns"><button class="btn ghost sm" data-a="newDebt">Новый долг</button></div></div>'}
-  return h;
-}
+
 
 /* части одного разложенного чека */
 function grpOf(x){if(!x||!x.grp)return [];var g=S.entries.filter(function(e){return e.grp===x.grp&&e.type==='e'});return g.length>1?g:[]}
@@ -7312,7 +7366,7 @@ function viewPlan(){
   var head='<div class="top"><h1>'+heading+'</h1>'+topBtns()+'</div><div class="seg ux-plan-nav" role="group" aria-label="Разделы плана">'+tabs+'</div>';
   if(itab==='inc')return head+viewIncomesTab(incomeViewMonth||ym);
   if(itab==='vac')return head+viewVacationsTab();
-  if(itab==='save')return head+rulesCard('pend')+rulesCard('rulesOnly')+rulesCard('factOnly')+accountsCard();
+  if(itab==='save')return head+rulesCard('pend')+rulesCard('rulesOnly')+rulesCard('factOnly')+myPiggiesLink();
   if(itab==='budget')return head+'<div class="card"><h2>Дневной бюджет</h2><strong class="ux-value">'+(dayLimit()>0?money(dayLimit()):'Не задан')+'</strong><button class="btn" data-a="planOpen">Настроить дневной бюджет</button></div>'+climCard()+rareCard;
   head+=recurFxBanner();
   if(ptab!=='p'){
@@ -7373,7 +7427,7 @@ function render(){try{document.documentElement.classList.toggle('firstrec',!S.de
 
 /* ---------- sheets ---------- */
 /* кнопка «Назад» на телефоне: закрывает окно или возвращает на главную, а не выходит из приложения */
-var NAV={sheet:false,fcPlans:false,tab:false,skip:0,settingsPage:'',settingsChild:false};
+var NAV={sheet:false,fcPlans:false,tab:false,skip:0,settingsPage:'',settingsChild:false,walletPage:'',walletChild:false,walletDepth:0,walletReturn:null,walletRestoring:false,walletNest:false};
 function navPush(k){try{history.pushState({sch:k},'')}catch(e){}}
 function navBack(steps){NAV.skip++;try{history.go(-(steps||1))}catch(e){NAV.skip--}}
 window.addEventListener('popstate',function(){
@@ -7383,6 +7437,7 @@ window.addEventListener('popstate',function(){
     if(incomeUnsaved()){navPush('settings-child');sheetBack();return}
     settingsBack();return
   }
+  if(NAV.walletPage){walletBack();return}
   if(NAV.sheet){
     if(incomeUnsaved()){navPush('sheet');closeSheet();return}
     NAV.sheet=false;closeSheet(true);return
@@ -7394,13 +7449,29 @@ function openSheet(html,sheetClass){
   if(NAV.settingsPage&&!NAV.settingsChild&&sheetClass!=='ux-settings-page'){
     NAV.settingsChild=true;navPush('settings-child');
   }
+  if(NAV.walletPage&&sheetClass!=='ux-wallet-page'&&!NAV.walletRestoring){
+    if(!NAV.walletChild){NAV.walletChild=true;NAV.walletDepth=1;NAV.walletNest=false;navPush('wallet-child')}
+    else if(NAV.walletNest){NAV.walletNest=false;NAV.walletDepth=(NAV.walletDepth||1)+1;navPush('wallet-child')}
+  }
   if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),st=old?old.scrollTop:0,oh=old&&old.querySelector('h3')?old.querySelector('h3').textContent:null,wy=window.scrollY,key=String(sh&&sh.id||'');if(o.dataset.k!==key)oh=null;o.dataset.k=key;
   o.innerHTML='<div class="sheet'+(sheetClass?' '+sheetClass:'')+'" role="dialog" aria-modal="true">'+html+'</div>';o.hidden=false;
   if(oh!==null&&st>0){var nw=o.querySelector('.sheet'),nh=nw.querySelector('h3');if(nh&&nh.textContent===oh){nw.scrollTop=st;requestAnimationFrame(function(){nw.scrollTop=st})}}
   if(window.scrollY!==wy)window.scrollTo(0,wy)}
 function closeSheet(fromBack){
   if(fromBack!==true&&incomeUnsaved()){confirmIncomeDiscard(function(){closeSheet()});return}
-  var hadPlans=NAV.fcPlans;if(hadPlans)fcPlansClose(true);if(NAV.sheet&&fromBack!==true){NAV.sheet=false;navBack(1+(hadPlans?1:0)+(NAV.settingsPage?1:0)+(NAV.settingsChild?1:0))}NAV.settingsPage='';NAV.settingsChild=false;var o=document.getElementById('ov');try{if(document.activeElement&&o.contains(document.activeElement))document.activeElement.blur()}catch(e){}o.hidden=true;o.innerHTML='';sh=null;try{applyPetTheme()}catch(e){}if(pendingR){pendingR=false;render()}}
+  var hadPlans=NAV.fcPlans,reopenWallet=(!fromBack&&NAV.walletPage)?NAV.walletPage:'',walletHist=NAV.walletChild?(NAV.walletDepth||1):0;
+  if(hadPlans)fcPlansClose(true);
+  if(reopenWallet){
+    if(walletHist>0)navBack(walletHist);
+    NAV.settingsPage='';NAV.settingsChild=false;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletRestoring=false;NAV.walletNest=false;
+    NAV.walletPage=reopenWallet;sh=null;try{applyPetTheme()}catch(e){}
+    if(pendingR)pendingR=false;render();walletPageSheet();return;
+  }
+  if(NAV.sheet&&fromBack!==true){NAV.sheet=false;navBack(1+(hadPlans?1:0)+(NAV.settingsPage?1:0)+(NAV.settingsChild?1:0)+walletHist)}
+  NAV.settingsPage='';NAV.settingsChild=false;NAV.walletPage='';NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletRestoring=false;NAV.walletNest=false;
+  var o=document.getElementById('ov');try{if(document.activeElement&&o.contains(document.activeElement))document.activeElement.blur()}catch(e){}o.hidden=true;o.innerHTML='';sh=null;try{applyPetTheme()}catch(e){}
+  if(pendingR){pendingR=false;render()}
+}
 /* окна (и список выбора) закрываются смахиванием вниз: за название или с любого места, если окно прокручено в самый верх; страница под ними остаётся на том же месте */
 (function(){var g=null;
 function fade(o,k){if(o)o.style.background=k===null?'':'rgba(10,6,20,'+(0.6*(1-Math.min(1,k/420))).toFixed(3)+')'}
@@ -9628,7 +9699,7 @@ function newDraft(type){return {type:type||'e',amt:'',cat:'',acc:defAcc(),from:'
     window._dragJustEnded=Date.now();
     if(d.to!==d.from){var ids=d.rows.map(function(r){return r.getAttribute('data-acc')});var mv=ids.splice(d.from,1)[0];ids.splice(d.to,0,mv);
       var rest=S.accounts.filter(function(a){return ids.indexOf(a.id)<0}),ord=ids.map(function(id){return accById(id)}).filter(Boolean);
-      S.accounts=rest.concat(ord);save();render()}}
+      S.accounts=rest.concat(ord);save();refreshWalletOrRender()}}
   document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);
 })();
 
@@ -9640,6 +9711,8 @@ document.addEventListener('click',function(ev){
   var a=b.dataset.a,v=b.dataset.v,id=b.dataset.id,k=b.dataset.k;
   if(a==='tab'){var tt=document.getElementById('toast');if(tt&&!tt.querySelector('button'))tt.style.display='none';if(v!=='home'&&!NAV.tab){NAV.tab=true;navPush('tab')}else if(v==='home'&&NAV.tab){NAV.tab=false;navBack()}tab=v;window.scrollTo(0,0);render()}
   else if(a==='walletDetail')walletDetailOpen(v,k);
+  else if(a==='walletPage')openWalletPage(v);
+  else if(a==='walletBack')history.back();
   else if(a==='tip'){var tb=document.getElementById('tip_'+v);if(tb){tb.hidden=!tb.hidden;b.setAttribute('aria-expanded',tb.hidden?'false':'true')}}
   else if(a==='mprev'){vym=nextYM(vym,-1);render()}
   else if(a==='mnext'){vym=nextYM(vym,1);render()}
@@ -10018,7 +10091,7 @@ document.addEventListener('click',function(ev){
     ro.on=!ro.on;remSet(ro);remSync();settingsSheet();toast(ro.on?'Напоминание включено':'Напоминание выключено')}
   else if(a==='ydOut'){ydOut()}
   else if(a==='goPlanTab'){closeSheet();if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';itab='pay';ptab='p';window.scrollTo(0,0);render()}
-  else if(a==='fold'){uiFold(v,!uiFold(v));render()}
+  else if(a==='fold'){uiFold(v,!uiFold(v));refreshWalletOrRender()}
   else if(a==='xlNext'){if(sh&&sh.xl)xlNext()}
   else if(a==='xlTpl'){xlTemplate()}
   else if(a==='tplGo'){var tg=tpls().filter(function(x){return x.id===id})[0];if(tg){var dt=newDraft('e');dt.note=tg.note||'';dt.cat=tg.cat||'other';dt.amt=tg.amt?String(tg.amt):'';dt.manual=true;dt.date=petDay();dt.tpl=tg.id;if(tg.half){dt.split=true;dt.splitAmt=''}sh={id:null,d:dt};entrySheet()}}
@@ -10128,13 +10201,15 @@ document.addEventListener('click',function(ev){
   else if(a==='walletCards'){toggleHeroCards(b)}
   else if(a==='accountDetails'){accountDetails(id)}
   else if(a==='accountTransfer'){
+    var detailsId=sh&&sh.accountDetails;
+    if(detailsId){NAV.walletReturn=function(){accountDetails(detailsId)};NAV.walletNest=true}
     var draftTransfer=newDraft('t');
     draftTransfer.from=v==='out'?id:defAcc();draftTransfer.to=v==='out'?defAcc():id;
     sh={id:null,d:draftTransfer};entrySheet();
   }
-  else if(a==='editAcc'){var ac=accById(id);if(ac&&ac.archived){toast('Сначала верни счёт из архива.');return}if(ac){sh={ac:true,id:id,d:{ico:ac.ico||'',goal:ac.goal?String(ac.goal):'',monthly:ac.monthly?String(ac.monthly):'',name:ac.name,type:ac.type,cur:ac.cur&&CUR[ac.cur]?ac.cur:baseCur(),live:!!ac.live,planSpend:ac.planSpend===undefined?!!ac.live:!!ac.planSpend,dk:ac.dk||'',start:String(Math.round((ac.type==='debt'?Math.abs(accBalN(ac)):accBalN(ac))*100)/100)}};accSheet()}}
-  else if(a==='delAcc'){var ac=accById(sh.id),err=canArchiveAccount(ac);if(err)return showErr(err);var _sn=JSON.stringify(S);ac.archived=true;ac.archivedAt=T;save();closeSheet();render();undoSnap(_sn,'Счёт в архиве. История сохранена.')}
-  else if(a==='unarchiveAcc'){var ac=accById(id);if(ac&&ac.archived){if(ac.unknownAccount){toast('Исходный остаток неизвестен. Восстанови счёт из резервной копии.');return}var _sn=JSON.stringify(S);delete ac.archived;delete ac.archivedAt;save();render();undoSnap(_sn,'Счёт восстановлен')}}
+  else if(a==='editAcc'){var ac=accById(id);if(ac&&ac.archived){toast('Сначала верни счёт из архива.');return}if(ac){var detailsId=sh&&sh.accountDetails;if(detailsId){NAV.walletReturn=function(){accountDetails(detailsId)};NAV.walletNest=true}sh={ac:true,id:id,d:{ico:ac.ico||'',goal:ac.goal?String(ac.goal):'',monthly:ac.monthly?String(ac.monthly):'',name:ac.name,type:ac.type,cur:ac.cur&&CUR[ac.cur]?ac.cur:baseCur(),live:!!ac.live,planSpend:ac.planSpend===undefined?!!ac.live:!!ac.planSpend,dk:ac.dk||'',start:String(Math.round((ac.type==='debt'?Math.abs(accBalN(ac)):accBalN(ac))*100)/100)}};accSheet()}}
+  else if(a==='delAcc'){var ac=accById(sh.id),err=canArchiveAccount(ac);if(err)return showErr(err);var _sn=JSON.stringify(S);ac.archived=true;ac.archivedAt=T;save();closeSheet();if(!NAV.walletPage)render();undoSnap(_sn,'Счёт в архиве. История сохранена.')}
+  else if(a==='unarchiveAcc'){var ac=accById(id);if(ac&&ac.archived){if(ac.unknownAccount){toast('Исходный остаток неизвестен. Восстанови счёт из резервной копии.');return}var _sn=JSON.stringify(S);delete ac.archived;delete ac.archivedAt;save();refreshWalletOrRender();undoSnap(_sn,'Счёт восстановлен')}}
   else if(a==='newTransfer'){sh={id:null,d:newDraft('t')};tDefaults(sh.d);entrySheet()}
   else if(a==='newDeposit'||a==='newWithdraw'){var fd=activeAccounts().filter(function(x){return x.type==='save'})[0];if(!fd){sh={ac:true,id:null,d:{name:'',type:'save',start:''}};accSheet();return}
     var dd=newDraft('t');if(a==='newDeposit'){dd.from=defAcc();dd.to=fd.id}else{dd.from=fd.id;dd.to=defAcc()}sh={id:null,d:dd};entrySheet()}

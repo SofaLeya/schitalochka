@@ -169,7 +169,8 @@ test('иконка предсказания остаётся рядом с на�
 
 test('обзор копилки открывает перевод на выбранный счёт', async ({ page }) => {
   await standardWallet(page);
-  await page.locator('.ux-account-row[data-acc=pig] [data-a=accountDetails]').click();
+  await page.locator('.ux-wallet-nav [data-a=walletPage][data-v=save]').click();
+  await page.locator('.ux-wallet-page .ux-account-row[data-acc=pig] [data-a=accountDetails]').click();
   await expect(page.locator('#ov .ux-value')).toContainText('8 500');
   await expect(page.getByRole('progressbar', { name: 'Прогресс накопления' })).toHaveAttribute('aria-valuenow', '14');
   await expect(page.locator('#ov')).toContainText('14%');

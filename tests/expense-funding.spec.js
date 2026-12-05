@@ -199,6 +199,8 @@ test('архив задействованного счёта сохраняет 
   await page.locator('.ux-wallet-page [data-a=editAcc][data-id=other]').click();
   await page.locator('#ov [data-a=askDel]').click();
   await page.locator('#ov [data-a=delAcc]').click();
+  await expect(page.locator('.ux-wallet-page h3')).toHaveText('Другие карты');
+  await page.click('[data-a=walletBack]');
   const archived = await snapshot(page);
   expect(archived.accounts.find(a => a.id === 'other').archived).toBe(true);
   expect(archived.entries).toEqual([entry]);

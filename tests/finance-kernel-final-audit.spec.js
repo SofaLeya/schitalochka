@@ -747,6 +747,8 @@ test('F50 UI: expense + deposit to piggy + reload preserves balances', async ({ 
   await expect(page.locator('#f_amt')).toBeVisible();
   await page.fill('#f_amt', '1000');
   await page.locator('#fm button[type=submit]').click();
+  await expect(page.locator('.ux-wallet-page h3')).toHaveText('Копилки');
+  await page.click('[data-a=walletBack]');
   await expect(page.locator('#ov .sheet')).toBeHidden();
 
   const readStore = () => page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')));

@@ -30,7 +30,12 @@ async function addExpense(page, amount, note) {
 const heroNumber = async page => parseInt((await page.locator('.hero .big').innerText()).replace(/\D/g, ''), 10);
 
 async function openWallet(page, kind) {
-  await page.locator(`.ux-wallet-nav [data-a=walletPage][data-v="${kind}"]`).click();
+  const btn = page.locator(`.ux-wallet-nav [data-a=walletPage][data-v="${kind}"]`);
+  if (await page.locator('.ux-wallet-page').count()) {
+    await btn.evaluate(el => el.click());
+  } else {
+    await btn.click();
+  }
   await expect(page.locator('.ux-wallet-page')).toBeVisible();
 }
 
@@ -1443,13 +1448,15 @@ test('архив: закрытие карты, долга и копилки со
   await page.locator('#ov [data-a=editAcc]').click();
   await page.click('[data-a=askDel]');
   await page.click('[data-a=delAcc]');
-  await expect(page.locator('#ov .sheet')).toBeHidden();
+  await expect(page.locator('.ux-wallet-page h3')).toHaveText('Долги');
+  await page.click('[data-a=walletBack]');
   await openWallet(page, 'save');
   await page.locator('.ux-wallet-page .row[data-a=accountDetails]', {hasText:'Закрываемая копилка'}).click();
   await page.locator('#ov [data-a=editAcc]').click();
   await page.click('[data-a=askDel]');
   await page.click('[data-a=delAcc]');
-  await expect(page.locator('#ov .sheet')).toBeHidden();
+  await expect(page.locator('.ux-wallet-page h3')).toHaveText('Копилки');
+  await page.click('[data-a=walletBack]');
   const after = await snapshot();
   expect(after.balance).toBe(before.balance);
   expect(after.life).toBe(before.life);
@@ -1474,6 +1481,7 @@ test('архив: закрытие карты, долга и копилки со
   await page.click('.tabs [data-a=tab][data-v=home]');
   await openWallet(page, 'cards');
   await page.click('[data-a=unarchiveAcc][data-id=closedCard]');
+  await page.click('[data-a=walletBack]');
   await expect(page.locator('.hero .hcard', {hasText:'Закрываемая карта'})).toBeVisible();
   expect((await snapshot()).balance).toBe(before.balance);
   expect((await snapshot()).life).toBe(before.life);

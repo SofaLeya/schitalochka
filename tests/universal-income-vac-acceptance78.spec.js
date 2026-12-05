@@ -176,12 +176,7 @@ test('A78-5: no double salary cut; detail/totals consistent; UI year + detail sh
 
   const balance = page.locator('.vac-balance').first();
   await expect(balance.locator('.vac-stat')).toHaveText('32');
-  await expect(balance.getByText(/В плане 7 дн\./)).toBeVisible();
-  const help = page.locator('.vac-page .vac-help');
-  await expect(help.locator('summary')).toHaveText('Как считаются дни');
-  await help.locator('summary').press('Enter');
-  await expect(help.getByText('Доступно 39 дн. · норма 28 дн. в год').first()).toBeVisible();
-  await help.getByText('Как считаются дни').click();
+  await expect(balance.getByText('Доступно 39 · в плане 7 дн.')).toBeVisible();
   await page.screenshot({ path: path.join(shotDir, 'vac-summary-2027.png'), fullPage: true });
 
   const year = page.getByRole('group', { name: 'Год', exact: true });
@@ -208,41 +203,37 @@ test('A78-5: no double salary cut; detail/totals consistent; UI year + detail sh
   expect(logic.doubleCut).toBe(false);
 });
 
-test('A78-6: yearForecastSheet binds yearFc on first open; clicks persist after reopen', async ({ page }) => {
-  await probe(page, () => {
-    synthScenario();
-    S.onb = 1; S.setup = 1; S.demo = false; S.simple = false;
-    S.ui = { vacYear: 2027 };
-    delete S.ui.yearFc;
+test('A78-6: годовой прогноз скрыт, расчёты по поступлениям и начислению доступны ядру', async ({ page }) => {
+  const r = await probe(page, () => {
+    synthScenario(); S.onb = 1; S.setup = 1; S.demo = false; S.simple = false;
     closeSheet(true); NAV.sheet = false;
     tab = 'plan'; itab = 'inc'; render();
-    window.__fcState = function () { return S.ui && S.ui.yearFc ? JSON.parse(JSON.stringify(S.ui.yearFc)) : null; };
+    const arr = S.periods, date = T;
+    const accrual = yearIncomeForecast(2027, { basis: 'accrual', expect:'expected' });
+    const cash = yearIncomeForecast(2027, { basis: 'cash' });
+    const without = yearIncomeForecast(2027, { basis: 'accrual', rest:'without' });
+    let base = [], delta = 0, vacationPay = 0;
+    for (const per of arr) {
+      const diff = vacPaymentImpact(per,{ audit:true, base });
+      for (const row of diff.rows) if (row.earningYM?.startsWith('2027')) {
+        delta += row.change; if (row.pay) vacationPay += row.amount;
+      }
+      base.push(per);
+    }
+    return { accrual, cash, without, delta, vacationPay, restored: S.periods===arr && T===date };
   });
-  const open = page.locator('.income-actions [data-a="yearForecast"]');
-  await expect(open).toHaveText('Сколько получу за год?');
-  expect(await page.evaluate(() => window.__fcState())).toBeNull();
-  await open.click();
-  await expect(page.locator('#year_fc_body')).toBeVisible();
-  let st = await page.evaluate(() => window.__fcState());
-  expect(st).toBeTruthy();
-  expect(st.year).toBe(2027);
-
-  await page.locator('[data-a="yearFcYear"][data-v="2026"]').click();
-  await page.locator('[data-a="yearFcExpect"][data-v="expected"]').click();
-  await page.locator('[data-a="yearFcRest"][data-v="without"]').click();
-  await page.locator('[data-a="yearFcBasis"][data-v="accrual"]').click();
-  st = await page.evaluate(() => window.__fcState());
-  expect(st).toMatchObject({ year: 2026, expect: 'expected', rest: 'without', basis: 'accrual' });
-  await expect(page.locator('[data-a="yearFcYear"][data-v="2026"].on')).toBeVisible();
-  await expect(page.locator('[data-a="yearFcExpect"][data-v="expected"].on')).toBeVisible();
-
-  await page.locator('#ov').getByRole('button', { name: 'Закрыть', exact: true }).click();
-  await open.click();
-  st = await page.evaluate(() => window.__fcState());
-  expect(st).toMatchObject({ year: 2026, expect: 'expected', rest: 'without', basis: 'accrual' });
-  await expect(page.locator('[data-a="yearFcYear"][data-v="2026"].on')).toBeVisible();
-  await expect(page.locator('[data-a="yearFcRest"][data-v="without"].on')).toBeVisible();
-  await expect(page.locator('[data-a="yearFcBasis"][data-v="accrual"].on')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Доходы' })).toBeVisible();
+  await expect(page.locator('[data-a=yearForecast]')).toHaveCount(0);
+  await page.locator('[data-a=itab][data-v=vac]').click();
+  await expect(page.getByRole('heading', { name: 'Отпуска' })).toBeVisible();
+  await expect(page.locator('[data-a=yearForecast]')).toHaveCount(0);
+  expect(r.without.vacPay).toBe(0);
+  expect(r.without.total).toBe(1429447);
+  expect(r.accrual.total).toBe(1434035);
+  expect(r.cash.vacPay).toBeGreaterThan(0);
+  expect(r.accrual.vacPay).toBe(r.vacationPay);
+  expect(Math.abs(r.accrual.total-r.without.total-r.delta)).toBeLessThan(1.01);
+  expect(r.restored).toBe(true);
 });
 
 test('A78-7: employer B hours — vac detail loss matches payrollExpected delta', async ({ page }) => {

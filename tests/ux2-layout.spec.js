@@ -171,6 +171,9 @@ test('обзор копилки открывает перевод на выбр�
   await standardWallet(page);
   await page.locator('.ux-account-row[data-acc=pig] [data-a=accountDetails]').click();
   await expect(page.locator('#ov .ux-value')).toContainText('8 500');
+  await expect(page.getByRole('progressbar', { name: 'Прогресс накопления' })).toHaveAttribute('aria-valuenow', '14');
+  await expect(page.locator('#ov')).toContainText('14%');
+  await expect(page.locator('#ov')).toContainText(/Осталось накопить 51\s500/);
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Пополнить' }).click();
   await expect(dialog.locator('#f_from')).toHaveValue('a1');
@@ -364,4 +367,23 @@ test('добавление и архивирование нулевой карт
   const archived=await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).accounts
     .find(account => account.name === 'Новая тестовая карта').archived);
   expect(archived).toBeTruthy();
+});
+
+
+test('дополнительные способы резервного копирования явно подписаны и раскрываются', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await standardWallet(page);
+  await page.locator('.top [data-a=settings]').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^Синхронизация и копии/ }).click();
+  const toggle = dialog.getByRole('button', { name: 'Автокопии и копии в Telegram' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(dialog.locator('#tip_bk')).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(dialog.locator('#tip_bk')).toBeVisible();
+  await expect(dialog.locator('#tip_bk')).toContainText('Автокопии в браузере');
+  expect(await sheetOverflowX(page)).toBe(false);
+  await toggle.click();
+  await expect(dialog.locator('#tip_bk')).toBeHidden();
 });

@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>И1 — интерактивное превью (реальные механики)</title>
+<style>
+  html,body{margin:0;height:100%;background:#140f1f;color:#f4eefc;font:15px/1.45 system-ui,sans-serif}
+  #boot{padding:24px;color:#b7a8d4}
+  .err{color:#ff8f9f}
+  iframe{border:0;width:100%;height:100%;display:block}
+</style>
+</head>
+<body>
+<div id="boot">Загрузка движка приложения…</div>
+<iframe id="eng" title="И1 preview engine" hidden></iframe>
+<script>
+/**
+ * Превью монтируется ВНУТРИ iframe с index.html, чтобы работали
+ * petReact / monster / pet3d / CSS blink / pointer hug — как в приложении.
+ */
+const PILOT = [
+  {id:'fluff', name:'Мохнатик', ref:'../monster-i0/refs/01_mohnatik.jpg', was:'../monster-i0/current/fluff.png'},
+  {id:'rat', name:'Крыска', ref:'../monster-i0/refs/04_kryska.jpg', was:'../monster-i0/current/rat.png'},
+  {id:'skel', name:'Скелетон', ref:'../monster-i0/refs/09_skeleton.jpg', was:'../monster-i0/current/skel.png'}
+];
+
+const boot = document.getElementById('boot');
+const iframe = document.getElementById('eng');
+
+const PREVIEW_CSS = `
+#i1root{position:fixed;inset:0;overflow:auto;z-index:99999;background:radial-gradient(1000px 500px at 10% -10%,#2a1848,transparent),#140f1f;color:#f4eefc;font:15px/1.45 system-ui,sans-serif;padding:20px}
+#i1root *{box-sizing:border-box}
+#i1root h1{margin:0 0 6px;font-size:1.4rem}
+#i1root .meta{color:#b7a8d4;max-width:80ch;margin:0 0 16px}
+#i1root .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));max-width:1200px}
+#i1root .card{background:#221a33;border:1px solid #3a2f52;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+#i1root .card h2{margin:0;font-size:1.08rem}
+#i1root .ids{color:#b7a8d4;font-size:13px}
+#i1root .stage-wrap{display:grid;grid-template-columns:1fr 110px 110px;gap:8px;align-items:stretch}
+#i1root .stage{position:relative;min-height:210px;background:#1a1228;border-radius:14px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#i1root .mstage{position:relative;width:180px;height:180px}
+#i1root .mbox{width:180px;height:180px;position:relative;cursor:pointer;touch-action:manipulation}
+#i1root .mbox svg,#i1root .mbox .fl2{display:block;width:100%;height:100%;overflow:visible}
+#i1root .col{display:flex;flex-direction:column;gap:4px}
+#i1root .col label{font-size:11px;color:#b7a8d4;text-transform:uppercase;letter-spacing:.04em}
+#i1root .col img{width:110px;height:150px;object-fit:cover;border-radius:10px;background:#0d0a14;border:1px solid #3a2f52}
+#i1root .btns{display:flex;flex-wrap:wrap;gap:6px}
+#i1root button{appearance:none;border:1px solid #3a2f52;background:#1b1429;color:#f4eefc;border-radius:999px;padding:7px 12px;font:inherit;cursor:pointer}
+#i1root button:hover,#i1root button.on{border-color:#c9a0ff;background:#2a1d44}
+#i1root .hint{font-size:12px;color:#b7a8d4}
+#i1root .cmp{max-width:1200px;margin:22px 0 40px;display:grid;gap:12px}
+#i1root .cmp h2{margin:8px 0 0;font-size:1.15rem}
+#i1root .cmp-row{display:grid;grid-template-columns:160px 1fr 1.4fr;gap:10px;align-items:center;background:#221a33;border:1px solid #3a2f52;border-radius:14px;padding:12px}
+#i1root .cmp-row img.now{width:140px;height:140px;object-fit:contain;background:#1a1228;border-radius:12px}
+#i1root .cmp-row img.ref{width:100%;max-height:200px;object-fit:contain;background:#0d0a14;border-radius:12px}
+#i1root .cmp-row .lbl{font-size:12px;color:#b7a8d4}
+@media (max-width:800px){
+  #i1root .stage-wrap{grid-template-columns:1fr 1fr}
+  #i1root .stage{grid-column:1/-1}
+  #i1root .cmp-row{grid-template-columns:1fr}
+}
+`;
+
+const PREVIEW_BOOT = function(){/* replaced */};
+
+async function load(){
+  const res = await fetch('/index.html', {cache:'no-store'});
+  if(!res.ok) throw new Error('Не удалось загрузить /index.html');
+  let html = await res.text();
+  const marker = '})();\n/* Новая версия на сайте:';
+  if(!html.includes(marker)) throw new Error('probe marker missing');
+
+  const probe = `
+window.__i1 = (function(){
+  function setKind(kind){ S.pet = Object.assign({}, S.pet||{}, {kind:kind, name:(S.pet&&S.pet.name)||''}); }
+  function paint(box, kind, mood){
+    setKind(kind);
+    box.dataset.m = mood;
+    box.dataset.mood = mood;
+    box.innerHTML = monster(mood, +box.dataset.px||160, kind, +box.dataset.l||0, '', {acc:[], hue:0, auto:false});
+  }
+  /* те же ветки, что petReact, но с фиксированным cls — для кнопок превью */
+  function force(box, cls, hug){
+    if(box._rx) return;
+    setKind(box.dataset.kind);
+    if(cls === 'auto'){ petReact(box, !!hug); return; }
+    var st0 = box.closest('.mstage'), sl = box.querySelector('svg.lying'), now = Date.now(), dur = 1150, fl = [];
+    window._tapT = (window._tapT||[]).filter(function(t){ return now-t < 5000; });
+    window._tapT.push(now);
+    if(sl && cls !== 'rx10'){ cls = 'rx1'; fl = [[['Zz','Хр-р...','Ещё 5 минуточек...','М-м?'][Math.floor(Math.random()*4)],'w']]; }
+    else if(cls === 'rx9'){ dur = 1350; fl = [['♥',''],['♥','l',150],['♥','r',300],['Обнимашки!','w',200]]; }
+    else if(cls === 'rx2'){ fl = [['♥',''],['♥','l',150]]; }
+    else if(cls === 'rx10'){ fl = [['Оп!','w',350],['Та-да!','w',1150],['✦','s l',1200],['✦','s r',1250]]; dur = 1550; }
+    else { fl = [[PET_SND[petKind()]||'Ой!','w']]; }
+    box._rx = 1; box.classList.add(cls);
+    var old = null, px0 = +box.dataset.px||96, lv0 = +box.dataset.l||0;
+    if(cls === 'rx10'){ try{ old = box.innerHTML; box.innerHTML = pet3d(px0, lv0); }catch(e){ if(old!=null) box.innerHTML = old; old = null; } }
+    else if(!sl && box.dataset.m && box.dataset.m !== 'joy'){ try{ old = box.innerHTML; box.innerHTML = monster('joy', px0, null, lv0, ''); }catch(e){ old = null; } }
+    fl.forEach(function(f){ petFloat(st0, f[0], f[1], f[2]); });
+    setTimeout(function(){ box.classList.remove(cls); if(old!=null && box.isConnected) box.innerHTML = old; box._rx = 0; }, dur);
+  }
+  function restartBlink(box){
+    var g = box.querySelectorAll('g.bl, g.pkc, g.pko');
+    for(var i=0;i<g.length;i++){ var el=g[i], a=el.getAttribute('style')||''; el.style.animation='none'; void el.offsetWidth; el.setAttribute('style', a); }
+  }
+  return { setKind:setKind, paint:paint, force:force, petReact:petReact, restartBlink:restartBlink, petKind:petKind };
+})();
+window.__i1Mount = function(PILOT){
+  var app = document.getElementById('app'); if(app) app.style.display = 'none';
+  var ov = document.getElementById('ov'); if(ov) ov.style.display = 'none';
+  var st = document.createElement('style'); st.id='i1css'; st.textContent = ${JSON.stringify(PREVIEW_CSS)}; document.head.appendChild(st);
+  var root = document.createElement('div'); root.id = 'i1root';
+  root.innerHTML = '<h1>И1 — Мохнатик, Крыска, Скелетон</h1>'+
+    '<p class="meta">Все кнопки и тапы вызывают <b>настоящие</b> <code>monster</code> / <code>petReact</code> / <code>pet3d</code> из приложения (сальтуха, сон, прыжок, обнимашки, моргание). Справа: было (И0) и утверждённый референс. Остальные монстрики не менялись.</p>'+
+    '<div class="grid" id="i1grid"></div>'+
+    '<div class="cmp"><h2>Сравнение с референсами</h2><div id="i1cmp"></div></div>';
+  document.body.appendChild(root);
+  var moods = [['happy','Idle'],['joy','Радость'],['calm','Спокойно'],['think','Интерес'],['worried','Тревога'],['sad','Грусть'],['hungry','Сон']];
+  var grid = document.getElementById('i1grid'), cmp = document.getElementById('i1cmp');
+  PILOT.forEach(function(m){
+    var card = document.createElement('article'); card.className = 'card';
+    card.innerHTML = '<h2>'+m.name+'</h2><div class="ids">id: <code>'+m.id+'</code></div>'+
+      '<div class="stage-wrap">'+
+        '<div class="stage"><div class="mstage"><div class="mbox" data-kind="'+m.id+'" data-mood="happy" data-m="happy" data-px="160" data-l="0" title="Тап = petReact · удержание = обнимашки"></div></div></div>'+
+        '<div class="col"><label>Было</label><img alt="было" src="'+m.was+'"></div>'+
+        '<div class="col"><label>Референс</label><img alt="референс" src="'+m.ref+'"></div>'+
+      '</div>'+
+      '<div class="btns moods"></div>'+
+      '<div class="btns acts">'+
+        '<button type="button" data-act="blink">Моргание</button>'+
+        '<button type="button" data-act="hop">Прыжок</button>'+
+        '<button type="button" data-act="flip">Сальтуха</button>'+
+        '<button type="button" data-act="sleep">Сон</button>'+
+        '<button type="button" data-act="tap">Тап (petReact)</button>'+
+        '<button type="button" data-act="hug">Обнимашки</button>'+
+      '</div>'+
+      '<div class="hint">Idle уже моргает через CSS <code>.bl</code>. «Моргание» перезапускает анимацию глаз. Сальтуха = ветка rx10 → pet3d с лицом персонажа.</div>';
+    var moodsEl = card.querySelector('.moods');
+    moods.forEach(function(pair){
+      var b = document.createElement('button'); b.type='button'; b.textContent=pair[1]; b.dataset.mood=pair[0];
+      if(pair[0]==='happy') b.classList.add('on');
+      moodsEl.appendChild(b);
+    });
+    grid.appendChild(card);
+    var box = card.querySelector('.mbox');
+    window.__i1.paint(box, m.id, 'happy');
+    card.querySelectorAll('.moods button').forEach(function(b){
+      b.onclick = function(){
+        card.querySelectorAll('.moods button').forEach(function(x){ x.classList.remove('on'); });
+        b.classList.add('on');
+        window.__i1.paint(box, m.id, b.dataset.mood);
+      };
+    });
+    card.querySelectorAll('.acts button').forEach(function(b){
+      b.onclick = function(){
+        var act = b.dataset.act;
+        if(act==='sleep'){
+          card.querySelectorAll('.moods button').forEach(function(x){ x.classList.toggle('on', x.dataset.mood==='hungry'); });
+          window.__i1.paint(box, m.id, 'hungry'); return;
+        }
+        if(act==='blink'){
+          if(box.dataset.m==='hungry' || box.dataset.m==='joy'){
+            card.querySelectorAll('.moods button').forEach(function(x){ x.classList.toggle('on', x.dataset.mood==='happy'); });
+            window.__i1.paint(box, m.id, 'happy');
+          }
+          window.__i1.restartBlink(box); return;
+        }
+        if(act==='hop'){ window.__i1.force(box, 'rx2'); return; }
+        if(act==='flip'){ window.__i1.force(box, 'rx10'); return; }
+        if(act==='tap'){ window.__i1.force(box, 'auto', false); return; }
+        if(act==='hug'){ window.__i1.force(box, 'rx9', true); return; }
+      };
+    });
+    box.addEventListener('click', function(){
+      if(window._hugAt && Date.now()-window._hugAt < 600) return;
+      window.__i1.setKind(m.id);
+      window.__i1.force(box, 'auto', false);
+    });
+    /* сравнение: live SVG сейчас / было / референс */
+    var row = document.createElement('div'); row.className='cmp-row';
+    var liveWrap = document.createElement('div');
+    liveWrap.innerHTML = '<div class="lbl">'+m.name+' · сейчас (live)</div>';
+    var live = document.createElement('div');
+    live.style.cssText='width:140px;height:140px;background:#1a1228;border-radius:12px;display:flex;align-items:center;justify-content:center';
+    live.innerHTML = monster('happy', 140, m.id, 0, '', {acc:[],hue:0,auto:false});
+    liveWrap.appendChild(live);
+    row.appendChild(liveWrap);
+    var was = document.createElement('div');
+    was.innerHTML = '<div class="lbl">Было (до И1)</div><img class="ref" alt="было" src="'+m.was+'">';
+    row.appendChild(was);
+    var ref = document.createElement('div');
+    ref.innerHTML = '<div class="lbl">Утверждённый референс</div><img class="ref" alt="референс" src="'+m.ref+'">';
+    row.appendChild(ref);
+    cmp.appendChild(row);
+  });
+};
+`;
+
+  html = html.replace(marker, probe + marker);
+  await new Promise((resolve, reject) => {
+    iframe.onload = () => resolve();
+    iframe.onerror = () => reject(new Error('iframe failed'));
+    iframe.srcdoc = html;
+  });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000) {
+    try {
+      if (iframe.contentWindow && iframe.contentWindow.__i1 && iframe.contentWindow.__i1Mount) break;
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 40));
+  }
+  const w = iframe.contentWindow;
+  if (!(w && w.__i1 && w.__i1Mount)) throw new Error('Движок превью не поднялся');
+  // resolve relative image paths against parent location
+  const base = location.href.replace(/[^/]*$/, '');
+  const pilots = PILOT.map(p => ({
+    ...p,
+    ref: new URL(p.ref, base).pathname.replace(/^\//,'') ? new URL(p.ref, base).href : p.ref,
+    was: new URL(p.was, base).href
+  }));
+  // Use paths relative to site root for iframe document
+  const pilotsForIframe = PILOT.map(p => ({
+    id: p.id, name: p.name,
+    ref: '/docs/monster-i0/refs/' + p.ref.split('/').pop(),
+    was: '/docs/monster-i0/current/' + p.id + '.png'
+  }));
+  w.__i1Mount(pilotsForIframe);
+  boot.hidden = true;
+  iframe.hidden = false;
+}
+
+load().catch(e => {
+  boot.innerHTML = '<p class="err">'+e.message+'</p><p>Из корня репозитория: <code>python3 -m http.server 8765 --bind 127.0.0.1</code><br>затем <code>http://127.0.0.1:8765/docs/monster-i1/preview.html</code></p>';
+});
+</script>
+</body>
+</html>

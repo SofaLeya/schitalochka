@@ -4,8 +4,10 @@
 const { test, expect } = require('@playwright/test');
 
 const MARKER = '})();\n/* Новая версия на сайте:';
+const PAYDAY = '2026-12-08'; // Рабочий день, выплата не переносится по календарю.
 
 async function open(page, data) {
+  await page.clock.setFixedTime(new Date(PAYDAY + 'T12:00:00'));
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
     const res = await route.fetch();
@@ -31,11 +33,6 @@ async function open(page, data) {
   await page.waitForFunction(() => window.__pps && window.__schOk);
 }
 
-function todayIso() {
-  const t = new Date();
-  return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
-}
-
 function baseState(T, extra) {
   const day = +T.slice(8);
   return Object.assign({
@@ -54,7 +51,7 @@ function baseState(T, extra) {
 }
 
 test('график доходов: без «Пришло» tip нет; после факта — считается', async ({ page }) => {
-  const T = todayIso();
+  const T = PAYDAY;
   const day = +T.slice(8);
   await open(page, baseState(T, {
     payAllSave: { [day]: 'rules' },
@@ -76,7 +73,7 @@ test('график доходов: без «Пришло» tip нет; посл�
 });
 
 test('allSave + уже разложено: не резервируем повторно', async ({ page }) => {
-  const T = todayIso();
+  const T = PAYDAY;
   const day = +T.slice(8);
   const ym = T.slice(0, 7);
   await open(page, baseState(T, {
@@ -99,7 +96,7 @@ test('allSave + уже разложено: не резервируем повт�
 });
 
 test('два работодателя: prefs источника/выплаты, earmark только allSave', async ({ page }) => {
-  const T = todayIso();
+  const T = PAYDAY;
   const day = +T.slice(8);
   const ym = T.slice(0, 7);
   await open(page, baseState(T, {
@@ -129,7 +126,7 @@ test('два работодателя: prefs источника/выплаты, 
 });
 
 test('payAllSave(day) не перебивает mode=part у источника', async ({ page }) => {
-  const T = todayIso();
+  const T = PAYDAY;
   const day = +T.slice(8);
   const ym = T.slice(0, 7);
   await open(page, baseState(T, {
@@ -153,7 +150,7 @@ test('payAllSave(day) не перебивает mode=part у источника'
 });
 
 test('без дневного плана — не предлагаем', async ({ page }) => {
-  const T = todayIso();
+  const T = PAYDAY;
   await open(page, baseState(T, {
     simple: true,
     dayLimit: 0,
@@ -167,7 +164,7 @@ test('без дневного плана — не предлагаем', async (
 });
 
 test('изменение баланса между показом и подтверждением', async ({ page }) => {
-  const T = todayIso();
+  const T = PAYDAY;
   const day = +T.slice(8);
   await open(page, baseState(T, {
     simple: true,
@@ -197,7 +194,7 @@ test('изменение баланса между показом и подтв�
 });
 
 test('после Пропустить повторно не предлагаем', async ({ page }) => {
-  const T = todayIso();
+  const T = PAYDAY;
   const day = +T.slice(8);
   const other = day >= 28 ? 1 : day + 1;
   await open(page, baseState(T, {

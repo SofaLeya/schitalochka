@@ -1249,24 +1249,39 @@ test('итоги года в конце декабря и итог недели 
   expect(errs).toEqual([]);
 });
 
-test('отпуск: примерные отпускные и зарплата, монстрик не ругает', async ({ page }) => {
+test('отпуск из настроек: сохранение, примерные отпускные и изменившаяся зарплата', async ({ page }) => {
   const errs = [];
+  await page.clock.setFixedTime(new Date(2027, 5, 7, 12));
   await start(page, errs);
   await page.evaluate(() => {
     const d = JSON.parse(localStorage.getItem('podkopka-v1'));
+    d.simple = false;
+    d.incomes = [{ id: 'job', name: 'Работодатель', source: {
+      kind: 'tk', planMode: 'auto', basis: 'month', freq: 'twice', amount: 60000, net: true, method: 'fixed', share: 40,
+      dates: [25, 10], start: '2026-01-01', workStart: '2026-01-01', leaveYears: { 2027: 39 },
+    } }];
     const t = new Date(); const iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
-    for (let k = 1; k <= 6; k++) { const x = new Date(t.getFullYear(), t.getMonth() - k, 10); d.entries.push({ id: 'in' + k, type: 'i', amt: 60000, cat: 'salary', note: 'ЗП', date: iso(x), acc: '' }); }
+    for (let k = 1; k <= 6; k++) { const x = new Date(t.getFullYear(), t.getMonth() - k, 10); d.entries.push({ id: 'in' + k, type: 'i', iid: 'job', amt: 60000, cat: 'salary', note: 'ЗП', date: iso(x), acc: '' }); }
     d.unameAsked = 1; localStorage.setItem('podkopka-v1', JSON.stringify(d));
   });
   await page.reload();
   await page.click('[data-a=settings]');
   await page.locator('#ov summary', { hasText: 'Отпуск и больничный' }).click();
+  await page.fill('#pr_f', '2027-06-14');
+  await page.fill('#pr_t', '2027-06-20');
   await page.click('[data-a=perAdd]');
+  await expect(page.locator('#vac_prev')).toContainText(/Отпускные\s*≈/);
+  await page.getByRole('button', { name: 'Запланировать', exact: true }).click();
   const st = await stored(page);
-  expect(st.periods.length).toBe(1);
-  await expect(page.locator('#ov .sheet')).toContainText('отпускные ≈');
-  await page.locator('#ov [data-a=close]').last().click();
-  await expect(page.locator('body')).toContainText('отпускные ≈');
+  expect(st.periods).toEqual([expect.objectContaining({
+    from: '2027-06-14', to: '2027-06-20', status: 'planned', sourceIds: ['job'],
+  })]);
+  await expect(page.locator('.vac-stat')).toHaveText('32');
+  await page.locator('[data-a=vacMore]').click();
+  const detail = page.locator('#ov .vac-sheet');
+  await expect(detail).toContainText('Что и когда придёт');
+  await expect(detail).toContainText(/Отпускные.*Ожидается\s*≈/);
+  await expect(detail).toContainText(/Окончательный расчёт.*От обычной выплаты\s*≈/);
   expect(errs).toEqual([]);
 });
 

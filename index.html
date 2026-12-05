@@ -1060,6 +1060,7 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 }
 .ux-value{font-size:clamp(24px,8vw,36px);line-height:1.15;overflow-wrap:anywhere}
 #hlist .row{min-height:44px}
+.ux-allocation{width:100%;height:8px;display:block;accent-color:var(--accent);margin-bottom:8px}
 </style>
 
 <div id="app"></div>
@@ -2501,7 +2502,7 @@ function payoutSheet(day,ym,edit,occKey){
     '<div class="list" id="po_list">'+rules.map(function(r){
       return poRow(r.acc,r.amt,'data-rule="'+esc(r.id)+'"','по плану '+money(r.baseAmt)+(r.baseAmt!==r.amt?' + остаток':''),r.done,r.baseAmt);
     }).join('')+restExisting.map(function(e){return poRow(e.to,e.amt,'data-allsave-rest="1"','остаток сверх правил',e,0)}).join('')+'</div>'+
-    '<div id="po_tot" role="status"><div class="po-totals"><div><span>В копилки</span><strong id="po_sum"></strong></div>'+
+    '<div id="po_tot" role="status"><progress class="ux-allocation" id="po_allocation" max="100" value="0" aria-label="Доля выплаты для копилок"></progress><div class="po-totals"><div><span>В копилки</span><strong id="po_sum"></strong></div>'+
     '<div><span>На жизнь останется</span><strong id="po_life"></strong></div></div><p class="fine" id="po_over" hidden></p></div>'+
     '<div id="po_cl" class="f" hidden><b id="po_ct"></b>'+shortSel+'</div>'+
     '<details class="po-tools"><summary>Настроить суммы</summary><div>'+
@@ -2535,6 +2536,8 @@ function poTotals(){
 window.poUpd=function(){
   var total=document.getElementById('po_sum');if(!total)return;
   var t=poTotals(),over=document.getElementById('po_over'),cl=document.getElementById('po_cl'),ct=document.getElementById('po_ct');
+  var allocation=document.getElementById('po_allocation');
+  if(allocation)allocation.value=t.inc>0?Math.max(0,Math.min(100,t.sum/t.inc*100)):0;
   total.textContent=money(t.sum);document.getElementById('po_life').textContent=money(t.life);
   over.hidden=t.sum<=t.inc+0.5;
   over.textContent=over.hidden?'':'Сверх выплаты на '+money(t.sum-t.inc)+' из свободных денег';
@@ -3953,7 +3956,7 @@ var IC={
 };
 
 function renderTabs(){
-  var t=[['home','Кошелёк',IC.wallet],['hist','История',IC.list],['add','',IC.plus],['an','Анализ',IC.chart]];if(!S.simple)t.push(['plan','Платежи',IC.cal]);
+  var t=[['home','Кошелёк',IC.wallet],['hist','История',IC.list],['add','',IC.plus],['an','Анализ',IC.chart]];if(!S.simple)t.push(['plan','План',IC.cal]);
   document.getElementById('tabs').innerHTML='<div>'+t.map(function(x){
     if(x[0]==='add')return '<button class="plus" data-a="newEntry" aria-label="Добавить запись">'+x[2]+'</button>';
     return '<button data-a="tab" data-v="'+x[0]+'" class="'+(tab===x[0]?'on':'')+'">'+x[2]+'<span>'+x[1]+'</span></button>';
@@ -6340,6 +6343,13 @@ function categoryAnalysis(list){
   // категорийный планы продолжают использовать только свой срез расходов.
   return netByCat(life(list.filter(function(x){return !x.funding})).concat(list.filter(function(x){return x.funding})));
 }
+var analysisSection='overview';
+function analysisTabs(){
+  return '<div class="seg" role="group" aria-label="Разделы анализа">'+[['overview','Обзор'],['categories','Категории'],['trend','Динамика']].map(function(x){
+    var active=analysisSection===x[0];
+    return '<button type="button" data-a="analysisSection" data-v="'+x[0]+'" aria-pressed="'+active+'" class="'+(active?'on':'')+'">'+x[1]+'</button>';
+  }).join('')+'</div>';
+}
 function viewAn(){
   var me=monthEntries(vym),inc=sum(me,'i'),exp=sum(me,'e'),a=vym.split('-'),n=dim(+a[0],+a[1]-1);
   var curYM=T.slice(0,7),isCur=vym===curYM,upto=vym>curYM?0:isCur?parseInt(T.slice(8),10):n,lim=dayLimit();
@@ -6377,12 +6387,15 @@ function viewAn(){
     return '<span style="color:var('+(dv>0?'--out':'--in')+')">'+(dv>0?'↑':'↓')+' '+money(Math.abs(dv))+'</span>'}
   var catHtml=cl.length?cl.map(function(k){var c=CMAP[k]||CMAP.other,lm=LM[k],used=budgetCat[k]||0,over=lm&&used>lm;return '<button type="button" data-a="catHist" data-v="'+k+'" style="display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer"><div class="row">'+cdot(c)+'<div class="grow"><div class="t">'+esc(c.name)+'</div><div class="s">'+[lm?(used===cat[k]?'':money(used)+' по лимиту ')+ 'из '+money(lm)+(over?' · сверху '+money(used-lm):''):(catSum?Math.max(1,Math.round(cat[k]/catSum*100))+'% трат':''),arrow(k)].filter(Boolean).join(' · ')+'</div></div><span class="amt'+(over?' out':'')+'">'+money(cat[k])+'</span></div><div class="bar"><i style="width:'+Math.min(100,lm?used/lm*100:(catSum?cat[k]/catSum*100:0))+'%;background:'+(lm?(over?'var(--out)':used>lm*0.85?'var(--warn)':'var(--in)'):c.color)+'"></i></div></button>'}).join(''):'<p class="empty">Трат на жизнь за этот месяц нет.</p>';
   var catTip='Траты на жизнь после возвратов. Покупки из нескольких источников входят в свою категорию целиком. Суммы вне дневного плана можно посмотреть ниже. '+'Процент показывает долю категории, полоска показывает то же. Если у категории есть лимит («План по категориям»), вместо процента видно «из суммы лимита». '+(hasP?'Стрелка - насколько больше или меньше, чем в прошлом месяце'+(isCur?' к этому же числу':'')+'. ':'')+'Нажми на категорию, чтобы открыть эти траты в «Истории».';
-  if(!me.some(function(x){return x.type==='e'||x.type==='i'}))return '<div class="stick"><div class="top"><h1>Анализ</h1>'+topBtns()+'</div>'+monthNav()+'</div><div class="card"><h2>📊 Тут будет разбор месяца</h2><p class="fine">'+(isCur?'Как только появятся записи, здесь будут траты по дням и по категориям, сравнение с планом и подсказки.':'В этом месяце записей нет.')+'</p>'+(isCur?'<div class="btns"><button class="btn sm" data-a="newEntry">Записать трату</button></div>':'')+'</div>';
-  return '<div class="stick"><div class="top"><h1>Анализ</h1>'+topBtns()+'</div>'+monthNav()+'</div>'+reviewCard()+
-   
-   (dayLimit()>0&&vym<=T.slice(0,7)?'':lifeCard(me,n))+dayCard+
-   '<div class="card"><div class="row"><h2 class="grow">🗂️ По категориям</h2>'+tipBtn('cats')+'<button class="btn ghost sm" style="flex:none" data-a="catLim">Лимиты</button></div>'+tipBox('cats',catTip)+catHtml+'</div>'+
-   habitsCard(me,upto)+monthsCard()+outCard(me)+
+  if(!me.some(function(x){return x.type==='e'||x.type==='i'}))return '<div class="stick"><div class="top"><h1>Анализ</h1>'+topBtns()+'</div>'+monthNav()+'</div>'+analysisTabs()+'<div class="card"><h2>📊 Тут будет разбор месяца</h2><p class="fine">'+(isCur?'Как только появятся записи, здесь будут траты по дням и по категориям, сравнение с планом и подсказки.':'В этом месяце записей нет.')+'</p>'+(isCur?'<div class="btns"><button class="btn sm" data-a="newEntry">Записать трату</button></div>':'')+'</div>';
+  var heading='<div class="stick"><div class="top"><h1>Анализ</h1>'+topBtns()+'</div>'+monthNav()+'</div>'+analysisTabs();
+  var categories='<div class="card"><div class="row"><h2 class="grow">🗂️ По категориям</h2>'+tipBtn('cats')+'<button class="btn ghost sm" style="flex:none" data-a="catLim">Лимиты</button></div>'+tipBox('cats',catTip)+catHtml+'</div>';
+  var section;
+  if(analysisSection==='categories')section=categories;
+  else if(analysisSection==='trend')section=dayCard+monthsCard()+habitsCard(me,upto);
+  else section='<section class="card"><h2>Все расходы</h2><strong class="ux-value">'+money(sumNet(me,LKa))+'</strong><p class="fine">Из них на повседневную жизнь · '+money(lifeNetL(life(me),LKa))+'</p></section>'+
+    reviewCard()+(dayLimit()>0&&vym<=T.slice(0,7)?'':lifeCard(me,n))+outCard(me)+habitsCard(me,upto);
+  return heading+section+
    '<div class="card" style="padding:10px 12px;gap:8px"><div class="row"><h2 class="grow" style="display:flex;align-items:center;gap:8px">📤 Выгрузка '+tipBtn('ex')+'</h2><button class="btn sm" style="flex:none" data-a="export">Для ИИ</button><button class="btn ghost sm" style="flex:none" data-a="csvOpen">CSV</button></div>'+tipBox('ex','Текст для разбора в чате с ИИ или таблица для Excel за любой период.')+'</div>';
 }
 /* привычки: дни недели, мелочи, куда чаще всего */
@@ -6447,7 +6460,7 @@ function planRow(kind,r,ym,noMark){ // noMark: на вкладке «План» 
   var period=kind==='i'?(r.sourceYM||ym):ym,done=doneFor(kind==='r'?'rid':'iid',r.id,ym)||doneFor(kind==='r'?'rid':'iid',r.id,period)||(kind==='i'&&incomeReceived(r,period).length>0),d=itemDate(kind,r,ym),late=!done&&d<T&&!(S.planFrom&&d<S.planFrom);
   var nomDate=kind==='i'?(r.nominal||(r.day!=null?planned(r.sourceYM||ym,r.day):null)):null;
   var shifted=kind==='i'&&!!nomDate&&d!==nomDate;
-  var dd0=diffDays(T,d),chip=done?'<span class="chip ok">✓ '+(kind==='r'?'оплачено':'пришло')+'</span>':late?'<span class="chip late">⏰ не отмечено</span>':shifted?'':'<span class="chip">'+(dd0===0?'сегодня':dd0===1?'завтра':dlabel(d))+'</span>';
+  var dd0=diffDays(T,d),chip=done?'<span class="chip ok">✓ '+(kind==='r'?'оплачено':'пришло')+'</span>':late?'<span class="chip late">⏰ просрочено</span>':shifted?'':'<span class="chip">'+(dd0===0?'сегодня':dd0===1?'завтра':dlabel(d))+'</span>';
   var rc=kind==='r'?recurCur(r):baseCur(), rb=kind==='r'?recurBase(r):0;
   var expected=kind==='i'?incomeBaseExpected(r,period):(Number.isFinite(rb)?rb:0);
   var fact=done?(kind==='i'?incomeReceived(r,period).reduce(function(a,x){return a+x.amt},0):S.entries.filter(function(x){return x.rid===r.id&&x.date.slice(0,7)===ym}).reduce(function(a,x){return a+x.amt},0)):0;
@@ -7159,16 +7172,20 @@ function viewPlan(){
   var prevCard=prevL.length?'<div class="card" style="gap:6px"><h2>⏰ Не отмечено в '+MONTHS_P[+pA[1]-1]+'</h2><p class="fine" style="margin:0">Отметь, что было. Если платежа или дохода не было, нажми «Не было».</p>'+prevL.map(function(o){var r=o[1],kind=o[0];
     return '<div class="row" style="padding-block:8px;border-top:1px solid var(--line)">'+pIco(kind,r)+'<div class="grow"><div class="t">'+esc(r.name)+'</div><div class="s">'+dlabel(itemDate(kind,r,pym))+' · '+(kind==='i'?incomeAmtTxt(r,r.sourceYM||pym):money(r.amt))+'</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'" data-v="'+pym+'">'+(kind==='r'?'Потрачено':'Пришло')+'</button><button class="btn sm ghost" data-a="markSkip" data-k="'+kind+'" data-id="'+r.id+'" data-v="'+pym+'">Не было</button></div></div>'}).join('')+'</div>':'';
   var rTot=0,iTot=0,rLate=0;S.recur.forEach(function(r){rTot+=perMonth(r);if(dueIn(r,ym)&&!doneFor('rid',r.id,ym)&&planned(ym,r.day)<=T&&!(S.planFrom&&planned(ym,r.day)<S.planFrom))rLate++});incomeRows(ym).forEach(function(r){var ib=incomeBaseExpected(r,r.sourceYM||ym);if(Number.isFinite(ib))iTot+=ib});
-  /* вкладка «Месяц»: только то, что надо отмечать; вкладка «План»: всё, что настраивается раз в месяц и реже */
-  var segTopItems=[['pay','Платежи'],['inc','Доходы']];
-  if(!(S.ui&&S.ui.hideVacations))segTopItems.push(['vac','Отпуска']);
-  var segTop='<div class="seg" role="group" aria-label="Раздел платежей и доходов">'+segTopItems.map(function(x){return '<button type="button" data-a="itab" data-v="'+x[0]+'" aria-pressed="'+(itab===x[0])+'" class="'+(itab===x[0]?'on':'')+'">'+x[1]+'</button>'}).join('')+'</div>';
-  var segP='<div class="seg" role="group" aria-label="Раздел платежей">'+[['m','Месяц'],['p','План']].map(function(x){return '<button type="button" data-a="ptab" data-v="'+x[0]+'" aria-pressed="'+(ptab===x[0])+'" class="'+(ptab===x[0]?'on':'')+'">'+x[1]+'</button>'}).join('')+'</div>';
-  var fxNote=recurFxBanner();
-  var head='<div class="top"><h1>'+(itab==='inc'?'Доходы':itab==='vac'?'Отпуска':'Платежи')+'</h1>'+topBtns()+'</div>'+segTop;
+  var planTabs=[['m','Календарь','ptab'],['inc','Доходы','itab'],['p','Платежи','ptab'],['save','Копилки','itab']];
+  if(!(S.ui&&S.ui.hideVacations))planTabs.push(['vac','Отпуска','itab']);
+  planTabs.push(['budget','Бюджет','itab']);
+  var tabs=planTabs.map(function(item){
+    var active=item[2]==='ptab'?itab==='pay'&&ptab===item[0]:itab===item[0];
+    return '<button type="button" data-a="'+item[2]+'" data-v="'+item[0]+'" aria-pressed="'+active+'" class="'+(active?'on':'')+'">'+item[1]+'</button>';
+  }).join('');
+  var heading=itab==='inc'?'Доходы':itab==='vac'?'Отпуска':'План';
+  var head='<div class="top"><h1>'+heading+'</h1>'+topBtns()+'</div><div class="seg ux-plan-nav" role="group" aria-label="Разделы плана">'+tabs+'</div>';
   if(itab==='inc')return head+viewIncomesTab(incomeViewMonth||ym);
   if(itab==='vac')return head+viewVacationsTab();
-  head+=segP+fxNote;
+  if(itab==='save')return head+rulesCard('pend')+rulesCard('rulesOnly')+rulesCard('factOnly')+accountsCard();
+  if(itab==='budget')return head+'<div class="card"><h2>Дневной бюджет</h2><strong class="ux-value">'+(dayLimit()>0?money(dayLimit()):'Не задан')+'</strong><button class="btn" data-a="planOpen">Настроить дневной бюджет</button></div>'+climCard()+rareCard;
+  head+=recurFxBanner();
   if(ptab!=='p'){
     var mi=[];S.recur.forEach(function(r){if(dueIn(r,ym))mi.push(['r',r])});incomeRows(ym).forEach(function(r){mi.push(['i',r])});
     var mr=function(x){var f=x[0]==='r'?'rid':'iid';if(doneFor(f,x[1].id,ym))return 2;var d=itemDate(x[0],x[1],ym);return d<=T&&!(S.planFrom&&d<S.planFrom)?0:1};
@@ -7188,7 +7205,7 @@ function viewPlan(){
     })();
     var grp=[0,1,2].map(function(g){var l=mi.filter(function(x){return x[2]===g});if(!l.length)return '';
       var body=l.map(function(x){return planRow(x[0],x[1],ym)}).join('');return g===2?fcard('markedMonth',GN[g]+' · '+l.length,null,null,body):'<div class="card"><h2>'+GN[g]+(g===0?' · '+l.length:'')+'</h2>'+(g===0||g===1?shiftNote:'')+body+'</div>'}).join('');
-    if(!mi.length)grp='<div class="card"><p class="empty">Пока нечего отмечать. Добавь зарплату и обязательные платежи на вкладке «План».</p><button class="btn ghost" data-a="ptab" data-v="p">Открыть «План»</button></div>';
+    if(!mi.length)grp='<div class="card"><p class="empty">Пока нечего отмечать. Добавь доход или обязательный платёж.</p><button class="btn ghost" data-a="ptab" data-v="p">Добавить платёж</button></div>';
     return head+sumCard+(S.demo?'':prevCard)+rulesCard('pend')+grp; // в примерах прошлый месяц не показываем: новичку это стена кнопок
   }
   return head+
@@ -9460,7 +9477,7 @@ document.addEventListener('click',function(ev){
   else if(a==='mprev'){vym=nextYM(vym,-1);render()}
   else if(a==='mnext'){vym=nextYM(vym,1);render()}
   else if(a==='hf'){hf=v;render()}
-  else if(a==='ptab'){ptab=v;window.scrollTo(0,0);render()}
+  else if(a==='ptab'){itab='pay';ptab=v;window.scrollTo(0,0);render()}
   else if(a==='itab'){itab=v;window.scrollTo(0,0);render()}
   else if(a==='toggleHideVac'){
     S.ui=S.ui||{};S.ui.hideVacations=!!b.checked;if(S.ui.hideVacations&&itab==='vac')itab='pay';save();render();
@@ -9505,6 +9522,7 @@ document.addEventListener('click',function(ev){
   else if(a==='hApply'){if(hd){hfrom=hd.from||'';hto=hd.to||'';hc=hd.c||'';hacc=hd.acc||'';ha=hd.a||'';hsk=hd.sk||''}if(hfrom&&hto&&hfrom>hto){var tt=hfrom;hfrom=hto;hto=tt}hfo=false;closeSheet();render();window.scrollTo(0,0)}
   else if(a==='dayHist'){hq='';ha='';hacc='';hsk='';hc='';hd=null;hfo=false;hf='all';hfrom=v;hto=v;if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='hist';window.scrollTo(0,0);render()}
   else if(a==='smallHist'||a==='noteHist'){hacc='';hsk='';hc='';hd=null;hfo=false;hf='e';hq=a==='noteHist'?v:'';ha=a==='smallHist'?'lt300':'';var cha=vym.split('-');hfrom=vym+'-01';hto=vym+'-'+p2(dim(+cha[0],+cha[1]-1));if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='hist';window.scrollTo(0,0);render()}
+  else if(a==='analysisSection'){analysisSection=v;render();window.scrollTo(0,0)}
   else if(a==='anYM'){vym=v;render();window.scrollTo(0,0)}
   else if(a==='catHist'){hq='';ha='';hacc='';hsk='';hd=null;hfo=false;hf='e';hc=v;var cha=vym.split('-');hfrom=vym+'-01';hto=vym+'-'+p2(dim(+cha[0],+cha[1]-1));if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='hist';window.scrollTo(0,0);render()}
   else if(a==='hRm'){if(v==='per'){hfrom='';hto=''}else if(v==='c')hc='';else if(v==='acc')hacc='';else if(v==='a')ha='';else if(v==='sk')hsk='';else if(v==='q')hq='';hd=null;render()}

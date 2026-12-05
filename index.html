@@ -1065,6 +1065,11 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .ux-allocation{width:100%;height:8px;display:block;accent-color:var(--accent);margin-bottom:8px}
 .ux-settings-list>details>summary{display:flex;align-items:center;gap:8px;min-height:48px}
 .ux-settings-list>details .hb{display:grid;gap:8px}
+.ux-settings-list .ibtn{min-width:44px;min-height:44px}
+.ux-settings-list label.chk{min-height:44px;align-items:center}
+.ux-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;z-index:2;background:var(--bg)}
+.ux-sheet-head>button{width:44px;min-height:44px;font-size:21px;color:var(--muted)}
+.foldhead{min-height:44px}
 .ux-motion-off :is(.monster,.onbpic,#pvbox) *, .ux-motion-off.firstrec .tabs .plus{animation:none!important;transition:none!important}
 #ob_btns:has([data-v=simple]){display:grid;grid-template-columns:1fr}
 .ux-account-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;min-width:0}
@@ -1075,8 +1080,13 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 #ov .seg:has([data-a=vacPickCrit]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-width:0}
 #ov .seg:has([data-a=vacPickCrit]) button{min-width:0;white-space:normal;overflow-wrap:anywhere;padding-inline:4px}
 @media (max-width:360px) and (max-height:500px){
-  body{margin-block:0}
-  #app{gap:4px}
+  body{margin:0;padding-inline:12px}
+  .top{margin-inline:-12px;padding:0 12px;min-height:44px}
+  #app{gap:3px}
+  .hero .balrow{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:4px}
+  .hero .balrow .pcard{width:44px;padding:0;font-size:0}
+  .hero .balrow .pcard::after{content:'＋';font-size:21px}
+  .hero .balrow .big{font-size:25px}
   .hero{padding-block:2px}
   .hero .stats{width:min(100%,184px)}
   .card.monster:not(.big){padding-block-start:4px}
@@ -4930,7 +4940,7 @@ function viewHomeSimple(){
   var PDm=petDay(),bal=balance(),ym=PDm.slice(0,7),me=monthEntries(ym),dnum=parseInt(PDm.slice(8),10),lnet=lifeNet(me);
   var spentToday=Math.max(0,dayNet(T).v),todayLeft=homeTodayLeft(null,spentToday),irr=S.irreg?irrSummary():null;
   var demo=S.demo?'<div class="note info"><b>Это примеры</b><span class="fine">Записи ниже показаны для знакомства.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="clearDemo">Очистить примеры</button><button class="btn sm ghost" data-a="help">Как пользоваться</button></div></div>':'';
-  var hero='<div class="card hero">'+homeHeroHead()+homeBalanceHelp()+'<div class="balrow"><span class="big">'+money(bal)+'</span><button type="button" class="penb" data-a="editAcc" data-id="'+defAcc()+'" aria-label="Поправить остаток">✎</button><button type="button" class="pcard" data-a="newCard">＋ карта</button></div>'+heroCards()+'<div class="stats">'+(irr?statTile('Хватит',irr.value,null,null,'main'):statTile('На сегодня',todayLeft==null?'—':money(todayLeft),null,null,'main'))+statTile('В среднем',money(lnet/dnum))+statTile('За месяц',money(lnet))+'</div>'+homeBudgetDetails(null,spentToday,todayLeft,{avg:lnet/dnum,total:lnet,extra:0,irrNote:irr&&irr.note})+'</div>';
+  var hero='<div class="card hero">'+homeHeroHead()+homeBalanceHelp()+'<div class="balrow"><span class="big">'+money(bal)+'</span><button type="button" class="penb" data-a="editAcc" data-id="'+defAcc()+'" aria-label="Поправить остаток">✎</button><button type="button" class="pcard" data-a="newCard" aria-label="Добавить карту">＋ карта</button></div>'+heroCards()+'<div class="stats">'+(irr?statTile('Хватит',irr.value,null,null,'main'):statTile('На сегодня',todayLeft==null?'—':money(todayLeft),null,null,'main'))+statTile('В среднем',money(lnet/dnum))+statTile('За месяц',money(lnet))+'</div>'+homeBudgetDetails(null,spentToday,todayLeft,{avg:lnet/dnum,total:lnet,extra:0,irrNote:irr&&irr.note})+'</div>';
   var rec=S.entries.slice().reverse().sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0}).slice(0,6);
   var recent='<div class="card"><h2>🧾 Последние записи</h2>'+(rec.length?'<div class="list">'+rec.map(function(x){return entryRow(x)}).join('')+'</div>':'<p class="empty">Пока пусто. Запиши первую трату, и тут появится история.</p><div class="btns"><button class="btn sm" data-a="newEntry">Добавить трату</button></div>')+'<div class="btns"><button class="btn ghost sm" data-a="tab" data-v="hist">Вся история</button></div></div>';
   return demo+oneNote()+fcHero(hero)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+modeSwitch()+accountsCard()+tplCard()+recent;
@@ -4956,7 +4966,7 @@ function viewHome(){
   if(S.simple)return viewHomeSimple();
   var PDm=petDay(),bal=balance(),ym=PDm.slice(0,7),me=monthEntries(ym).filter(function(x){return x.date<=PDm}),exp=sum(me,'e'),dnum=parseInt(PDm.slice(8),10);
   var pd=perDay(),spentToday=Math.max(0,dayNet(T).v),todayLeft=homeTodayLeft(pd,spentToday),irr=S.irreg?irrSummary():null;
-  var hero='<div class="card hero">'+homeHeroHead()+homeBalanceHelp()+'<div class="balrow"><span class="big">'+money(bal)+'</span><button type="button" class="penb" data-a="editAcc" data-id="'+defAcc()+'" aria-label="Поправить остаток">✎</button><button type="button" class="pcard" data-a="newCard">＋ карта</button></div>'+heroCards()+''+
+  var hero='<div class="card hero">'+homeHeroHead()+homeBalanceHelp()+'<div class="balrow"><span class="big">'+money(bal)+'</span><button type="button" class="penb" data-a="editAcc" data-id="'+defAcc()+'" aria-label="Поправить остаток">✎</button><button type="button" class="pcard" data-a="newCard" aria-label="Добавить карту">＋ карта</button></div>'+heroCards()+''+
    '<div class="stats">'+(irr?statTile('Хватит',irr.value,null,null,'main'):statTile('На сегодня',money(todayLeft),null,null,'main'))+
    statTile('В среднем',money(lifeNet(me)/dnum))+
    statTile('За месяц',money(lifeNet(me)))+'</div>'+homeBudgetDetails(pd,spentToday,todayLeft,{avg:lifeNet(me)/dnum,total:lifeNet(me),extra:Math.round(exp-sum(life(me),'e')),irrNote:irr&&irr.note})+'</div>';
@@ -5263,7 +5273,7 @@ function historyFiltersSheet(){
     grp('a','Сумма',hdLabel('a'),'<select id="h_a" style="'+SEL+'">'+haOpts().map(function(o){return '<option value="'+o[0]+'"'+((D.a||'')===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>')+
     grp('sk','Особые',hdLabel('sk'),'<select id="h_sk" style="'+SEL+'">'+HSKOPT.map(function(o){return '<option value="'+o[0]+'"'+((D.sk||'')===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>')+
     '</div><div class="btns"><button class="btn ghost" data-a="hClear">Сбросить</button><button class="btn" data-a="hApply">Применить</button></div></div>';
-  openSheet('<h3>Фильтры</h3>'+fp+'<button type="button" class="btn ghost" data-a="close">Закрыть</button>');
+  openSheet(uxSheetHeader('Фильтры')+fp);
 }
 
 /* ---------- подсказки по тратам: прогноз до зарплаты, категория изменилась, мелочи, подписки ----------
@@ -7316,7 +7326,7 @@ document.addEventListener('touchstart',function(e){
   if(e.touches.length!==1||!e.target.closest)return;
   if(e.target.closest('input[type=range],textarea,.drag,[data-nosw]'))return;
   var pk=e.target.closest('#pk .pkb'),el=pk||e.target.closest('#ov .sheet');if(!el)return;
-  var title=!pk&&!!e.target.closest('#ov .sheet > h3:first-child,#ov .wallet-detail-head h3');
+  var title=!pk&&!!e.target.closest('#ov .sheet > h3:first-child,#ov .wallet-detail-head h3,#ov .ux-sheet-head h3');
   var scroller=e.target.closest('.wallet-detail-body,.income-editor-body')||el;
   if(!title&&scroller.scrollTop>0)return;
   g={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),dy:0,drag:false,el:el,pk:!!pk,ov:pk?document.getElementById('pk'):document.getElementById('ov'),py:window.scrollY||0}},{passive:true});
@@ -9349,6 +9359,9 @@ function perSetHtml(){var l=(S.periods||[]).slice().sort(function(a,b){return a.
    '<div class="two"><div class="f"><label for="pr_f">С</label><input id="pr_f" type="date" value="'+T+'"></div><div class="f"><label for="pr_t">По</label><input id="pr_t" type="date" value="'+iso(addDays(parse(T),13))+'"></div></div>'+
    '<button type="button" class="btn ghost" data-a="perAdd">Добавить</button>'}
 
+function uxSheetHeader(title){
+  return '<header class="ux-sheet-head"><h3>'+esc(title)+'</h3><button type="button" data-a="close" aria-label="Закрыть">×</button></header>';
+}
 function settingsSheet(){
   var json=JSON.stringify(S),pi=planInfo();
   var was={};try{document.querySelectorAll('#ov details[data-k]').forEach(function(d){if(d.open)was[d.getAttribute('data-k')]=1})}catch(e){}
@@ -9362,7 +9375,7 @@ function settingsSheet(){
       '<label for="s_file" style="font-weight:700;margin-top:6px">Восстановить из файла</label><input id="s_file" type="file" accept=".json,.txt,application/json,text/plain"><p class="fine" id="s_msg" hidden></p>'+
       '<label for="s_in" style="font-weight:700">Или из текста</label><textarea id="s_in" placeholder="Вставь сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="restore">Восстановить</button></div>'+
       '<p class="fine" style="margin:0">Копия возвращает всё: записи, копилки, план, монстрика. Записи, сделанные после копии, остаются.</p>';
-  openSheet('<h3>Настройки</h3><form id="fm" hidden></form><div class="help f ux-settings-list">'+
+  openSheet(uxSheetHeader('Настройки')+'<form id="fm" hidden></form><div class="help f ux-settings-list">'+
    section('money','Деньги и бюджет','Валюта и режим',
         '<div class="srow"><div class="grow"><b>🎯 План трат на день</b><span class="ss">'+(pi.v?money(pi.v)+' в день, '+PLANSRC[pi.src]:'пока не задан')+'</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="planOpen">'+(pi.v?'Изменить':'Задать')+'</button></div>'+
    '<div class="srow"><div class="grow"><b>💱 Валюта</b><span class="ss">'+esc(sym()+' · '+CUR[baseCur()][1])+(fxCurs().length?', ещё '+fxCurs().map(function(c){return sym(c)}).join(' '):'')+'</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="curOpen">Изменить</button></div>'+modeSwitch())+
@@ -9397,7 +9410,7 @@ function settingsSheet(){
      '<button type="button" class="btn ghost" data-a="help">Как пользоваться</button>'+(tileBridge()?det('📱 Быстрый ввод на Android',androidQuickHtml(),'плитка «Новая трата»'):''))+
    section('about','О приложении','',AppUpdate.markup()+((location.protocol==='content:'||location.protocol==='file:')?'<p class="fine">Сейчас файл открыт напрямую из мессенджера или папки, данные могут потеряться. Открывай приложение по ссылке.</p>':''))+
    section('erase','Удаление данных','',(sh.confirm?'<div class="note bad" style="gap:8px"><b>Точно очистить всё?</b><span>Удалятся все записи, копилки, долги, план, платежи и регулярные траты на этом устройстве.'+(ydOn()?' Яндекс Диск отключится, а копия в нём останется.':'')+' На всякий случай приложение сохранит автокопию - её можно вернуть в «Автокопиях в браузере».</span><div class="btns"><button type="button" class="btn danger" data-a="wipe">Да, очистить всё</button><button type="button" class="btn ghost" data-a="noDel">Отмена</button></div></div>':'<button type="button" class="btn danger" data-a="askDel">Очистить всё</button>'))+
-   '</div><button type="button" class="btn ghost" data-a="close">Закрыть</button>');
+   '</div>');
 }
 // свои тёмные окна вместо системных белых prompt/confirm
 function uiAsk(msg,o){o=o||{};return new Promise(function(res){

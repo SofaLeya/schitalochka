@@ -20,11 +20,13 @@ async function standardWallet(page) {
 for (const height of [480, 568]) {
   test(`стандартный монстрик целиком над навигацией на 320 × ${height}`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await standardWallet(page);
     const art = page.locator('.monster .mbox > svg');
     await expect(art).toBeVisible();
     const [bounds, nav] = await Promise.all([art.boundingBox(), page.locator('#tabs').boundingBox()]);
-    expect(bounds.height).toBe(104);
+    await expect(art).toHaveAttribute('height', '104');
+    expect(Math.abs(bounds.height - 104)).toBeLessThan(0.1);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(nav.y);
     expect(await pageOverflowX(page)).toBe(false);
     await expect(page.locator('.hero .stat .tile-stars')).toHaveCount(3);

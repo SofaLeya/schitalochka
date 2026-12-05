@@ -324,9 +324,13 @@ for(const simpleMode of [true,false]) test('compact home details fit small scree
    amounts.forEach((a,i)=>a.textContent=old[i]);window.dispatchEvent(new Event('resize'));
    return results;
   });
-  expect(fitted.flat().every(x=>x.fit&&x.oneLine&&x.decor&&x.font>=10)).toBe(true);
+  for(const amount of fitted.flat()){
+   expect(amount.fit&&amount.decor,JSON.stringify(amount)).toBe(true);
+   expect(amount.font,JSON.stringify(amount)).toBeGreaterThanOrEqual(14);
+  }
+  expect(fitted[0][0].oneLine).toBe(true);
   expect(fitted[0][0].font).toBeGreaterThanOrEqual(fitted[0][1].font);
-  if(width>=390)expect(fitted[1].every(x=>x.font>=15)).toBe(true);
+  if(width>=390)expect(fitted[1].every(x=>x.oneLine&&x.font>=15)).toBe(true);
  }
  await page.setViewportSize({width:320,height:640});
  const before=await page.evaluate(()=>localStorage.getItem('podkopka-v1'));

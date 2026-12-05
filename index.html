@@ -1031,8 +1031,8 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .hero .hcard span,.hero .hcard i{overflow-wrap:anywhere}
 .hero .hcard span{font-size:11px}.hero .hcard i{font-style:normal;font-weight:700}
 .hero .stats{margin:0}
-.hero .stats>.stat{grid-template-rows:auto auto;align-content:center;gap:4px;padding:6px 4px 15px}
-.hero .stats>.stat>b{white-space:normal;overflow-wrap:anywhere;font-size:clamp(14px,4.6vw,21px)}
+.hero .stats>.stat>b.ux-wrap{white-space:normal;overflow-wrap:anywhere}
+.hero .stats>.stat:has(.ux-wrap)>.tile-stars{height:14%}
 .hero .fcb{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;margin:0}
 .hero .fcb small{flex:none;font-size:11px}
 .card.monster{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:6px 9px;padding:8px}
@@ -1050,6 +1050,8 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
   #app{gap:5px}
   .hero{padding-block:4px}
   .hero .stats{width:min(100%,246px);margin-inline:auto}
+  .hero .stats>.stat{grid-template-rows:auto auto;align-content:center;gap:4px;padding:6px 4px 15px}
+  .hero .stats>.stat>b{font-size:clamp(14px,4.6vw,21px)}
   .hero .stats>.stat>.lbl{margin:0;white-space:normal}
   .monster .mt{gap:3px}
 }
@@ -4935,6 +4937,19 @@ function viewHomeSimple(){
 function irrSummary(){var P=fcPace();if(P.kn<5)return {value:'…',note:'Мало записей для прогноза'};var r=fcRun(P.pace);return {value:r.date?r.days+' '+plw(r.days,'день','дня','дней'):'3+ мес.',note:r.date?'Хватит до '+r.date.slice(8)+'.'+r.date.slice(5,7):'Хватит при этом темпе'}}
 function tileStars(){return '<svg class="tile-stars" viewBox="0 0 104 28" preserveAspectRatio="none" aria-hidden="true" focusable="false"><g fill="currentColor" opacity=".65"><path d="M12 11Q12 19 20 19Q12 19 12 27Q12 19 4 19Q12 19 12 11ZM92 11Q92 19 100 19Q92 19 92 27Q92 19 84 19Q92 19 92 11ZM25 21Q25 25 29 25Q25 25 25 29Q25 25 21 25Q25 25 25 21ZM79 21Q79 25 83 25Q79 25 79 29Q79 25 75 25Q79 25 79 21ZM8 1Q8 4 11 4Q8 4 8 7Q8 4 5 4Q8 4 8 1ZM96 1Q96 4 99 4Q96 4 96 7Q96 4 93 4Q96 4 96 1Z"/></g><path d="M2 5V18Q2 26 12 26M102 5V18Q102 26 92 26" stroke="currentColor" fill="none" stroke-width=".8" opacity=".4"/></svg>'}
 function statTile(l,v,sub,bar,cls){var section=l==='На сегодня'?'today':'month';return '<button type="button" class="stat'+(cls?' '+cls:'')+'" data-a="walletDetail" data-v="h_can" data-k="'+section+'" aria-haspopup="dialog"><span class="lbl">'+l+'</span><b>'+v+'</b>'+(bar||'')+(sub?'<span class="fine">'+sub+'</span>':'')+tileStars()+'</button>'}
+function fitWalletAmounts(){
+  document.querySelectorAll('.hero .stats>.stat>b').forEach(function(el){
+    el.style.fontSize='';
+    el.classList.remove('ux-wrap');
+    if(!el.clientWidth)return;
+    var size=parseFloat(getComputedStyle(el).fontSize);
+    while(el.scrollWidth>el.clientWidth&&size>14){size=Math.max(14,size-.5);el.style.fontSize=size+'px'}
+    if(el.scrollWidth>el.clientWidth)el.classList.add('ux-wrap');
+  });
+}
+window.addEventListener('resize',fitWalletAmounts);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitWalletAmounts);
+
 function planBar(v){var lim=dayLimit();if(!lim)return '';var r=v/lim,c=r<=0.9?'#7ee2a8':r<=1?'#ffd166':'#ff8f8f';return '<span class="pbar"><i style="width:'+Math.min(100,Math.round(r*100))+'%;background:'+c+'"></i></span>'}
 function viewHome(){
   if(S.simple)return viewHomeSimple();
@@ -7265,6 +7280,7 @@ function render(){try{document.documentElement.classList.toggle('firstrec',!S.de
   PI_ON=1;PI_C=null;var v;try{if(rememberDayLimit())saveLocal();v=tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan()}finally{PI_ON=0;PI_C=null}
   if(tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+(ydOn()&&!DB?'<span style="margin-left:auto"></span>':'<span class="fine" id="syncb" style="margin-left:auto">'+syncLabel()+'</span>')+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(ydOn()&&!DB?'<div class="syncrow"><button type="button" class="syncbtn" id="syncbtn" data-a="ydTap" aria-label="Обновить: синхронизировать с Яндекс Диском">'+syncBtnHtml()+'</button></div>':(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':''))+v;
   var y=window.scrollY||0;document.getElementById('app').innerHTML=v;
+  fitWalletAmounts();
   renderTabs();
   if(y){window.scrollTo(0,y);requestAnimationFrame(function(){if(Math.abs((window.scrollY||0)-y)>2)window.scrollTo(0,y)})} // не прыгать наверх после сохранения/удаления
 }

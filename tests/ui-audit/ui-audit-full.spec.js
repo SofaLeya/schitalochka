@@ -37,7 +37,7 @@ function writeReport() {
   }
   md.push('## Покрытие', '',
     '- Ширины: ' + WIDTHS.join(', ') + ', tablet 768, desktop 1280',
-    '- Экраны: Кошелёк, История, Анализ, Платежи (Месяц/План), простой/полный режим',
+    '- Экраны: Кошелёк, История, подразделы анализа и плана, простой/полный режим',
     '- Формы: трата, обязательный платёж, источник дохода, настройки, монстрик',
     '- Состояния: пустые/заполненные, длинные названия, большие/дробные суммы, FX',
     '- Проверки: overflow-x, размеры поля суммы при валюте, tap targets, пересечения ключевых узлов, screenshot comparison',
@@ -58,9 +58,15 @@ test.describe('UI audit full', () => {
       const tabs = [
         ['home', 'home', null, null],
         ['hist', 'hist', null, null],
-        ['an', 'an', null, null],
-        ['plan-m', 'plan', 'm', null],
-        ['plan-p', 'plan', 'p', null],
+        ['an', 'an', null, () => { analysisSection = 'overview'; }],
+        ['an-categories', 'an', null, () => { analysisSection = 'categories'; }],
+        ['an-trend', 'an', null, () => { analysisSection = 'trend'; }],
+        ['plan-m', 'plan', 'm', () => { itab = 'pay'; }],
+        ['plan-p', 'plan', 'p', () => { itab = 'pay'; }],
+        ['plan-income', 'plan', null, () => { itab = 'inc'; }],
+        ['plan-savings', 'plan', null, () => { itab = 'save'; }],
+        ['plan-vacations', 'plan', null, () => { itab = 'vac'; }],
+        ['plan-budget', 'plan', null, () => { itab = 'budget'; }],
         ['simple-home', 'home', null, () => { S.simple = true; save(); }],
       ];
       for (const [name, tabName, ptabName, patch] of tabs) {

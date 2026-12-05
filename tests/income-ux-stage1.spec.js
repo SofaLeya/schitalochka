@@ -162,7 +162,7 @@ test('income UX: actual amounts, overdue and skipped entries, all closest payout
 
 test('income UX: confirming a payment in the existing flow moves it to received', async ({ page }) => {
   await openIncome(page);
-  await page.locator('[data-a=itab][data-v=pay]').click();
+  await page.getByRole('button', { name: 'Календарь', exact: true }).click();
   await page.locator('[data-a=toggle][data-id=linerest]').click();
   const confirm = page.locator('.dlg');
   await expect(confirm.getByText(/Сколько пришло:/)).toBeVisible();

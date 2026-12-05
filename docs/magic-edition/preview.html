@@ -13,7 +13,7 @@
 <div id="huefilters" hidden></div>
 <div class="wrap">
   <h1>Magic Edition — визуальное согласование</h1>
-  <p class="lead">Этап 1: интерактивное превью стиля. Монстрики — реальный runtime из приложения (без правок внешности). Новые фоны без персонажей. Стиль ещё не перенесён в приложение.</p>
+  <p class="lead">Этап 1: превью с готовыми WebP-ресурсами из art/. Монстрики — реальный runtime из приложения (без правок внешности). Новые фоны без персонажей. Стиль ещё не перенесён в приложение.</p>
 
   <div class="toolbar" role="group" aria-label="Экран">
     <div class="seg" id="screenSeg">
@@ -119,9 +119,9 @@
       '<div class="mstage" style="height:'+h+'px;width:'+(px+6)+'px"><button type="button" class="mbox" aria-label="Монстрик" style="width:'+px+'px;height:'+px+'px">'+mon+'</button></div>'+
       '<div class="mt"><b class="pet-heading">Копейка<button type="button" class="fine">Сменить</button></b>'+
       '<div class="bub">'+msg+'</div></div>'+
-      '<div class="prog"><div class="prow"><b style="font-size:13px">План месяца</b><span class="fine">72%</span></div>'+
+      '<div class="prog"><div class="prow"><b style="font-size:13px">Уровень 12 · звёзды</b><span class="fine">★ 18 / 25</span></div>'+
       '<div class="bar"><i style="width:72%"></i></div>'+
-      '<div class="fine" style="margin-top:5px">Потрачено 61 380 ₽ из 85 000 ₽</div></div></div>';
+      '<div class="fine" style="margin-top:5px">До 13 уровня ещё 7 ★</div></div></div>';
   }
 
   function tabs(active){
@@ -146,6 +146,7 @@
         '</div></div>'+
       '<div class="mcard pred">'+IC.slot('prediction')+'<div class="grow"><div class="fine">26 янв</div><div class="t">Всё под контролем — удачный день для разумных покупок.</div></div><span class="chev">›</span></div>'+
       monsterCard()+
+      '<div class="mode" role="group" aria-label="Режим"><button type="button">Учёт трат</button><button type="button" class="on">Планирование</button></div>'+
       '<div class="mcard nav-list">'+
         row('cards','Другие карты',money(84900))+
         row('piggy','Копилки',money(156450))+
@@ -191,9 +192,9 @@
 
   function planScreen(){
     return '<div class="top"><h2>План<span class="spark">✦</span></h2></div>'+
-      '<div class="chiprow">'+
+      '<div class="plan-grid">'+
         [['calendar','Календарь'],['income','Доходы'],['payments','Платежи'],['piggy','Копилки'],['vacation','Отпуска'],['budget','Бюджет']].map(function(x,i){
-          return '<button type="button" class="chip'+(i===0?' on':'')+'">'+IC.slot(x[0])+' '+x[1]+'</button>';
+          return '<button type="button" class="chip'+(i===0?' on':'')+'">'+IC.slot(x[0])+'<span>'+x[1]+'</span></button>';
         }).join('')+
       '</div>'+
       '<div class="mcard"><div class="fine">Январь 2025</div>'+
@@ -215,34 +216,28 @@
         '<button type="button">'+IC.slot('withdraw')+'Достать</button>'+
         '<button type="button">'+IC.slot('piggy')+'+ Копилка</button>'+
       '</div>'+
-      pig('Психолог ♡',28000,40000)+
-      pig('Окрашивание',12000,25000)+
-      pig('Красота',8500,15000)+
-      pig('Подушка',107950,200000)+
+      pig('chestMoon','Психолог ♡',28000,40000)+
+      pig('chestHair','Окрашивание',12000,25000)+
+      pig('chestBeauty','Красота',8500,15000)+
+      pig('chestFund','Подушка',107950,200000)+
       '<p style="text-align:center;font-size:11px;color:var(--muted)">✦ Считалочка · копи на свои мечты ✦</p>';
   }
-  function pig(name,cur,goal){
+  function pig(ico,name,cur,goal){
     var pct=Math.round(cur/goal*100);
-    return '<div class="pig">'+IC.slot('crystal')+'<div class="grow"><b>'+name+'</b><div class="s" style="font-size:12px;color:var(--muted)">'+money(cur)+' из '+money(goal)+'</div><div class="bar"><i style="width:'+pct+'%"></i></div></div><span class="fine">'+pct+'%</span><span class="chev">›</span></div>';
+    return '<div class="pig">'+IC.slot(ico)+'<div class="grow"><b>'+name+'</b><div class="s" style="font-size:12px;color:var(--muted);white-space:nowrap">'+money(cur)+' / '+money(goal)+'</div><div class="bar"><i style="width:'+pct+'%"></i></div></div><span class="fine">'+pct+'%</span><span class="chev">›</span></div>';
   }
 
   function settingsScreen(){
-    var items=[
-      ['money','Деньги и бюджет','Валюта и режим'],
-      ['calendar','Планирование','Доходы, календарь и отпуска'],
-      ['tags','Категории и шаблоны','Свои категории и частые записи'],
-      ['bell','Напоминания','Вечерние push на Android'],
-      ['appearance','Оформление','Темы, монстрик и текст'],
-      ['sync','Синхронизация и копии','Облако и файлы'],
-      ['importExport','Импорт и экспорт','Выписки и таблицы'],
-      ['help','Помощь',''],
-      ['about','О приложении','']
-    ];
+    function rows(items){return items.map(function(it){
+      return '<button type="button" class="set-row">'+IC.slot(it[0])+'<span class="grow"><b>'+it[1]+'</b>'+(it[2]?'<span class="ss">'+it[2]+'</span>':'')+'</span><span class="chev">›</span></button>';
+    }).join('')}
     return '<div class="set-head"><h2 style="margin:0">Настройки</h2><div class="tag">Считалочка — с заботой о твоих деньгах ♡</div></div>'+
       monsterPeek()+
-      '<div class="set-list">'+items.map(function(it){
-        return '<button type="button" class="set-row">'+IC.slot(it[0])+'<span class="grow"><b>'+it[1]+'</b>'+(it[2]?'<span class="ss">'+it[2]+'</span>':'')+'</span><span class="chev">›</span></button>';
-      }).join('')+
+      '<div class="set-list">'+
+      '<div class="set-group">Деньги</div>'+rows([['money','Деньги и бюджет','Валюта и режим'],['calendar','Планирование','Доходы, календарь и отпуска'],['tags','Категории и шаблоны','Свои категории']])+
+      '<div class="set-group">Приложение</div>'+rows([['bell','Напоминания','Вечерние push'],['appearance','Оформление','Темы и монстрик']])+
+      '<div class="set-group">Данные</div>'+rows([['sync','Синхронизация и копии','Облако и файлы'],['importExport','Импорт и экспорт','Выписки и таблицы']])+
+      '<div class="set-group">Справка</div>'+rows([['help','Помощь',''],['about','О приложении','']])+
       '<div class="set-div">✦ · ✦ · ✦</div>'+
       '<button type="button" class="set-row danger">'+IC.slot('erase')+'<span class="grow"><b>Удаление данных</b><span class="ss">Очистить всё на устройстве</span></span><span class="chev">›</span></button>'+
       '</div>';

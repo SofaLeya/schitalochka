@@ -5128,25 +5128,25 @@ function walletPageTitle(id){return id==='cards'?'Другие карты':id===
 function walletPageBody(id){return id==='cards'?cardsPageBody():id==='save'?savePageBody():id==='debt'?debtPageBody():''}
 function walletPageSheet(){
   if(!NAV.walletPage)return;
-  if(NAV.walletChild){var d=NAV.walletDepth||1;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;if(d>0)navBack(d)}
+  if(NAV.walletChild){var d=NAV.walletDepth||1;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletNest=false;if(d>0)navBack(d)}
   openSheet('<header class="ux-sheet-head"><button type="button" data-a="walletBack" aria-label="Назад">‹</button><h3>'+
     esc(walletPageTitle(NAV.walletPage))+'</h3></header><div class="f" style="gap:10px">'+walletPageBody(NAV.walletPage)+'</div>','ux-wallet-page')}
 function openWalletPage(id){
   if(id!=='cards'&&id!=='save'&&id!=='debt')return;
-  NAV.walletPage=id;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;sh={};walletPageSheet()}
+  NAV.walletPage=id;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletNest=false;sh={};walletPageSheet()}
 function walletBack(){
   if(!NAV.walletPage)return;
   if(NAV.walletChild){
     if((NAV.walletDepth||1)>1){
       NAV.walletDepth--;
-      var ret=NAV.walletReturn;NAV.walletReturn=null;
+      var ret=NAV.walletReturn;NAV.walletReturn=null;NAV.walletNest=false;
       NAV.walletRestoring=true;
       try{if(ret)ret();else{NAV.walletChild=false;NAV.walletDepth=0;walletPageSheet()}}finally{NAV.walletRestoring=false}
       return;
     }
-    NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;walletPageSheet();return;
+    NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletNest=false;walletPageSheet();return;
   }
-  NAV.walletPage='';NAV.walletReturn=null;NAV.sheet=false;var o=document.getElementById('ov');
+  NAV.walletPage='';NAV.walletReturn=null;NAV.walletNest=false;NAV.sheet=false;var o=document.getElementById('ov');
   try{if(document.activeElement&&o.contains(document.activeElement))document.activeElement.blur()}catch(e){}
   o.hidden=true;o.innerHTML='';sh=null;try{applyPetTheme()}catch(e){}
   if(pendingR){pendingR=false;render()}}
@@ -7427,7 +7427,7 @@ function render(){try{document.documentElement.classList.toggle('firstrec',!S.de
 
 /* ---------- sheets ---------- */
 /* кнопка «Назад» на телефоне: закрывает окно или возвращает на главную, а не выходит из приложения */
-var NAV={sheet:false,fcPlans:false,tab:false,skip:0,settingsPage:'',settingsChild:false,walletPage:'',walletChild:false,walletDepth:0,walletReturn:null,walletRestoring:false};
+var NAV={sheet:false,fcPlans:false,tab:false,skip:0,settingsPage:'',settingsChild:false,walletPage:'',walletChild:false,walletDepth:0,walletReturn:null,walletRestoring:false,walletNest:false};
 function navPush(k){try{history.pushState({sch:k},'')}catch(e){}}
 function navBack(steps){NAV.skip++;try{history.go(-(steps||1))}catch(e){NAV.skip--}}
 window.addEventListener('popstate',function(){
@@ -7450,8 +7450,8 @@ function openSheet(html,sheetClass){
     NAV.settingsChild=true;navPush('settings-child');
   }
   if(NAV.walletPage&&sheetClass!=='ux-wallet-page'&&!NAV.walletRestoring){
-    if(!NAV.walletChild){NAV.walletChild=true;NAV.walletDepth=1;navPush('wallet-child')}
-    else{NAV.walletDepth=(NAV.walletDepth||1)+1;navPush('wallet-child')}
+    if(!NAV.walletChild){NAV.walletChild=true;NAV.walletDepth=1;NAV.walletNest=false;navPush('wallet-child')}
+    else if(NAV.walletNest){NAV.walletNest=false;NAV.walletDepth=(NAV.walletDepth||1)+1;navPush('wallet-child')}
   }
   if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),st=old?old.scrollTop:0,oh=old&&old.querySelector('h3')?old.querySelector('h3').textContent:null,wy=window.scrollY,key=String(sh&&sh.id||'');if(o.dataset.k!==key)oh=null;o.dataset.k=key;
   o.innerHTML='<div class="sheet'+(sheetClass?' '+sheetClass:'')+'" role="dialog" aria-modal="true">'+html+'</div>';o.hidden=false;
@@ -7463,12 +7463,12 @@ function closeSheet(fromBack){
   if(hadPlans)fcPlansClose(true);
   if(reopenWallet){
     if(walletHist>0)navBack(walletHist);
-    NAV.settingsPage='';NAV.settingsChild=false;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletRestoring=false;
+    NAV.settingsPage='';NAV.settingsChild=false;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletRestoring=false;NAV.walletNest=false;
     NAV.walletPage=reopenWallet;sh=null;try{applyPetTheme()}catch(e){}
     if(pendingR)pendingR=false;render();walletPageSheet();return;
   }
   if(NAV.sheet&&fromBack!==true){NAV.sheet=false;navBack(1+(hadPlans?1:0)+(NAV.settingsPage?1:0)+(NAV.settingsChild?1:0)+walletHist)}
-  NAV.settingsPage='';NAV.settingsChild=false;NAV.walletPage='';NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletRestoring=false;
+  NAV.settingsPage='';NAV.settingsChild=false;NAV.walletPage='';NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletRestoring=false;NAV.walletNest=false;
   var o=document.getElementById('ov');try{if(document.activeElement&&o.contains(document.activeElement))document.activeElement.blur()}catch(e){}o.hidden=true;o.innerHTML='';sh=null;try{applyPetTheme()}catch(e){}
   if(pendingR){pendingR=false;render()}
 }
@@ -10202,12 +10202,12 @@ document.addEventListener('click',function(ev){
   else if(a==='accountDetails'){accountDetails(id)}
   else if(a==='accountTransfer'){
     var detailsId=sh&&sh.accountDetails;
-    if(detailsId)NAV.walletReturn=function(){accountDetails(detailsId)};
+    if(detailsId){NAV.walletReturn=function(){accountDetails(detailsId)};NAV.walletNest=true}
     var draftTransfer=newDraft('t');
     draftTransfer.from=v==='out'?id:defAcc();draftTransfer.to=v==='out'?defAcc():id;
     sh={id:null,d:draftTransfer};entrySheet();
   }
-  else if(a==='editAcc'){var ac=accById(id);if(ac&&ac.archived){toast('Сначала верни счёт из архива.');return}if(ac){var detailsId=sh&&sh.accountDetails;if(detailsId)NAV.walletReturn=function(){accountDetails(detailsId)};sh={ac:true,id:id,d:{ico:ac.ico||'',goal:ac.goal?String(ac.goal):'',monthly:ac.monthly?String(ac.monthly):'',name:ac.name,type:ac.type,cur:ac.cur&&CUR[ac.cur]?ac.cur:baseCur(),live:!!ac.live,planSpend:ac.planSpend===undefined?!!ac.live:!!ac.planSpend,dk:ac.dk||'',start:String(Math.round((ac.type==='debt'?Math.abs(accBalN(ac)):accBalN(ac))*100)/100)}};accSheet()}}
+  else if(a==='editAcc'){var ac=accById(id);if(ac&&ac.archived){toast('Сначала верни счёт из архива.');return}if(ac){var detailsId=sh&&sh.accountDetails;if(detailsId){NAV.walletReturn=function(){accountDetails(detailsId)};NAV.walletNest=true}sh={ac:true,id:id,d:{ico:ac.ico||'',goal:ac.goal?String(ac.goal):'',monthly:ac.monthly?String(ac.monthly):'',name:ac.name,type:ac.type,cur:ac.cur&&CUR[ac.cur]?ac.cur:baseCur(),live:!!ac.live,planSpend:ac.planSpend===undefined?!!ac.live:!!ac.planSpend,dk:ac.dk||'',start:String(Math.round((ac.type==='debt'?Math.abs(accBalN(ac)):accBalN(ac))*100)/100)}};accSheet()}}
   else if(a==='delAcc'){var ac=accById(sh.id),err=canArchiveAccount(ac);if(err)return showErr(err);var _sn=JSON.stringify(S);ac.archived=true;ac.archivedAt=T;save();closeSheet();if(!NAV.walletPage)render();undoSnap(_sn,'Счёт в архиве. История сохранена.')}
   else if(a==='unarchiveAcc'){var ac=accById(id);if(ac&&ac.archived){if(ac.unknownAccount){toast('Исходный остаток неизвестен. Восстанови счёт из резервной копии.');return}var _sn=JSON.stringify(S);delete ac.archived;delete ac.archivedAt;save();refreshWalletOrRender();undoSnap(_sn,'Счёт восстановлен')}}
   else if(a==='newTransfer'){sh={id:null,d:newDraft('t')};tDefaults(sh.d);entrySheet()}

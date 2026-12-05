@@ -1,8 +1,12 @@
 const { test, expect } = require('@playwright/test');
 const path = require('node:path');
+const { waitSheetReady } = require('./helpers/ui-audit');
 
 const key = 'podkopka-v1';
+const APP_VER = '2026-11-20a';
 const shotDir = path.join(__dirname, '../docs/compact-accounts-nav/screenshots');
+const walletBootMarker = '})();\n/* Новая версия на сайте:';
+const walletBoot = 'toast=function(){};window.__walletNav=function(){return{depth:NAV.walletDepth||0,child:!!NAV.walletChild,page:NAV.walletPage||\'\'}};\n';
 
 const accounts = [
   { id: 'main', name: 'Основная карта', type: 'main', start: 84320 },
@@ -17,21 +21,45 @@ const accounts = [
 
 async function openApp(page, { simple = false, extraAccounts = [] } = {}) {
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
-  await page.addInitScript(({ key, accounts, simple, extraAccounts }) => {
+  await page.route(/\/index\.html(?:\?.*)?$/, async route => {
+    const response = await route.fetch();
+    const html = await response.text();
+    if (!html.includes(walletBootMarker)) throw new Error('wallet boot marker missing');
+    await route.fulfill({ response, body: html.replace(walletBootMarker, walletBoot + walletBootMarker) });
+  });
+  await page.addInitScript(({ key, accounts, simple, extraAccounts, APP_VER }) => {
     localStorage.setItem(key, JSON.stringify({
-      v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple, seenVer: 'test',
+      v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple, seenVer: APP_VER,
       cur: 'RUB', mrate: { USD: 95 }, accounts: accounts.concat(extraAccounts), entries: [
         { id: 'e1', type: 'i', amt: 15700, date: '2026-01-10', acc: 'alfa', note: 'Погашение' },
       ], dayLimit: 2140, recur: [], rare: [], planFrom: '2026-01-01', incomes: [], rules: [],
     }));
-  }, { key, accounts, simple, extraAccounts });
+  }, { key, accounts, simple, extraAccounts, APP_VER });
   await page.goto('/index.html');
   await expect(page.locator('h1')).toHaveText('Кошелёк');
-  await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.style.display = 'none'; });
+  await expect(page.getByText('Что нового')).toHaveCount(0);
+  await hideToast(page);
 }
 
-async function shot(page, name) {
-  await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.style.display = 'none'; });
+async function walletDepth(page) {
+  return page.evaluate(() => window.__walletNav().depth);
+}
+
+async function hideToast(page) {
+  await page.evaluate(() => {
+    const t = document.getElementById('toast');
+    if (!t) return;
+    clearTimeout(t._h);
+    t.hidden = true;
+    t.style.display = 'none';
+    t.textContent = '';
+  });
+}
+
+async function shot(page, name, { scrollNav = false } = {}) {
+  if (scrollNav) await page.locator('.ux-wallet-nav').scrollIntoViewIfNeeded();
+  await waitSheetReady(page);
+  await hideToast(page);
   await page.screenshot({ path: path.join(shotDir, name), fullPage: false });
 }
 
@@ -52,7 +80,7 @@ test('компактная навигация: главная, экраны, bac
   await expect(nav.getByRole('button', { name: /Копилки/ })).toBeVisible();
   await expect(nav.getByRole('button', { name: /Долги/ })).toBeVisible();
   await expect(page.locator('#acclist')).toHaveCount(0);
-  await shot(page, '01-home-compact.png');
+  await shot(page, '01-home-compact.png', { scrollNav: true });
 
   await nav.getByRole('button', { name: /Другие карты/ }).click();
   await expect(page.locator('.ux-wallet-page h3')).toHaveText('Другие карты');
@@ -120,7 +148,35 @@ test('суммы и стрелки выровнены вправо на 320–48
     expect(ok, width + 'px').toBe(true);
   }
   await page.setViewportSize({ width: 360, height: 740 });
-  await shot(page, '06-home-align-360.png');
+  await shot(page, '06-home-align-360.png', { scrollNav: true });
+});
+
+test('перерисовка формы не добавляет уровни history', async ({ page }) => {
+  await openApp(page);
+  await page.locator('.ux-wallet-nav [data-v=cards]').click();
+  await page.click('.ux-wallet-actions [data-a=newCard]');
+  await expect(page.locator('#a_name')).toBeVisible();
+  expect(await walletDepth(page)).toBe(1);
+  await page.selectOption('#a_cur', 'USD');
+  await expect(page.locator('#a_ratehint')).toBeVisible();
+  expect(await walletDepth(page)).toBe(1);
+  await page.selectOption('#a_preset', 'reserve');
+  expect(await walletDepth(page)).toBe(1);
+  await page.click('#ov [data-a=close]');
+  await expect(page.locator('.ux-wallet-page h3')).toHaveText('Другие карты');
+
+  await page.locator('.ux-wallet-page .ux-account-row[data-acc=fix] [data-a=editAcc]').click();
+  expect(await walletDepth(page)).toBe(1);
+  await page.click('[data-a=askDel]');
+  await expect(page.locator('[data-a=delAcc]')).toBeVisible();
+  expect(await walletDepth(page)).toBe(1);
+  await page.click('[data-a=noDel]');
+  await expect(page.locator('#a_name')).toHaveValue('Запас на ремонт');
+  expect(await walletDepth(page)).toBe(1);
+  await page.goBack();
+  await expect(page.locator('.ux-wallet-page h3')).toHaveText('Другие карты');
+  await page.goBack();
+  await expect(page.locator('.ux-wallet-page')).toHaveCount(0);
 });
 
 test('архив fold обновляет sheet, не только главную', async ({ page }) => {
@@ -184,13 +240,13 @@ test('те же сценарии в режиме Учёт трат', async ({ pa
 
 test('пустые разделы оставляют создание', async ({ page }) => {
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
-  await page.addInitScript(key => {
+  await page.addInitScript(({ key, APP_VER }) => {
     localStorage.setItem(key, JSON.stringify({
-      v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: true, seenVer: 'test',
+      v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: true, seenVer: APP_VER,
       cur: 'RUB', accounts: [{ id: 'main', name: 'Основная карта', type: 'main', start: 10000 }],
       entries: [], dayLimit: 1000, recur: [], rare: [], planFrom: '2026-01-01', incomes: [], rules: [],
     }));
-  }, key);
+  }, { key, APP_VER });
   await page.goto('/index.html');
   await page.locator('.ux-wallet-nav').getByRole('button', { name: /Другие карты/ }).click();
   await expect(page.locator('.ux-wallet-actions [data-a=newCard]')).toBeVisible();

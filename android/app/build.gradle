@@ -26,7 +26,17 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    sourceSets.debug.assets.srcDir layout.buildDirectory.dir('acceptance-web')
+
     buildTypes {
+        debug {
+            applicationIdSuffix '.acceptance'
+            versionNameSuffix '-acceptance'
+        }
         release {
             minifyEnabled false
             signingConfig signingConfigs.release
@@ -45,7 +55,17 @@ android {
     }
 }
 
+tasks.register('syncAcceptanceWeb', Sync) {
+    from(rootProject.projectDir.parentFile) {
+        include 'index.html', 'app-update.js', 'tgbk.js', 'privacy.html', 'manifest.webmanifest'
+        include 'pdf.min.js', 'pdf.worker.min.js', 'xlsx.full.min.js', 'icon-*.png', 'apple-touch-icon.png', 'assets/**'
+    }
+    into layout.buildDirectory.dir('acceptance-web')
+}
+tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn tasks.named('syncAcceptanceWeb') }
+
 dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
     implementation 'androidx.core:core:1.13.1'
     implementation 'ru.rustore.sdk:appupdate:10.5.2'
     testImplementation 'junit:junit:4.13.2'

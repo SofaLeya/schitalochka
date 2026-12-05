@@ -63,7 +63,7 @@ async function openExport(page, format, device, shareSupport = 'files') {
 
   if (format === 'JSON') {
     await page.getByRole('button', { name: 'Настройки', exact: true }).click();
-    await page.locator('summary').filter({ hasText: 'Копии и синхронизация' }).click();
+    await page.locator('.ux-settings[data-v=backup]').click();
     await page.getByText('Скачать файл на устройство', { exact: true }).click();
     return page.getByRole('button', { name: 'Сохранить файл', exact: true });
   }

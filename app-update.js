@@ -60,6 +60,9 @@ const AppUpdate = (() => {
   }
 
   function markup() {
+    if (android?.source === 'acceptance') {
+      return '<p class="fine">Изолированная тестовая сборка Android. Обновления из магазинов отключены.</p>';
+    }
     const webVersion = isBuild(build) ? displayBuild(build) : 'локальная сборка';
     return `<p class="fine">${android ? 'Веб-версия' : 'Версия веб-приложения'} ${webVersion}</p>` +
       (android ? `<p class="fine">Android · ${androidVersion()}</p>` : '') +

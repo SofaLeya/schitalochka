@@ -33,7 +33,7 @@ test('приложение открывается без ошибок в кон�
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   await page.goto('/index.html');
-  await expect(page.locator('h1')).toContainText('считалОчка');
+  await expect(page.locator('h1')).toHaveText('Кошелёк');
   expect(errs).toEqual([]);
 });
 
@@ -94,7 +94,7 @@ test('режимы простой и полный переключаются, в
   await start(page, errs);
   await page.click('[data-a=setMode][data-v=full]');
   await expect(page.locator('.stat.main')).toBeVisible();
-  for (const t of ['История', 'Анализ', 'Платежи', 'Кошелёк']) {
+  for (const t of ['История', 'Анализ', 'План', 'Кошелёк']) {
     await page.locator('#tabs >> text=' + t).click();
   }
   await page.click('[data-a=setMode][data-v=simple]');
@@ -118,6 +118,7 @@ test('настройки открываются, крупный текст вк�
   await start(page);
   await page.click('[data-a=settings]');
   await expect(page.getByText('Настройки').first()).toBeVisible();
+  await page.locator('.ux-settings[data-v=look]').click();
   await page.click('[data-a=optBig]');
   await expect(page.locator('html')).toHaveClass(/bigtext/);
 });
@@ -305,9 +306,12 @@ test('валюта: можно выбрать основную, значок м�
   await page.route(/currency-api/, r => r.fulfill({contentType:'application/json',body:JSON.stringify({date:'2026-11-16',gel:{rub:30},rub:{gel:1/30}})}));
   await start(page, errs);
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-v=money]').click();
   await page.click('[data-a=curOpen]');
   await page.selectOption('#s_cur', 'GEL');
   await page.click('#ov [data-a=close]');
+  await page.getByRole('button', { name: 'Назад в настройки' }).click();
+  await page.locator('#ov [data-a=close]').click();
   await expect(page.locator('.hero .big')).toContainText('₾');
   await page.click('.tabs .plus');
   await page.fill('#f_amt','15.5');
@@ -329,14 +333,16 @@ test('валюта: счёт в другой валюте, трата с нег�
   await page.click('#ov [data-a=newCard]');
   await page.fill('#a_name', 'Карта в лари');
   await page.selectOption('#a_cur', 'GEL');
+  await page.selectOption('#a_preset', 'custom');
   await page.uncheck('#a_live');
   await page.fill('#a_start', '100');
   await page.locator('#fm button[type=submit]').click();
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-v=money]').click();
   await page.click('[data-a=curOpen]');
   await page.fill('#mr_GEL', '30');
   await page.click('[data-a=curSave]');
-  const row = page.locator('.row[data-a=editAcc]:has-text("Карта в лари")');
+  const row = page.locator('.row[data-a=accountDetails]:has-text("Карта в лари")');
   await expect(row).toContainText('100 ₾');
   await expect(row).toContainText('≈ 3 000 ₽');
   // трата 10 ₾ с этой карты
@@ -376,9 +382,11 @@ test('валюта: курс подтягивается из интернета'
   await page.selectOption('#a_cur', 'GEL');
   await page.fill('#a_start', '10');
   await page.locator('#fm button[type=submit]').click();
+  await page.locator('[data-a=walletCards]').click();
   await expect(page.locator('.hero .hcard:has-text("Лари")')).toContainText('10 ₾');
   await expect.poll(() => heroNumber(page)).toBe(20400);
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-v=money]').click();
   await page.click('[data-a=curOpen]');
   await expect(page.locator('#ov')).toContainText('курс из интернета');
 });
@@ -479,6 +487,7 @@ test('карты: вторая карта в долларах «на жизнь�
   await page.fill('#a_start', '50');
   await page.locator('#fm button[type=submit]').click();
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-v=money]').click();
   await page.click('[data-a=curOpen]');
   await page.fill('#mr_USD', '100');
   await page.click('[data-a=curSave]');
@@ -493,13 +502,14 @@ test('карты: вторая карта в долларах «на жизнь�
   await page.locator('#fm button[type=submit]').click();
   await expect(page.locator('#ov .sheet')).toBeHidden();
   await expect.poll(() => heroNumber(page)).toBe(24000);
+  await page.locator('[data-a=walletCards]').click();
   await expect(page.locator('.hero .hcard:has-text("Долларовая")')).toContainText('40 $');
   expect(errs).toEqual([]);
 });
 
 async function importTable(page, name, text) {
   await page.click('[data-a=settings]');
-  await page.locator('#ov summary', { hasText: 'Загрузить данные' }).click();
+  await page.locator('.ux-settings[data-v=import]').click();
   await page.locator('#ov summary', { hasText: 'Траты из таблицы' }).click();
   await page.setInputFiles('#s_xl', { name, mimeType: 'text/csv', buffer: Buffer.from(text, 'utf8') });
   await expect(page.locator('#ov h3')).toContainText('Траты из таблицы');
@@ -548,10 +558,11 @@ test('долги: вид долга - кредитка, кредит, займ, 
   await page.selectOption('#a_dk', 'person');
   await page.fill('#a_start', '5000');
   await page.locator('#fm button[type=submit]').click();
-  const r = page.locator('.row[data-a=editAcc]:has-text("Маме")');
+  const r = page.locator('.row[data-a=accountDetails]:has-text("Маме")');
   await expect(r).toContainText('Долг человеку');
   await expect(r).toContainText('🤝');
   await r.click();
+  await page.locator('#ov [data-a=editAcc]').click();
   await expect(page.locator('#a_dk')).toHaveValue('person');
   await page.selectOption('#a_dk', 'card');
   await page.locator('#fm button[type=submit]').click();
@@ -580,10 +591,11 @@ test('раскладка с условием: после цели копилки
   expect(d.sim).toEqual([{ r1: 5000 }, { r2: 15000 }, { r2: 15000 }, {}]);
   expect(d.eta[0]).toMatch(/^\d{4}-\d{2}$/);
   // в карточке долга видна дата закрытия
-  const r = page.locator(".row[data-a=editAcc][data-id=dv]");
+  const r = page.locator(".row[data-a=accountDetails][data-id=dv]");
   await expect(r).toContainText('закроется в');
   // окно долга: план погашения и кнопка добавить платёж
   await r.click();
+  await page.locator('#ov [data-a=editAcc]').click();
   await expect(page.locator('#ov .sheet')).toContainText('План погашения');
   await expect(page.locator('#ov .sheet')).toContainText('после цели «Подкопка»');
   await page.click('[data-a=newDebtRule]');
@@ -635,7 +647,8 @@ test('«Куда дальше?»: одно окно настраивает пе�
     rules: [{ id: 'r1', name: 'Подкопка', amt: 10000, day: 10, acc: 'pk' }, { id: 'r2', name: 'Подкопка', amt: 10000, day: 25, acc: 'pk' }],
   });
   await page.reload();
-  await page.locator('.row[data-a=editAcc]:has-text("Подкопка")').click();
+  await page.locator('.row[data-a=accountDetails]:has-text("Подкопка")').click();
+    await page.locator('#ov [data-a=editAcc]').click();
   await page.click('[data-a=wiz]');
   await expect(page.locator('#ov .sheet')).toContainText('20 000');
   await expect(page.locator('#w_t0')).toHaveValue('dv'); // долг подставлен сам
@@ -653,9 +666,10 @@ test('«Куда дальше?»: одно окно настраивает пе�
   const auto = st.rules.filter(r => r.auto === 'pk').map(r => `${r.acc === 'dv' ? 'dv' : 'fund'}:${r.day}:${r.amt}:${r.after}`).sort();
   expect(auto).toEqual(['dv:10:7500:pk', 'dv:25:7500:pk', 'fund:10:2500:pk', 'fund:25:2500:pk']);
   expect(st.rules.filter(r => r.acc === 'pk').every(r => r.stop === 1)).toBe(true);
-  await expect(page.locator('.row[data-a=editAcc]:has-text("Подкопка")')).toContainText('потом → Вадиму');
+  await expect(page.locator('.row[data-a=accountDetails]:has-text("Подкопка")')).toContainText('потом → Вадиму');
   // повторное открытие показывает настроенное, «Готово» не плодит дубли
-  await page.locator('.row[data-a=editAcc]:has-text("Подкопка")').click();
+  await page.locator('.row[data-a=accountDetails]:has-text("Подкопка")').click();
+    await page.locator('#ov [data-a=editAcc]').click();
   await page.click('[data-a=wiz]');
   await expect(page.locator('#w_a0')).toHaveValue('15000');
   await page.locator('#fm button[type=submit]').click();
@@ -674,7 +688,8 @@ test('«Куда дальше?» без правил: спрашивает су�
     rules: [],
   });
   await page.reload();
-  await page.locator('.row[data-a=editAcc]:has-text("Отпуск")').click();
+  await page.locator('.row[data-a=accountDetails]:has-text("Отпуск")').click();
+    await page.locator('#ov [data-a=editAcc]').click();
   await page.click('[data-a=wiz]');
   await page.fill('#w_mo', '6000');
   await page.fill('#w_a0', '6000');
@@ -694,7 +709,8 @@ test('«Куда дальше?» подхватывает правила «по�
       { id: 'm1', name: 'Долг: Вадиму', amt: 7500, day: 10, acc: 'dv', after: 'pk' }, { id: 'm2', name: 'Долг: Вадиму', amt: 7500, day: 25, acc: 'dv', after: 'pk' }],
   });
   await page.reload();
-  await page.locator('.row[data-a=editAcc]:has-text("Подкопка")').click();
+  await page.locator('.row[data-a=accountDetails]:has-text("Подкопка")').click();
+    await page.locator('#ov [data-a=editAcc]').click();
   await expect(page.locator('#ov .sheet')).toContainText('Вадиму 15 000');
   await page.click('[data-a=wiz]');
   await expect(page.locator('#w_t0')).toHaveValue('dv');
@@ -851,6 +867,7 @@ test('карты в "Чем оплачено" выше копилок; свое�
   expect(names.findIndex(t => t.startsWith('ОТП'))).toBeLessThan(names.findIndex(t => t.startsWith('Копилка А')));
   await page.click('[data-a=close]');
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-v=categories]').click();
   await page.locator('#ov summary', { hasText: 'Мои категории' }).click();
   await page.click('[data-a=ccIco][data-id=c_x]');
   await page.click('[data-a=ccIcoSet][data-v="🛋️"]');
@@ -880,6 +897,7 @@ test('нерегулярный доход: на сколько дней хват
   await page.click('#ov [data-a=close]');
   // правило 10% и подушка - через мастер в настройках
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-v=planning]').click();
   await page.locator('#ov summary', { hasText: 'Нерегулярный доход' }).click();
   await page.click('[data-a=irrWiz][data-v="1"]');
   await page.selectOption('#pct_acc', 'cu');
@@ -894,7 +912,8 @@ test('нерегулярный доход: на сколько дней хват
   expect(st.irreg).toBe(true);
   expect(st.pct[0].pct).toBe(10);
   expect(st.cushion).toBe('cu');
-  await page.locator('#ov [data-a=close]').last().click();
+  await page.getByRole('button', { name: 'Назад в настройки' }).click();
+  await page.locator('#ov [data-a=close]').click();
   await expect(page.locator('.row:visible', { hasText: 'Подушка' }).filter({hasText:'из 3 мес. жизни'})).toContainText('из 3 мес. жизни');
   // доход 5 000 -> предложение отложить 500
   await page.click('.tabs .plus');
@@ -961,6 +980,7 @@ test('нерегулярный доход: мне должны, сам себе 
   // налог и сам себе зарплата - через мастер
   await page.evaluate(() => { const o = document.querySelector('#ov [data-a=close]'); if (o) o.click(); });
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-v=planning]').click();
   await page.locator('#ov summary', { hasText: 'Нерегулярный доход' }).click();
   await page.click('[data-a=irrWiz][data-v="1"]');
   await page.click('[data-a=taxQuick]');
@@ -977,7 +997,8 @@ test('нерегулярный доход: мне должны, сам себе 
   const st = await stored(page);
   expect(st.pct.some(r => r.pct === 6)).toBe(true);
   expect(st.selfPay.amt).toBe(7000);
-  await page.locator('#ov [data-a=close]').last().click();
+  await page.getByRole('button', { name: 'Назад в настройки' }).click();
+  await page.locator('#ov [data-a=close]').click();
   await expect(page.locator('body')).toContainText('Сам себе зарплата');
   const b2 = await heroNumber(page);
   await page.click('[data-a=spDo]');
@@ -1016,13 +1037,14 @@ test('копилки: мешочек по умолчанию и своя кар�
     d.unameAsked = 1; localStorage.setItem('podkopka-v1', JSON.stringify(d));
   });
   await page.reload();
-  const row = page.locator('.row[data-acc=f1]');
+  const row = page.locator('.ux-account-row[data-acc=f1] .row');
   await expect(row).toContainText('💰');
   await row.click();
+  await page.locator('#ov [data-a=editAcc]').click();
   await page.locator('#ov details.icod summary').click();
   await page.click('#ov .icob[data-e="🏖️"]');
   await page.locator('#fm button[type=submit]').click();
-  await expect(page.locator('.row[data-acc=f1]')).toContainText('🏖️');
+  await expect(page.locator('.ux-account-row[data-acc=f1] .row')).toContainText('🏖️');
   expect((await stored(page)).accounts.find(a => a.id === 'f1').ico).toBe('🏖️');
   expect(errs).toEqual([]);
 });
@@ -1216,6 +1238,7 @@ test('производственный календарь: загрузка на
   await page.route(/isdayoff\.ru/, r => r.fulfill({ contentType: 'text/plain', body: str, headers: { 'access-control-allow-origin': '*' } }));
   await start(page, errs);
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-v=planning]').click();
   await page.locator('#ov summary', { hasText: 'График поступлений' }).click();
   await page.locator('#ov summary', { hasText: 'Производственный календарь' }).click();
   await page.click(`[data-a=calLoad][data-v="${y}"]`);
@@ -1266,6 +1289,7 @@ test('отпуск из настроек: сохранение, примерны
   });
   await page.reload();
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-v=planning]').click();
   await page.locator('#ov summary', { hasText: 'Отпуск и больничный' }).click();
   await page.fill('#pr_f', '2027-06-14');
   await page.fill('#pr_t', '2027-06-20');
@@ -1292,6 +1316,7 @@ test('карта вне свободных денег: метро входит �
   await page.click('.hero .penb');
   await page.click('#ov [data-a=newCard]');
   await page.fill('#a_name', 'ВТБ транспорт');
+  await page.selectOption('#a_preset', 'custom');
   await page.uncheck('#a_live');
   await expect(page.locator('#a_planSpend')).toBeChecked();
   await page.fill('#a_start', '500');
@@ -1321,6 +1346,7 @@ test('отдельная настройка плана сохраняется и
   await page.click('.hero .penb');
   await page.click('#ov [data-a=newCard]');
   await page.fill('#a_name', 'Отдельная карта');
+  await page.selectOption('#a_preset', 'custom');
   await page.uncheck('#a_live');
   await page.uncheck('#a_planSpend');
   await page.fill('#a_start', '300');
@@ -1375,12 +1401,15 @@ test('архив: закрытие карты, долга и копилки со
   const before = await snapshot();
   expect(before.life).toBe(600);
   expect(before.balance).toBe(19000);
+  await page.locator('[data-a=walletCards]').click();
   await page.locator('.hero .hcard', {hasText:'Закрываемая карта'}).click();
+  await page.getByRole('button', {name:'Настройки', exact:true}).and(page.locator('#ov button')).click();
   await page.click('[data-a=askDel]');
   await page.click('[data-a=delAcc]');
   await expect(page.locator('#ov .sheet')).toBeHidden();
   for (const name of ['Закрываемая кредитка','Закрываемая копилка']) {
-    await page.locator('.row[data-a=editAcc]', {hasText:name}).click();
+    await page.locator('.row[data-a=accountDetails]', {hasText:name}).click();
+    await page.locator('#ov [data-a=editAcc]').click();
     await page.click('[data-a=askDel]');
     await page.click('[data-a=delAcc]');
     await expect(page.locator('#ov .sheet')).toBeHidden();
@@ -1424,7 +1453,8 @@ test('архив: нельзя закрыть ненулевой счёт или
   });
   await page.reload();
   for(const [name, msg] of [['С остатком','Сначала обнули остаток'],['Связанная копилка','Сначала перенеси связанные платежи']]){
-    await page.locator('.row[data-a=editAcc]',{hasText:name}).click();
+    await page.locator('.row[data-a=accountDetails]',{hasText:name}).click();
+    await page.locator('#ov [data-a=editAcc]').click();
     await page.click('[data-a=askDel]');
     await page.click('[data-a=delAcc]');
     await expect(page.locator('#f_err')).toContainText(msg);

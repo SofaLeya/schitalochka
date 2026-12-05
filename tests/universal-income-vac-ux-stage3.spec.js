@@ -371,7 +371,7 @@ test('VX3-9: два работодателя, нехватка дней и ср�
   await page.fill('#vac_pick_days', '7');
   await page.locator('[data-a=vacPickWholeYear]').click();
   await expect(page.locator('#vac_pick_months [aria-pressed=true]')).toHaveCount(12);
-  await page.getByRole('button', { name: 'Мин. потери' }).click();
+  await page.getByRole('button', { name: 'Потерять меньше денег' }).click();
   await page.getByRole('button', { name: 'Сравнить' }).click();
   const results = page.locator('#vac_pick_res');
   await expect(results.locator('.vac-result')).toHaveCount(8);

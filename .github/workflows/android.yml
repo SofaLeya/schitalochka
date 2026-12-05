@@ -10,6 +10,13 @@ on:
     paths:
       - 'android/**'
       - '.github/workflows/android.yml'
+      - 'index.html'
+      - 'sw.js'
+      - 'app-update.js'
+      - 'tgbk.js'
+      - 'manifest.webmanifest'
+      - 'privacy.html'
+      - 'assets/**'
   workflow_dispatch:
 
 permissions:
@@ -31,10 +38,42 @@ jobs:
       - name: Тесты Android и сборка debug APK
         working-directory: android
         run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - name: Проверить изоляцию и веб-файлы тестового APK
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test "$("$analyzer" manifest application-id "$apk")" = io.github.sofaleya.schitalochka.acceptance
+          permissions=$("$analyzer" manifest permissions "$apk")
+          if printf '%s\n' "$permissions" | grep -Fxq android.permission.INTERNET; then exit 1; fi
+          unzip -p "$apk" assets/index.html | cmp index.html -
       - uses: actions/upload-artifact@v4
         with:
-          name: schitalochka-debug-apk
+          name: schitalochka-test-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  ux-comparison:
+    if: github.event_name == 'pull_request' && github.head_ref == 'ux-2.0'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Сравнить экраны до и после
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          baseline_dir=$(mktemp -d)
+          git archive dee9b78614126123b3e0d9808638677381550a63 | tar -x -C "$baseline_dir"
+          node tests/ux2-comparison.cjs "$baseline_dir" "$RUNNER_TEMP/ux2-comparison"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schitalochka-ux2-screenshots
+          path: ${{ runner.temp }}/ux2-comparison
           if-no-files-found: error
 
   build:

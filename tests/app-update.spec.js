@@ -15,10 +15,10 @@ const status = page => page.getByRole('status').and(page.locator('#app-update-st
 
 async function openAbout(page) {
   await page.locator('.top [data-a=settings]').click();
-  const about = page.locator('details').filter({ has: page.getByText('О приложении', { exact: true }) });
-  await expect(about).toHaveJSProperty('open', false);
   await expect(page.locator('[data-a=checkAppUpdate]')).toBeHidden();
-  await about.locator('summary').click();
+  await page.getByRole('button', { name: 'О приложении', exact: true }).click();
+  const about = page.locator('.ux-settings-page');
+  await expect(about.getByRole('heading', { name: 'О приложении' })).toBeVisible();
   return about;
 }
 
@@ -258,7 +258,7 @@ test.describe('установка PWA', () => {
 
       await context.setOffline(true);
       await page.reload();
-      await expect(page.getByRole('heading', { name: 'считалОчка' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
       const asset = await page.evaluate(async () => (await fetch('tgbk.js')).text());
       expect(asset).toContain(`// fixture asset ${NEXT}`);

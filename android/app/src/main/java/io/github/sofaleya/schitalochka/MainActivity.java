@@ -34,12 +34,16 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.concurrent.Executor;
 
+import androidx.webkit.WebViewAssetLoader;
+
 import ru.rustore.sdk.appupdate.manager.factory.RuStoreAppUpdateManagerFactory;
 import ru.rustore.sdk.appupdate.model.UpdateAvailability;
 
 public class MainActivity extends Activity {
 
-    static final String START_URL = "https://sofaleya.github.io/schitalochka/";
+    static final String START_URL = BuildConfig.DEBUG
+            ? "https://appassets.androidplatform.net/assets/index.html"
+            : "https://sofaleya.github.io/schitalochka/";
     private static final String HOST = "sofaleya.github.io";
     private static final String RUSTORE = "ru.vk.store";
     private static final int FILE_REQ = 41;
@@ -100,10 +104,19 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new Bridge(), "AndroidApp");
 
+        WebViewAssetLoader acceptanceAssets = BuildConfig.DEBUG ? new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build() : null;
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return acceptanceAssets == null ? null : acceptanceAssets.shouldInterceptRequest(request.getUrl());
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
+                if (BuildConfig.DEBUG) return !WebViewAssetLoader.DEFAULT_DOMAIN.equals(u.getHost());
                 if (HOST.equals(u.getHost()) || isYandex(u.getHost())) return false;
                 openExternal(u);
                 return true;
@@ -173,7 +186,8 @@ public class MainActivity extends Activity {
     private static String startFrom(Intent i) {
         if (i == null || i.getData() == null) return null;
         Uri u = i.getData();
-        if (!HOST.equals(u.getHost())) return null;
+        if (!HOST.equals(u.getHost()) &&
+                !(BuildConfig.DEBUG && WebViewAssetLoader.DEFAULT_DOMAIN.equals(u.getHost()))) return null;
         String q = u.getEncodedQuery();
         return q == null ? null : START_URL + "?" + q;
     }
@@ -311,6 +325,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String updateSource() {
+            if (BuildConfig.DEBUG) return "acceptance";
             PackageManager pm = getPackageManager();
             try {
                 String installer;

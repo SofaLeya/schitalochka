@@ -184,6 +184,7 @@ test('simple mode can configure income sources without enabling payments tab',as
    T='2026-11-25';S.demo=false;S.setup=1;S.onb=1;S.simple=true;S.incomes=[];S.entries=[];S.recur=[];S.rules=[];S.payDays=[10,25];closeSheet();save();tab='home';render();
  });
  await page.locator('#app [data-a="settings"]').click();
+ await page.locator('.ux-settings[data-v=planning]').click();
  await page.locator('#ov summary',{hasText:'График поступлений'}).click();
  await expect(page.locator('#pd_in')).toHaveValue('10, 25');
  await page.locator('[data-a="editIncomeCalendar"]').click();
@@ -199,6 +200,7 @@ test('simple mode can configure income sources without enabling payments tab',as
  const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
  expect(data.simple).toBe(true);expect(data.incomes[0].source.freq).toBe('weekly');
  await page.locator('#ov [data-a="settings"]').click();
+ await expect(page.locator('#ov h3')).toHaveText('Планирование');
  const schedule=page.locator('#ov summary',{hasText:'График поступлений'});
  if(await schedule.getAttribute('aria-expanded')!=='true' && !(await page.locator('#ov [data-a="editIncomeCalendar"]').isVisible()))await schedule.click();
  await expect(page.locator('#ov [data-a="editIncomeCalendar"]')).toBeVisible();
@@ -322,9 +324,13 @@ for(const simpleMode of [true,false]) test('compact home details fit small scree
    amounts.forEach((a,i)=>a.textContent=old[i]);window.dispatchEvent(new Event('resize'));
    return results;
   });
-  expect(fitted.flat().every(x=>x.fit&&x.oneLine&&x.decor&&x.font>=10)).toBe(true);
+  for(const amount of fitted.flat()){
+   expect(amount.fit&&amount.decor,JSON.stringify(amount)).toBe(true);
+   expect(amount.font,JSON.stringify(amount)).toBeGreaterThanOrEqual(14);
+  }
+  expect(fitted[0][0].oneLine).toBe(true);
   expect(fitted[0][0].font).toBeGreaterThanOrEqual(fitted[0][1].font);
-  if(width>=390)expect(fitted[1].every(x=>x.font>=15)).toBe(true);
+  if(width>=390)expect(fitted[1].every(x=>x.oneLine&&x.font>=15)).toBe(true);
  }
  await page.setViewportSize({width:320,height:640});
  const before=await page.evaluate(()=>localStorage.getItem('podkopka-v1'));

@@ -387,3 +387,33 @@ test('дополнительные способы резервного копи�
   await toggle.click();
   await expect(dialog.locator('#tip_bk')).toBeHidden();
 });
+
+
+test('как считается доступна без подробностей разбора', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await seed(page, () => {
+    S.cur = 'RUB';
+    S.seenVer = APP_VER;
+    S.g2L = 9;
+    S.setup = 1;
+    S.onb = 1;
+    S.unameAsked = 1;
+    S.demo = false;
+    S.simple = false;
+    S.accounts = [{ id: 'a1', type: 'main', name: 'Карта', start: 10000 }];
+    S.incomes = [];
+    S.recur = [];
+    S.rules = [];
+    S.entries = [{ id: 'e1', type: 'e', amt: 200, cat: 'cafe', acc: 'a1', date: T, note: 'Кофе' }];
+  });
+  await go(page, 'an', null, () => { analysisSection = 'overview'; });
+  await expect(page.locator('text=Разбор месяца')).toBeVisible();
+  await expect(page.locator('.ux-month-more')).toHaveCount(0);
+  const tip = page.locator('[data-a=tip][data-v=rv]');
+  await expect(tip).toBeVisible();
+  await tip.click();
+  const box = page.locator('#tip_rv');
+  await expect(box).toBeVisible();
+  await expect(box).toContainText('Считается по твоим записям');
+});

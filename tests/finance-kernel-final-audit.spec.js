@@ -742,6 +742,7 @@ test('F50 UI: expense + deposit to piggy + reload preserves balances', async ({ 
 
   // Deposit to piggy via wallet UI
   await page.locator('#tabs >> text=Кошелёк').click();
+  await page.locator('.ux-wallet-nav [data-a=walletPage][data-v=save]').click();
   await page.click('[data-a=newDeposit]');
   await expect(page.locator('#f_amt')).toBeVisible();
   await page.fill('#f_amt', '1000');

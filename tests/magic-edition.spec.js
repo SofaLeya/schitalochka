@@ -15,6 +15,7 @@ async function allImagesLoaded(scope) {
 test('Сказочные фоны загружаются, сохраняются и не вытесняют старые', async ({ page, context }) => {
   test.setTimeout(60_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 740 });
   await seed(page, () => { S.seenVer = APP_VER; });
   const pet = page.locator('.monster');
   await pet.getByRole('button', { name: 'Сменить' }).click();
@@ -22,6 +23,14 @@ test('Сказочные фоны загружаются, сохраняются
   await dialog.getByRole('tab', { name: 'Фон' }).click();
   const tiles = dialog.locator('[data-a=petBg], [data-a=petBgPick]');
   expect(await tiles.count()).toBe(16);
+  const clipped = await tiles.evaluateAll(nodes => nodes.filter(tile => {
+    const label = tile.lastElementChild;
+    const text = document.createRange();
+    text.selectNodeContents(label);
+    const rect = tile.getBoundingClientRect();
+    return [...text.getClientRects()].some(line => line.left < rect.left || line.right > rect.right);
+  }).map(tile => tile.dataset.v));
+  expect(clipped).toEqual([]);
   for (const id of legacyBackgrounds) {
     await tiles.and(dialog.locator(`[data-v="${id}"]`)).click();
     await expect(dialog.locator('#pvbg .mbg')).toHaveCount(id === '0' ? 0 : 1);

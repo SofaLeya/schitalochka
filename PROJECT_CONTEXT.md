@@ -2,6 +2,12 @@
 
 Обновлено 05.12.2026. Это памятка для нового чата Cursor/Orca, не замена исходникам и тестам. Не считать планы реализованными, пока они не в main. Перед изменениями проверить текущую ветку, git status, HEAD, открытые PR и CI. Не сбрасывать чужие/локальные изменения. В этом файле нет пользовательских финансовых данных.
 
+## Выпуск PR #88
+- Исправлена вёрстка списка «Периоды отдыха». У кнопки удаления отдельная колонка, сумма и статус переносятся при нехватке места. Проверены ширины 320, 360, 390 и 430 px. [PR #88](https://github.com/SofaLeya/schitalochka/pull/88) · [Скриншоты](https://github.com/SofaLeya/schitalochka/tree/060e3f2/.github/design/vacation-period-layout)
+- Влит в `main` merge-коммитом `f99901d6ae0bc78cd158badda08b3386af031eea` с сохранением головы PR `060e3f2`. Все **484** теста прошли в PR и на merge-коммите. GitHub Pages опубликовал тот же SHA в `version.txt`, HTML и service worker. [CI PR](https://github.com/SofaLeya/schitalochka/actions/runs/47504320632) · [CI и Pages](https://github.com/SofaLeya/schitalochka/actions/runs/47504770988)
+- Подписанный APK **1.0.65** (`versionCode 65`) опубликован с того же merge-коммита. Подпись проверена через `apksigner`, сертификат совпадает с 1.0.64. [Скачать APK](https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk) · [Сборка Android](https://github.com/SofaLeya/schitalochka/actions/runs/47505320765)
+- В Chromium переход между опубликованными веб-сборками сохранил счета, операции, переводы, доходы, отпуск, остаток дней и правила копилок. С тестовым мостом Android сборка 64 получила ссылку на 65, а 65 определилась как актуальная.
+
 ## Выпуск PR #87
 - Планировщик отпусков влит в `main` merge-коммитом `00cd8f9f4d733123472b63c789fcadec78128b16` с сохранением головы PR `a26378f`. На merge-коммите прошли все **483** теста и выкладка Pages. `version.txt`, HTML и service worker содержат SHA веб-сборки. [PR #87](https://github.com/SofaLeya/schitalochka/pull/87) · [CI и Pages](https://github.com/SofaLeya/schitalochka/actions/runs/47494674297)
 - Оплачиваемые дни задаются по работодателю и году. Подбор учитывает остатки и пересечения, а перенос сохраняет идентификатор отпуска. Детали и сводка используют строки ожидаемых выплат. Отпуск на стыке лет входит в сводку года начала. При нехватке дней или пересечении доступно сохранение черновика. Годовой прогноз скрыт, расчёты продолжают проверяться тестами. [Сверка расчётов 1.0.63](docs/universal-income-vacations/PLANNER-RECONCILIATION.md)

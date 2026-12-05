@@ -1103,10 +1103,19 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 @media(prefers-reduced-motion:reduce){.wallet-cards-panel{transition:none}}
 .ux-account-view svg{width:20px;height:20px;vertical-align:middle}
 .ux-settings-menu .ux-settings{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-radius:12px;background:var(--surface2);text-align:left}
+.ux-settings-menu .ux-settings .grow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.ux-settings-menu .ux-settings .ss{display:block;line-height:1.25}
 .ux-settings-page .ux-sheet-head{justify-content:flex-start}
 .ux-settings-page .ux-sheet-head button{flex:none}
 .ux-settings-list [data-a=ccIco]{min-width:44px;min-height:44px}
 .ux-settings-list :is(.chk,.srow){min-height:44px}
+.ptabs button{min-height:var(--ux-hit)}
+button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-start}
+.amtrow .addsum{box-sizing:border-box;height:48px;min-height:48px;display:inline-flex;align-items:center;justify-content:center;padding:4px 8px;line-height:1.15}
+@media (max-width:360px){
+  .expense-sheet>.seg.st4 button{flex-direction:column;gap:2px;font-size:11.5px;padding:6px 1px;white-space:nowrap}
+  .expense-sheet .sti{width:16px;height:16px;font-size:11px}
+}
 .ibtn::after{inset:-11px}
 </style>
 
@@ -4619,7 +4628,7 @@ function petSheet(){
   if(sh.tab==='view')sh.tab='bg';var tabs=[['kind','Монстрик'],['outfit','Наряд'],['bg','Фон'],['col','Цвета']];
   var pv=PSIZES.filter(function(x){return x.id===d.size})[0]||PSIZES[1];
   openSheet('<h3>Твой монстрик</h3><form id="fm" class="f" style="gap:12px" autocomplete="off">'+
-   '<div class="pstick"><div style="display:flex;gap:12px;align-items:center"><span id="pvbox" style="flex:none;width:112px;height:112px;border-radius:16px;overflow:hidden;position:relative;display:block"><span id="pvbg" style="position:absolute;inset:0;display:block;opacity:'+((d.bgo==null?100:d.bgo)/100)+'">'+bgHtml(d.bg,curImg,SCENE)+'</span>'+'<span id="pvm" style="position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center">'+monster('happy',106,d.kind,undefined,undefined,look)+'</span></span><div class="f" style="flex:1;min-width:0;gap:4px"><label for="p_name" class="fine" style="font-weight:600">👾 Имя монстрика</label><input id="p_name" maxlength="20" value="'+esc(d.name)+'" placeholder="Например, Копейка"><label for="pu_name" class="fine" style="font-weight:600;margin-top:4px">🙂 Твоё имя</label><input id="pu_name" maxlength="20" value="'+esc(d.uname==null?uName():d.uname)+'" placeholder="Необязательно"></div></div><button type="button" class="fine" data-a="petHide" style="align-self:flex-start;text-decoration:underline;padding:2px 0">Убрать монстрика с главной</button>'+(lockIt?'<span class="fine" style="color:var(--accent);font-weight:600">'+esc(lockIt.name)+': '+esc(itemLock(lockIt))+'. Пока можно только примерить, сохранить нельзя.</span>':'')+'</div>'+
+   '<div class="pstick"><div style="display:flex;gap:12px;align-items:center"><span id="pvbox" style="flex:none;width:112px;height:112px;border-radius:16px;overflow:hidden;position:relative;display:block"><span id="pvbg" style="position:absolute;inset:0;display:block;opacity:'+((d.bgo==null?100:d.bgo)/100)+'">'+bgHtml(d.bg,curImg,SCENE)+'</span>'+'<span id="pvm" style="position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center">'+monster('happy',106,d.kind,undefined,undefined,look)+'</span></span><div class="f" style="flex:1;min-width:0;gap:4px"><label for="p_name" class="fine" style="font-weight:600">👾 Имя монстрика</label><input id="p_name" maxlength="20" value="'+esc(d.name)+'" placeholder="Например, Копейка"><label for="pu_name" class="fine" style="font-weight:600;margin-top:4px">🙂 Твоё имя</label><input id="pu_name" maxlength="20" value="'+esc(d.uname==null?uName():d.uname)+'" placeholder="Необязательно"></div></div><button type="button" class="fine" data-a="petHide" style="text-decoration:underline">Убрать монстрика с главной</button>'+(lockIt?'<span class="fine" style="color:var(--accent);font-weight:600">'+esc(lockIt.name)+': '+esc(itemLock(lockIt))+'. Пока можно только примерить, сохранить нельзя.</span>':'')+'</div>'+
    '<div class="ptabs" role="tablist">'+tabs.map(function(t){return '<button type="button" role="tab" class="'+(sh.tab===t[0]?'on':'')+'" data-a="petTab" data-v="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>'+
    body+
    '<div class="btns" style="position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom,0px));background:var(--bg);padding:10px 0 calc(8px + env(safe-area-inset-bottom,0px));margin-bottom:calc(-8px - env(safe-area-inset-bottom,0px))"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn"'+(lockIt?' disabled style="opacity:.45"':'')+'>Сохранить</button></div></form>');
@@ -9449,7 +9458,7 @@ function settingsSheet(){
    section('categories','Категории и шаблоны','Свои категории и частые записи',
      det('🔁 Регулярные траты',tplListHtml(),tpls().length?tpls().length+' '+plw(tpls().length,'напоминание','напоминания','напоминаний'):'напомнят записать, например продукты раз в неделю')+
     det('🏷️ Мои категории',(S.ccats.length?'<div class="list">'+S.ccats.map(function(c){return '<div class="row"><button type="button" data-a="ccIco" data-id="'+c.id+'" aria-label="Выбрать картинку" style="background:none;border:0;padding:0;cursor:pointer;flex:none">'+cdot(c)+'</button>'+'<div class="grow t" style="overflow-wrap:normal;word-break:normal">'+esc(c.name)+(c.inc?' <span class="fine">· доход</span>':'')+'</div><button type="button" class="btn ghost sm" style="flex:none;padding:7px 10px" data-a="ccRen" data-id="'+c.id+'" aria-label="Переименовать">✎</button><button type="button" class="btn danger sm" style="flex:none;padding:7px 10px" data-a="ccDel" data-id="'+c.id+'" aria-label="Удалить">✕</button></div>'}).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет. Можно добавить здесь или при записи траты или дохода.</p>')+(S.ccats.length?'<p class="fine" style="margin:0">Нажми на значок, чтобы выбрать картинку.</p>':'')+'<button type="button" class="btn ghost" data-a="ccAdd">＋ Категория трат</button><button type="button" class="btn ghost" data-a="ccAddI">＋ Категория дохода</button>',S.ccats.length?S.ccats.length+' своих':'свои категории трат и доходов'));
-   section('reminders','Напоминания','',remBlock()||'<p class="fine">Вечерние напоминания доступны в приложении для Android.</p>');
+   section('reminders','Напоминания','Вечерние push на Android',remBlock()||'<p class="fine">Вечерние напоминания доступны в приложении для Android.</p>');
    section('look','Оформление','Темы, монстрик и текст',viewBlock()+motionBlock()+
      (S.nopet?'':'<div class="srow"><div class="grow"><b>👾 Монстрик</b><span class="ss">'+esc(petName())+': сменить, имя, размер, фон</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="petPick">Открыть</button></div>'));
    section('backup','Синхронизация и копии',ydOn()?cloudName()+' подключён':S.lastBackup?'Последний файл · '+dlabel(S.lastBackup):'Файл ещё не сохраняли',

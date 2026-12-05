@@ -1096,6 +1096,23 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .hero .hcard{border-radius:11px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,currentColor 16%,transparent)}
 #hlist .row>.amt{max-width:48%;white-space:normal;overflow-wrap:anywhere;text-align:right}
 #hlist .expense-total{overflow-wrap:anywhere}
+.wallet-cards-toggle{display:flex;align-items:center;width:100%;min-height:44px;gap:6px;padding:4px 8px;border-radius:10px;background:rgba(255,255,255,.13);color:inherit;text-align:left}
+.wallet-cards-action{margin-left:auto;text-align:right;font-size:12px}
+.wallet-cards-toggle .chev{flex:none;width:8px;height:8px;margin-right:3px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg)}
+.wallet-cards-toggle[aria-expanded=true] .chev{transform:rotate(225deg)}
+.wallet-cards-panel{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .22s ease,visibility 0s linear .22s}
+.wallet-cards-toggle[aria-expanded=true]+.wallet-cards-panel{grid-template-rows:1fr;visibility:visible;transition-delay:0s}
+.wallet-cards-clip{min-height:0;overflow:hidden}
+.wallet-cards .hcards{padding:4px}
+.ux-motion-off .wallet-cards-panel{transition:none}
+@media(prefers-reduced-motion:reduce){.wallet-cards-panel{transition:none}}
+.ux-account-view svg{width:20px;height:20px;vertical-align:middle}
+.ux-settings-menu .ux-settings{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-radius:12px;background:var(--surface2);text-align:left}
+.ux-settings-page .ux-sheet-head{justify-content:flex-start}
+.ux-settings-page .ux-sheet-head button{flex:none}
+.ux-settings-list [data-a=ccIco]{min-width:44px;min-height:44px}
+.ux-settings-list :is(.chk,.srow){min-height:44px}
+.ibtn::after{inset:-11px}
 </style>
 
 <div id="app"></div>
@@ -2793,7 +2810,7 @@ function wizSheet(){var id=sh.id,a=accById(id);if(!a)return;var src=wizSrc(id).f
    '<div class="note info" id="w_prev" style="gap:4px"></div>'+
    '<p class="fine" id="f_err" style="color:var(--out)" hidden></p><div class="btns"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn">Готово</button></div>'+
    (wizAuto(id).length?'<button type="button" class="btn danger" data-a="wizOff">Ничего не переключать</button>':'')+
-   '<div class="tiprow" style="justify-content:flex-end"><span class="fine">Как это работает</span>'+tipBtn('wiz')+'</div>'+tipBox('wiz','Приложение само создаст правила раскладки на те же дни выплат'+(isD?'':' и остановит пополнение этой копилки на цели')+'. Переключение начнётся со следующей выплаты после того, как '+(isD?'долг закроется':'цель наберётся')+'. Что выйдет, видно в «Платежи → План»: в раскладке и в «Плане на 3 месяца».')+
+   '<div class="tiprow" style="justify-content:flex-end"><span class="fine">Как это работает</span>'+tipBtn('wiz')+'</div>'+tipBox('wiz','Приложение само создаст правила раскладки на те же дни выплат'+(isD?'':' и остановит пополнение этой копилки на цели')+'. Переключение начнётся со следующей выплаты после того, как '+(isD?'долг закроется':'цель наберётся')+'. Что выйдет, видно в «План → Платежи»: в раскладке и в «Плане на 3 месяца».')+
    '</form>');
   wizPreview()}
 function wizOpen(id){var a=accById(id);if(!a)return;var cur=wizSum(id).map(function(x){return {t:x.acc,amt:String(x.amt),nn:''}});
@@ -3617,7 +3634,7 @@ function planInfo1(){
   var a=planByIncome();if(a)return {v:a,src:'income'};
   return {v:0,src:'none'};
 }
-var PLANSRC={self:'по сумме «Сам себе зарплата»',irreg:'по осторожному доходу (самый скромный месяц из трёх)',full:'по вкладке «Платежи»',manual:'твоя сумма',calc:'по твоему расчёту',income:'по доходам и платежам',none:'не задан'};
+var PLANSRC={self:'по сумме «Сам себе зарплата»',irreg:'по осторожному доходу (самый скромный месяц из трёх)',full:'по вкладке «План»',manual:'твоя сумма',calc:'по твоему расчёту',income:'по доходам и платежам',none:'не задан'};
 function dayLimit(){return planInfo().v}
 /* Дневной лимит на дату: только снимок истории или текущий план для сегодня/будущего. Без подстановки задним числом. */
 function dayLimitKnown(d){
@@ -3916,26 +3933,26 @@ function dayPlanSheet(){var pi=planInfo(),df=planDefaults(),h=planByHistory(),ph
       (cp.rare>0.5?ro('x4b','Резерв на редкие расходы',cp.rare,'доля на этот период минус уже оплаченное'):'')+
       ro('x5','Всего на жизнь за период',cp.free,'делим на '+cp.days+' дн.')+'</div>'+
       '<p class="fine">Обычные покупки не меняют план. Переводы в копилки и обратно меняют его. Запланированная раскладка уже учтена. Редкие расходы резервируются без двойного учёта.</p>'+
-      '<div class="btns"><button type="button" class="btn ghost" data-a="close">Закрыть</button><button type="button" class="btn" data-a="goPlanTab">Изменить в «Платежах»</button></div>');return}
+      '<div class="btns"><button type="button" class="btn ghost" data-a="close">Закрыть</button><button type="button" class="btn" data-a="goPlanTab">Изменить в плане</button></div>');return}
   if(full){var lifeM=fp.inc-fp.fixed-fp.save;
     openSheet('<h3>План трат на день</h3>'+
      '<div class="note '+(pi.v>0?'good':'bad')+'"><b>'+(pi.v>0?'Можно тратить '+money(pi.v)+' в день':'Доходов не хватает на платежи и раскладку')+'</b><span class="fine">'+(pi.v>0?'Это '+money(lifeM)+' в месяц на жизнь.':'Не хватает '+money(-lifeM)+' в месяц.')+'</span></div>'+
-     '<div class="note info" style="gap:6px"><b>Считается по вкладке «Платежи»</b>'+
+     '<div class="note info" style="gap:6px"><b>Считается по вкладке «План»</b>'+
        ro('x1','Доход в месяц',fp.inc,S.incomes.length+' '+plw(S.incomes.length,'поступление','поступления','поступлений'))+
        ro('x2','Платежи со свободных денег',fp.fixed,fp.fromAcc?'ещё '+money(fp.fromAcc)+' в месяц платится из копилок':'')+
        ro('x3','Откладывать в копилки',fp.save,S.rules.length?'по правилам раскладки':'правил раскладки нет')+
      '</div>'+
      '<p class="fine">На жизнь считаются только траты со свободных денег. Отмеченные платежи («Потрачено») и траты из копилок в план не входят.</p>'+
-     '<div class="btns"><button type="button" class="btn ghost" data-a="close">Закрыть</button><button type="button" class="btn" data-a="goPlanTab">Изменить в «Платежах»</button></div>');
+     '<div class="btns"><button type="button" class="btn ghost" data-a="close">Закрыть</button><button type="button" class="btn" data-a="goPlanTab">Изменить в плане</button></div>');
     return}
   openSheet('<h3>План трат на день</h3><p class="fine">Сколько можно тратить в день на жизнь, чтобы хватило на всё обязательное и получилось отложить. Сейчас: '+(pi.v?'<b>'+money(pi.v)+'</b> ('+PLANSRC[pi.src]+')':'план не задан')+'.</p>'+
    '<form id="fm" class="f" style="gap:12px" autocomplete="off">'+
    (full?
-     '<div class="note info" style="gap:6px"><b>Берётся из вкладки «Платежи»</b><span class="fine">Тратить на жизнь можно то, что остаётся в свободных деньгах. Платежи из копилок оплачиваются тем, что ты туда откладываешь.</span>'+
+     '<div class="note info" style="gap:6px"><b>Берётся из вкладки «План»</b><span class="fine">Тратить на жизнь можно то, что остаётся в свободных деньгах. Платежи из копилок оплачиваются тем, что ты туда откладываешь.</span>'+
        ro('pc_inc','Доход в месяц',fp.inc,S.incomes.length+' '+plw(S.incomes.length,'поступление','поступления','поступлений'))+
        ro('pc_fix','Платежи со свободных денег',fp.fixed,fp.fromAcc?'ещё '+money(fp.fromAcc)+' платится из копилок - см. ниже':(S.recur.length?S.recur.length+' '+plw(S.recur.length,'платёж','платежа','платежей'):'пока нет'))+
        ro('pc_sav','Откладывать в копилки',fp.save,(S.rules.length?'по правилам раскладки':'правил раскладки нет')+(fp.gap?', плюс '+money(fp.gap)+' на платежи из копилок, которые правилами не пополняются':''))+
-       '<button type="button" class="btn ghost sm" style="align-self:flex-start" data-a="goPlanTab">Изменить в «Платежах»</button></div>'
+       '<button type="button" class="btn ghost sm" style="align-self:flex-start" data-a="goPlanTab">Изменить в плане</button></div>'
    :
    fld('pc_inc','Доход в месяц, '+sym()+'','Зарплата и другие регулярные поступления, сколько приходит на руки.',df.inc)+
    fld('pc_fix','Обязательные платежи в месяц, '+sym()+'','Жильё, коммуналка, связь, кредиты, подписки.',df.fixed)+
@@ -4996,13 +5013,30 @@ function fhead(k,title,sum,note){var shut=uiFold(k);
   return '<button type="button" class="foldhead" data-a="fold" data-v="'+k+'" aria-expanded="'+(!shut)+'"><span class="grow"><span class="h2like">'+title+'</span>'+(sum!=null?'<span class="'+(k==='save'||k==='debt'?'bigsum':'midsum')+'" style="display:block">'+sum+'</span>':'')+(note?'<span class="fine" style="display:block">'+note+'</span>':'')+'</span><span class="chev'+(shut?'':' open')+'"></span></button>'}
 function fcard(k,title,sum,note,body,foot){return '<div class="card">'+fhead(k,title,sum,note)+(uiFold(k)?'':body)+(foot||'')+'</div>'}
 function accountRow(a,inner){
-  return '<div class="ux-account-row" data-acc="'+esc(a.id)+'"><button class="row" data-a="editAcc" data-id="'+esc(a.id)+'">'+inner+'</button>'+
-    '<button type="button" class="ux-account-view" data-a="accountDetails" data-id="'+esc(a.id)+'" aria-label="Обзор: '+esc(accName(a))+'">›</button></div>';
+  var id=esc(a.id);
+  return '<div class="ux-account-row" data-acc="'+id+'"><button type="button" class="row" data-a="accountDetails" data-id="'+id+'">'+inner+'</button>'+
+    '<button type="button" class="ux-account-view" data-a="editAcc" data-id="'+id+'" aria-label="Настройки: '+esc(accName(a))+'">'+IC.gear+'</button></div>';
 }
-function heroCards(){ // карты на жизнь прямо под суммой «Свободные деньги»
-  var cs=activeAccounts().filter(function(a){return a.type==='other'&&isLive(a)});if(!cs.length)return '';
-  var all=[accById(defAcc())].concat(cs);
-  return '<div class="hcards">'+all.map(function(a){return '<button type="button" class="hcard" data-a="accountDetails" data-id="'+a.id+'">'+'<span>▰ '+esc(a.type==='main'?(a.name||'Основная карта'):a.name)+'</span><i>'+mon(accBalN(a),accCur(a))+'</i></button>'}).join('')+'</div>'}
+function heroCardsOpen(){
+  try{return localStorage.getItem('sch-wallet-cards')==='open'}catch(e){return false}
+}
+function toggleHeroCards(button){
+  var open=button.getAttribute('aria-expanded')!=='true';
+  button.setAttribute('aria-expanded',String(open));
+  button.querySelector('.wallet-cards-action').textContent=open?'Свернуть':'Показать остатки';
+  document.getElementById('wallet-cards').inert=!open;
+  try{localStorage.setItem('sch-wallet-cards',open?'open':'closed')}catch(e){}
+}
+function heroCards(){
+  var all=activeAccounts().filter(isLive);if(all.length<2)return '';
+  var open=heroCardsOpen();
+  return '<div class="wallet-cards"><button type="button" class="wallet-cards-toggle" data-a="walletCards" aria-controls="wallet-cards" aria-expanded="'+open+'">'+
+    '<span aria-hidden="true">💳</span><strong>'+all.length+' '+plw(all.length,'карта','карты','карт')+'</strong><span class="wallet-cards-action">'+
+    (open?'Свернуть':'Показать остатки')+'</span><span class="chev" aria-hidden="true"></span></button>'+
+    '<div class="wallet-cards-panel" id="wallet-cards"'+(open?'':' inert')+'><div class="wallet-cards-clip"><div class="hcards">'+
+    all.map(function(a){return '<button type="button" class="hcard" data-a="accountDetails" data-id="'+esc(a.id)+'"><span>▰ '+esc(a.type==='main'?(a.name||'Основная карта'):a.name)+'</span><i>'+mon(accBalN(a),accCur(a))+'</i></button>'}).join('')+
+    '</div></div></div></div>';
+}
 function cardsCard(){ // карты не на жизнь (запас): живут отдельно от свободных денег
   var cs=activeAccounts().filter(function(a){return a.type==='other'&&!isLive(a)});if(!cs.length)return '';var tot=0;cs.forEach(function(a){tot+=accBal(a)});
   function row(a){var b=accBalN(a),fx=isFx(a);
@@ -5528,7 +5562,7 @@ function reviewCard(){
     tips.push('Кафе и доставка - '+pct(sh2)+' трат'+(shB&&shB<sh2-0.03?' (обычно '+pct(shB)+'). Вернуть к обычной доле - это примерно '+money(eat-shB*spent)+' за месяц.':'. Это первое место, где обычно получается сэкономить без потерь.'))}
   if(!S.simple){var imp=totN(list.filter(function(x){return x.cls==='imp'}));
     if(spent>0&&imp/spent>0.15)tips.push('Спонтанные покупки - '+pct(Math.min(1,imp/spent))+' трат на жизнь. Попробуй правило суток: хочешь что-то незапланированное - подожди день.')}
-  if(rvCands.length&&!S.simple)tips.push('Добавь регулярные траты в «Платежи», тогда «доступно в день» и прогноз будут их учитывать заранее.');
+  if(rvCands.length&&!S.simple)tips.push('Добавь регулярные траты в «План → Платежи», тогда «доступно в день» и прогноз будут их учитывать заранее.');
   if(cur)tipsNow().forEach(function(t){if(t.t==='small')tips.push(t.text)});
   if(!tips.length&&base)tips.push('Траты в пределах твоей нормы, всё ровно. Так держать!');
   if(tips.length)H+='<div class="fine" style="font-weight:700;margin-top:4px">💡 Подсказки</div><ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px">'+tips.map(function(t){return '<li>'+esc(t)+'</li>'}).join('')+'</ul>';
@@ -7271,7 +7305,7 @@ function viewPlan(){
    fcard('plfile','Загрузить готовый бюджет',null,'загрузить JSON или таблицу Excel','<p class="fine">JSON для обновления доходов или таблица Excel по шаблону: листы «Доходы», «Платежи», «Накопления», «Долги» (можно заполнить только нужные). Заменится только то, что есть в файле; записи и остатки копилок не меняются. <button type="button" class="fine" style="text-decoration:underline" data-a="xlTpl">Скачать шаблон</button></p><button type="button" data-a="choosePlanFile" class="btn ghost sm" style="align-self:flex-start">Выбрать файл плана</button><details class="f" style="margin-top:8px"><summary class="fine">Или вставить JSON текстом</summary><textarea class="f" id="pl_text" rows="4" placeholder="Вставь содержимое JSON-файла"></textarea><button type="button" data-a="pastePlanJson" class="btn ghost sm">Загрузить JSON</button></details><p class="fine" id="pl_msg" hidden></p>'));
 }
 
-/* «Платежи → План»: редко нужное прячем в один свёрнутый блок; сверху короткая строка, что там уже настроено */
+/* «План → Платежи»: редко нужное прячем в один свёрнутый блок; сверху короткая строка, что там уже настроено */
 var planMoreOpen=false;
 function planMore(inner){
   var on=[];if((S.rare||[]).length)on.push('редкие траты');if(Object.keys(S.catLim||{}).length)on.push('лимиты');if((S.rules||[]).length)on.push('раскладка');
@@ -7298,12 +7332,16 @@ function render(){try{document.documentElement.classList.toggle('firstrec',!S.de
 
 /* ---------- sheets ---------- */
 /* кнопка «Назад» на телефоне: закрывает окно или возвращает на главную, а не выходит из приложения */
-var NAV={sheet:false,fcPlans:false,tab:false,skip:0};
+var NAV={sheet:false,fcPlans:false,tab:false,skip:0,settingsPage:'',settingsChild:false};
 function navPush(k){try{history.pushState({sch:k},'')}catch(e){}}
 function navBack(steps){NAV.skip++;try{history.go(-(steps||1))}catch(e){NAV.skip--}}
 window.addEventListener('popstate',function(){
   if(NAV.skip>0){NAV.skip--;return}
   if(NAV.fcPlans){fcPlansClose(true);return}
+  if(NAV.settingsPage){
+    if(incomeUnsaved()){navPush('settings-child');sheetBack();return}
+    settingsBack();return
+  }
   if(NAV.sheet){
     if(incomeUnsaved()){navPush('sheet');closeSheet();return}
     NAV.sheet=false;closeSheet(true);return
@@ -7311,13 +7349,17 @@ window.addEventListener('popstate',function(){
   if(NAV.tab){NAV.tab=false;tab='home';window.scrollTo(0,0);render();return}
 });
 /* то же окно перерисовывается (добавили строку, переключили вкладку) - остаёмся на том же месте, а не прыгаем наверх */
-function openSheet(html,sheetClass){if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),st=old?old.scrollTop:0,oh=old&&old.querySelector('h3')?old.querySelector('h3').textContent:null,wy=window.scrollY,key=String(sh&&sh.id||'');if(o.dataset.k!==key)oh=null;o.dataset.k=key;
+function openSheet(html,sheetClass){
+  if(NAV.settingsPage&&!NAV.settingsChild&&sheetClass!=='ux-settings-page'){
+    NAV.settingsChild=true;navPush('settings-child');
+  }
+  if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),st=old?old.scrollTop:0,oh=old&&old.querySelector('h3')?old.querySelector('h3').textContent:null,wy=window.scrollY,key=String(sh&&sh.id||'');if(o.dataset.k!==key)oh=null;o.dataset.k=key;
   o.innerHTML='<div class="sheet'+(sheetClass?' '+sheetClass:'')+'" role="dialog" aria-modal="true">'+html+'</div>';o.hidden=false;
   if(oh!==null&&st>0){var nw=o.querySelector('.sheet'),nh=nw.querySelector('h3');if(nh&&nh.textContent===oh){nw.scrollTop=st;requestAnimationFrame(function(){nw.scrollTop=st})}}
   if(window.scrollY!==wy)window.scrollTo(0,wy)}
 function closeSheet(fromBack){
   if(fromBack!==true&&incomeUnsaved()){confirmIncomeDiscard(function(){closeSheet()});return}
-  var hadPlans=NAV.fcPlans;if(hadPlans)fcPlansClose(true);if(NAV.sheet&&fromBack!==true){NAV.sheet=false;navBack(hadPlans?2:1)}var o=document.getElementById('ov');try{if(document.activeElement&&o.contains(document.activeElement))document.activeElement.blur()}catch(e){}o.hidden=true;o.innerHTML='';sh=null;try{applyPetTheme()}catch(e){}if(pendingR){pendingR=false;render()}}
+  var hadPlans=NAV.fcPlans;if(hadPlans)fcPlansClose(true);if(NAV.sheet&&fromBack!==true){NAV.sheet=false;navBack(1+(hadPlans?1:0)+(NAV.settingsPage?1:0)+(NAV.settingsChild?1:0))}NAV.settingsPage='';NAV.settingsChild=false;var o=document.getElementById('ov');try{if(document.activeElement&&o.contains(document.activeElement))document.activeElement.blur()}catch(e){}o.hidden=true;o.innerHTML='';sh=null;try{applyPetTheme()}catch(e){}if(pendingR){pendingR=false;render()}}
 /* окна (и список выбора) закрываются смахиванием вниз: за название или с любого места, если окно прокручено в самый верх; страница под ними остаётся на том же месте */
 (function(){var g=null;
 function fade(o,k){if(o)o.style.background=k===null?'':'rgba(10,6,20,'+(0.6*(1-Math.min(1,k/420))).toFixed(3)+')'}
@@ -8028,9 +8070,9 @@ function accSheet(){
    (isM?'':'<div class="f"><label for="a_cur">Валюта</label><select id="a_cur">'+curOpts(d.cur||baseCur())+'</select>'+((d.cur||baseCur())!==baseCur()?'<span class="fine" id="a_ratehint">Остаток веду в '+sym(d.cur)+', в общие итоги он идёт по курсу: '+rateTxt(d.cur)+'.</span>':'')+'</div>')+
    (d.type==='other'?(!sh.id?'<div class="f"><label for="a_preset">Как будешь пользоваться картой?</label><select id="a_preset"><option value="daily"'+(d.live&&d.planSpend?' selected':'')+'>Повседневные покупки</option><option value="reserve"'+(!d.live&&!d.planSpend?' selected':'')+'>Запас или отдельный счёт</option><option value="custom"'+(!!d.live!==!!d.planSpend?' selected':'')+'>Свои настройки</option></select></div>':'')+'<details class="f ux-account-options"'+(sh.id||!!d.live!==!!d.planSpend?' open':'')+'><summary>Участие в бюджете</summary><label class="chk"><input type="checkbox" id="a_live"'+(d.live?' checked':'')+'> Трачу с неё на жизнь</label><span class="fine" style="margin-top:-8px">Остаток входит в «Свободные деньги»'+((d.cur||baseCur())!==baseCur()?' по курсу':'')+'. Сними, если баланс карты не должен увеличивать свободные деньги.</span><label class="chk"><input type="checkbox" id="a_planSpend"'+((d.planSpend===undefined?d.live:d.planSpend)?' checked':'')+'> Учитывать траты в дневном плане</label><span class="fine" style="margin-top:-8px">Расходы влияют на план и статистику, но не списываются повторно из свободных денег.</span></details>':'')+
    '<div class="f"><label for="a_start">'+(d.type==='debt'?'Долг сейчас, '+sym(d.cur)+'':'Сколько там сейчас, '+sym(d.cur)+'')+'</label><input id="a_start" inputmode="decimal" value="'+esc(d.start)+'" placeholder="0"></div>'+
-   (d.type==='save'?'<div class="f"><label for="a_goal">Цель, '+sym(d.cur)+' (необязательно)</label><input id="a_goal" inputmode="decimal" value="'+esc(d.goal||'')+'" placeholder="Например, 100000"><span class="fine">Покажу, сколько осталось и когда наберётся: от суммы «Откладываю в месяц», а если её нет, то по раскладке из «Платежей» или по темпу последнего месяца.</span></div>':'')+
+   (d.type==='save'?'<div class="f"><label for="a_goal">Цель, '+sym(d.cur)+' (необязательно)</label><input id="a_goal" inputmode="decimal" value="'+esc(d.goal||'')+'" placeholder="Например, 100000"><span class="fine">Покажу, сколько осталось и когда наберётся: от суммы «Откладываю в месяц», а если её нет, то по правилам в «План → Копилки» или по темпу последнего месяца.</span></div>':'')+
    (d.type==='debt'&&sh.id&&!S.simple?(function(){var a=accById(sh.id),rs=(S.rules||[]).filter(function(r){return r.acc===sh.id}),pm=rs.reduce(function(t,r){return t+(+r.amt||0)},0);
-     return '<div class="f"><label>План погашения</label>'+(rs.length?'<div class="list">'+rs.map(function(r){var cd=r.after&&accById(r.after)?ruleCond({after:r.after,acc:''}):'';return '<button type="button" class="row" data-a="editRule" data-id="'+r.id+'" style="padding-block:8px;text-align:left;width:100%"><div class="grow"><div class="t" style="font-size:14px">'+r.day+'-го числа</div><div class="s">'+(cd?esc(cd):'сразу')+'</div></div><span class="amt">'+money(r.amt)+'</span></button>'}).join('')+'</div><span class="fine"><b>'+money(pm)+' в месяц</b>'+(a&&accBal(a)<-0.5?debtEtaTxt(a,' · '):'')+'. В день выплаты платёж будет в «Платежи → Разложить».</span>':'<span class="fine">Сколько и с какой выплаты отдаёшь. Посчитаю, когда долг закроется, а в день выплаты платёж появится в «Разложить». Можно начать после цели копилки, например после подушки.</span>')+
+     return '<div class="f"><label>План погашения</label>'+(rs.length?'<div class="list">'+rs.map(function(r){var cd=r.after&&accById(r.after)?ruleCond({after:r.after,acc:''}):'';return '<button type="button" class="row" data-a="editRule" data-id="'+r.id+'" style="padding-block:8px;text-align:left;width:100%"><div class="grow"><div class="t" style="font-size:14px">'+r.day+'-го числа</div><div class="s">'+(cd?esc(cd):'сразу')+'</div></div><span class="amt">'+money(r.amt)+'</span></button>'}).join('')+'</div><span class="fine"><b>'+money(pm)+' в месяц</b>'+(a&&accBal(a)<-0.5?debtEtaTxt(a,' · '):'')+'. В день выплаты платёж будет в «План → Календарь».</span>':'<span class="fine">Сколько и с какой выплаты отдаёшь. Посчитаю, когда долг закроется, а в день выплаты платёж появится в «Разложить». Можно начать после цели копилки, например после подушки.</span>')+
      '<div class="btns"><button type="button" class="btn ghost sm" data-a="newDebtRule" data-id="'+sh.id+'">＋ Платёж по долгу</button></div></div>'})():'')+
    (sh.id&&!S.simple&&((d.type==='save'&&(accById(sh.id)||{}).goal>0)||(d.type==='debt'&&wizSrc(sh.id).length))?(function(){var ws=wizSumTxt(sh.id),isD=d.type==='debt';
      return '<div class="note info" style="gap:6px"><b>'+(isD?'Когда долг закроется':'Когда цель наберётся')+'</b><span class="fine">'+(ws?'Деньги пойдут: '+ws+' в месяц':'Можно сразу решить, куда потом пойдут эти деньги: на долг, в другую копилку. Переключу сам.')+'</span><div class="btns" style="margin-top:4px"><button type="button" class="btn sm" data-a="wiz" data-id="'+sh.id+'">'+(ws?'Изменить':'Куда дальше?')+'</button></div></div>'})():'')+
@@ -8714,7 +8756,7 @@ function helpSheet(){
   q('🚀 С чего начать',ul(['Впиши, сколько сейчас денег на карте: карандашик рядом с суммой на главной. От этой суммы всё считается.','Карт несколько? Нажми карандашик у суммы → «＋ Ещё карта или счёт».','Задай план трат на день: шестерёнка → «План трат на день». Можно и без плана - просто будет видно, сколько уходит.','Дальше записывай траты, когда тратишь. Больше ничего не нужно.']),1)+
   q('✍️ Как записать трату',ul(['Кнопка «+» внизу → сумма и на что: «Пятёрочка», «такси». Категория подберётся сама, у каждой своя картинка: 🛒 продукты, ☕ кафе, 🚕 такси.','Вернули деньги - вкладка «↩️ Вернули». Зарплата и другие поступления - «➕ Доход». Перекладываешь между своими счетами - «🔁 Свои счета».','Платишь в другой валюте (например, евро в поездке) - нажми на ₽ рядом с суммой и выбери валюту.','Платишь за двоих - отметь «Делю с кем-то». Монстрик напомнит, когда ждать возврат.','Один чек на разное (продукты и бытовое) - «🧩 Разложить по категориям» в записи. Несколько сумм складываются кнопкой «+» рядом с суммой.','Ошибка в записи? Открой её в «Истории» и поправь или удали. Сразу после добавления или удаления можно нажать «Отменить».']))+
   q('🎯 Что такое план на день',ul(['Сколько можно тратить в день на жизнь (еда, транспорт, кафе, мелочи), чтобы хватило на обязательное и получилось отложить.','Можно задать сумму вручную в режиме «Учёт трат» или рассчитать её по доходам, платежам и накоплениям. В режиме «Планирование» учитываются настроенные доходы и платежи.','На главной нажми «Подробнее», чтобы увидеть план, траты сегодня, остаток и сумму на завтра. В «Учёте трат» будущие платежи не вычитаются. В «Планировании» строка «Доступно в день» учитывает будущие платежи до следующего дохода и может отличаться от установленного плана. Прогноз на завтра - без новых трат и поступлений.','«За месяц» - траты на жизнь с начала текущего месяца с учётом возвратов. «В среднем» - эта сумма за один прошедший день. Чтобы изменить дневной план, открой «Подробнее» и нажми на сумму напротив «План». Там же видны периоды и отдельные траты. Монстрик и «Анализ» помогают следить за планом.']))+
-  q('🔀 Режимы приложения',ul(['<b>Учёт трат</b> - записывай покупки и следи за дневным планом.','<b>Планирование</b> - добавляет вкладку «Платежи»: будущие доходы, обязательные платежи и бюджет до следующего дохода.','Дополнительно: «Платежи → План → Ещё планирование» - автопополнение копилок, план по категориям и редкие и крупные траты.','Режим меняется вверху главной. Записи сохраняются.']))+
+  q('🔀 Режимы приложения',ul(['<b>Учёт трат</b> - записывай покупки и следи за дневным планом.','<b>Планирование</b> - добавляет вкладку «План»: будущие доходы, обязательные платежи и бюджет до следующего дохода.','Дополнительно: «Платежи → План → Ещё планирование» - автопополнение копилок, план по категориям и редкие и крупные траты.','Режим меняется вверху главной. Записи сохраняются.']))+
   q('💳 Карты и валюты',ul(['Основная валюта - в шестерёнке → «Валюта». В ней считаются свободные деньги, план и анализ.','Вторая карта, в том числе в другой валюте: карандашик у «Свободных денег» → «＋ Ещё карта или счёт». Карты на жизнь видны прямо под суммой. Новая - кнопкой «＋ карта» рядом с карандашиком.','«Трачу с неё на жизнь» включает остаток карты в свободные деньги. «Учитывать траты в дневном плане» отдельно включает её расходы в план. Нажми i у свободных денег, чтобы увидеть, какие счета входят в сумму.','С какой карты платишь - выбираешь в записи в «Чем оплачено».','Обмен валюты - «🔁 Свои счета»: сколько ушло и сколько пришло. Курс подтягивается из интернета раз в день, можно вписать свой.']))+
   q('💰 Копилки и долги',ul(['Копилка - деньги, отложенные на цель. В «Свободные деньги» они не входят.','Завести копилку или долг - на главной.','«Отложить» и «Достать» - переводы, не траты. Покупку из копилки запиши как трату и выбери эту копилку в «Чем оплачено». Нажми на копилку, чтобы задать цель.']))+
   q('👾 Монстрик',ul(['Радуется, когда траты в плане, хвалит за дни без трат и в день зарплаты, если остались деньги. Иногда подсказывает, где можно сэкономить.','Ночью, с 0 до 7, спит, но записи принимает.','Нажми на него - он отреагирует, подержи палец - обнимашки.','Сменить монстрика, дать имя, выбрать размер и фон - «сменить» рядом с его именем.','Звёзды даются за результат: день без трат, день в плане, неделя и месяц в бюджете. Перерасход звёзды не отнимает.']))+
@@ -9362,12 +9404,27 @@ function perSetHtml(){var l=(S.periods||[]).slice().sort(function(a,b){return a.
 function uxSheetHeader(title){
   return '<header class="ux-sheet-head"><h3>'+esc(title)+'</h3><button type="button" data-a="close" aria-label="Закрыть">×</button></header>';
 }
+function settingsBack(){
+  if(!NAV.settingsPage)return;
+  if(NAV.settingsChild)NAV.settingsChild=false;
+  else NAV.settingsPage='';
+  sh={confirm:false};settingsSheet();
+}
+function sheetBack(){
+  if(NAV.settingsPage){confirmIncomeDiscard(function(){history.back()});return}
+  closeSheet();
+}
 function settingsSheet(){
+  if(NAV.settingsChild){NAV.settingsChild=false;navBack(1)}
+  var sections=[];
+  var selected=null;
   var json=JSON.stringify(S),pi=planInfo();
   var was={};try{document.querySelectorAll('#ov details[data-k]').forEach(function(d){if(d.open)was[d.getAttribute('data-k')]=1})}catch(e){}
   var dk=0;function det(title,body,sub){var k='s'+(dk++);return '<details data-k="'+k+'"'+(was[k]||(window._ccOpen&&title.indexOf('Мои категории')>=0)?' open':'')+'><summary><span class="st">'+title+(sub?'<span class="ss">'+sub+'</span>':'')+'</span></summary><div class="hb">'+body+'</div></details>'}
   function section(id,title,detail,body){
-    return '<details class="ux-settings" name="settings-section" data-k="'+id+'"'+(was[id]||(id==='erase'&&sh.confirm)?' open':'')+'><summary><span class="st">'+title+(detail?'<span class="ss">'+detail+'</span>':'')+'</span></summary><div class="hb">'+body+'</div></details>';
+    if(id===NAV.settingsPage)selected={title:title,body:body};
+    sections.push('<button type="button" class="ux-settings" data-a="settingsPage" data-v="'+id+'"><span class="grow"><b>'+
+      title+'</b>'+(detail?'<span class="ss">'+detail+'</span>':'')+'</span><span aria-hidden="true">›</span></button>');
   }
   var tgOn=false;try{var tc=window.TGBK&&TGBK.cfg();tgOn=!!(tc&&tc.token&&tc.chat)}catch(e){}
   var bkHtml='<p class="fine" style="margin:0">'+(S.lastBackup?'Последний файл: '+dlabel(S.lastBackup)+'.':'Файл ещё не сохраняли.')+' Храни его в надёжном месте.</p>'+
@@ -9375,23 +9432,22 @@ function settingsSheet(){
       '<label for="s_file" style="font-weight:700;margin-top:6px">Восстановить из файла</label><input id="s_file" type="file" accept=".json,.txt,application/json,text/plain"><p class="fine" id="s_msg" hidden></p>'+
       '<label for="s_in" style="font-weight:700">Или из текста</label><textarea id="s_in" placeholder="Вставь сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="restore">Восстановить</button></div>'+
       '<p class="fine" style="margin:0">Копия возвращает всё: записи, копилки, план, монстрика. Записи, сделанные после копии, остаются.</p>';
-  openSheet(uxSheetHeader('Настройки')+'<form id="fm" hidden></form><div class="help f ux-settings-list">'+
    section('money','Деньги и бюджет','Валюта и режим',
         '<div class="srow"><div class="grow"><b>🎯 План трат на день</b><span class="ss">'+(pi.v?money(pi.v)+' в день, '+PLANSRC[pi.src]:'пока не задан')+'</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="planOpen">'+(pi.v?'Изменить':'Задать')+'</button></div>'+
-   '<div class="srow"><div class="grow"><b>💱 Валюта</b><span class="ss">'+esc(sym()+' · '+CUR[baseCur()][1])+(fxCurs().length?', ещё '+fxCurs().map(function(c){return sym(c)}).join(' '):'')+'</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="curOpen">Изменить</button></div>'+modeSwitch())+
+   '<div class="srow"><div class="grow"><b>💱 Валюта</b><span class="ss">'+esc(sym()+' · '+CUR[baseCur()][1])+(fxCurs().length?', ещё '+fxCurs().map(function(c){return sym(c)}).join(' '):'')+'</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="curOpen">Изменить</button></div>'+modeSwitch());
    section('planning','Планирование','Доходы, календарь и отпуска',
      det('🗓️ График поступлений',incomeCalendarSettings()+det('📅 Производственный календарь',calSetHtml(),calNeed().length?'нужно загрузить на '+calNeed().join(', '):'есть на '+Object.keys(calYears()).sort().slice(-1)[0]),hasIncomeSchedule()?configuredIncomeRoots().length+' источника дохода':payDays().length?payDays().join(' и ')+' числа':S.irreg?'без фиксированных дат':'не задан')+
 
     det('💸 Нерегулярный доход',irrSetHtml(),S.irreg?'включён':'смены, почасовая, фриланс')+
     det('🌴 Отпуск и больничный',perSetHtml()+
-      '<label class="chk" style="margin-top:10px"><input type="checkbox" data-a="toggleHideVacSet" '+(S.ui&&S.ui.hideVacations?'checked':'')+'> Скрыть вкладку «Отпуска» в Платежах</label>'+
-      '<p class="fine">Снять галочку — снова показать вкладку. Старые отпуск/больничный в настройках работают как раньше.</p>',(S.periods||[]).some(function(p){return p.to>=T})?'отмечено':'отметить, чтобы прикинуть суммы'))+
+      '<label class="chk" style="margin-top:10px"><input type="checkbox" data-a="toggleHideVacSet" '+(S.ui&&S.ui.hideVacations?'checked':'')+'> Скрыть раздел «Отпуска» в плане</label>'+
+      '<p class="fine">Снять галочку — снова показать вкладку. Старые отпуск/больничный в настройках работают как раньше.</p>',(S.periods||[]).some(function(p){return p.to>=T})?'отмечено':'отметить, чтобы прикинуть суммы'));
    section('categories','Категории и шаблоны','Свои категории и частые записи',
      det('🔁 Регулярные траты',tplListHtml(),tpls().length?tpls().length+' '+plw(tpls().length,'напоминание','напоминания','напоминаний'):'напомнят записать, например продукты раз в неделю')+
-    det('🏷️ Мои категории',(S.ccats.length?'<div class="list">'+S.ccats.map(function(c){return '<div class="row"><button type="button" data-a="ccIco" data-id="'+c.id+'" aria-label="Выбрать картинку" style="background:none;border:0;padding:0;cursor:pointer;flex:none">'+cdot(c)+'</button>'+'<div class="grow t" style="overflow-wrap:normal;word-break:normal">'+esc(c.name)+(c.inc?' <span class="fine">· доход</span>':'')+'</div><button type="button" class="btn ghost sm" style="flex:none;padding:7px 10px" data-a="ccRen" data-id="'+c.id+'" aria-label="Переименовать">✎</button><button type="button" class="btn danger sm" style="flex:none;padding:7px 10px" data-a="ccDel" data-id="'+c.id+'" aria-label="Удалить">✕</button></div>'}).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет. Можно добавить здесь или при записи траты или дохода.</p>')+(S.ccats.length?'<p class="fine" style="margin:0">Нажми на значок, чтобы выбрать картинку.</p>':'')+'<button type="button" class="btn ghost" data-a="ccAdd">＋ Категория трат</button><button type="button" class="btn ghost" data-a="ccAddI">＋ Категория дохода</button>',S.ccats.length?S.ccats.length+' своих':'свои категории трат и доходов'))+
-   section('reminders','Напоминания','',remBlock())+
+    det('🏷️ Мои категории',(S.ccats.length?'<div class="list">'+S.ccats.map(function(c){return '<div class="row"><button type="button" data-a="ccIco" data-id="'+c.id+'" aria-label="Выбрать картинку" style="background:none;border:0;padding:0;cursor:pointer;flex:none">'+cdot(c)+'</button>'+'<div class="grow t" style="overflow-wrap:normal;word-break:normal">'+esc(c.name)+(c.inc?' <span class="fine">· доход</span>':'')+'</div><button type="button" class="btn ghost sm" style="flex:none;padding:7px 10px" data-a="ccRen" data-id="'+c.id+'" aria-label="Переименовать">✎</button><button type="button" class="btn danger sm" style="flex:none;padding:7px 10px" data-a="ccDel" data-id="'+c.id+'" aria-label="Удалить">✕</button></div>'}).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет. Можно добавить здесь или при записи траты или дохода.</p>')+(S.ccats.length?'<p class="fine" style="margin:0">Нажми на значок, чтобы выбрать картинку.</p>':'')+'<button type="button" class="btn ghost" data-a="ccAdd">＋ Категория трат</button><button type="button" class="btn ghost" data-a="ccAddI">＋ Категория дохода</button>',S.ccats.length?S.ccats.length+' своих':'свои категории трат и доходов'));
+   section('reminders','Напоминания','',remBlock());
    section('look','Оформление','Темы, монстрик и текст',viewBlock()+motionBlock()+
-     (S.nopet?'':'<div class="srow"><div class="grow"><b>👾 Монстрик</b><span class="ss">'+esc(petName())+': сменить, имя, размер, фон</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="petPick">Открыть</button></div>'))+
+     (S.nopet?'':'<div class="srow"><div class="grow"><b>👾 Монстрик</b><span class="ss">'+esc(petName())+': сменить, имя, размер, фон</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="petPick">Открыть</button></div>'));
    section('backup','Синхронизация и копии',ydOn()?cloudName()+' подключён':S.lastBackup?'Последний файл · '+dlabel(S.lastBackup):'Файл ещё не сохраняли',
      (
       '<p class="fine" style="margin:0">Лучше всего облако (Яндекс Диск или Google Диск): копии делаются сами. Нет облака - скачай файл на устройство.</p>'+
@@ -9399,18 +9455,24 @@ function settingsSheet(){
       det('Скачать файл на устройство',bkHtml)+
       '<div style="display:flex;align-items:center;gap:12px"><span class="fine" style="flex:1">Есть ещё автокопии в браузере и копии в Телеграм - нажми на звёздочку.</span><button type="button" class="ibtn" style="width:40px;height:40px;border-color:var(--accent);color:var(--accent);font:700 30px/1 Arial,sans-serif;padding-top:10px" data-a="tip" data-v="bk" aria-expanded="false" aria-label="Ещё способы">*</button></div>'+
       tipBox('bk','<div class="f" style="gap:10px">'+det('Автокопии в браузере','<p class="fine" style="margin:0">Снимок раз в день (10 дней) и перед каждым восстановлением. Если что-то пропало - верни нужный день.</p>'+snapHtml())+
-        det('Ещё способ: копии в Телеграм'+(tgOn?' ✅':''),'<div class="tgbk-box">'+(window.TGBK?TGBK.panel():'<p class="fine">Не загрузилось. Открой приложение с интернетом.</p>')+'</div>')+'</div>')))+
+        det('Ещё способ: копии в Телеграм'+(tgOn?' ✅':''),'<div class="tgbk-box">'+(window.TGBK?TGBK.panel():'<p class="fine">Не загрузилось. Открой приложение с интернетом.</p>')+'</div>')+'</div>')));
    section('import','Импорт и экспорт','Выписки, таблицы и выгрузка',
      (
       det('Траты из таблицы','<p class="fine" style="margin:0">Своя таблица Excel (.xlsx, .xls) или CSV: нужны хотя бы дата и сумма. Покажу, что получилось, и дам всё проверить перед добавлением.</p><input id="s_xl" type="file" accept=".xlsx,.xls,.csv,.txt"><p class="fine" id="s_xlmsg" hidden></p>')+
       det('Выписка из банка','<p class="fine" style="margin:0">PDF из приложения банка: Альфа, Сбер, ВТБ, ОТП, Т-Банк. Можно несколько файлов. Перед добавлением покажу всё на проверку.</p><input id="s_bk" type="file" accept="application/pdf,.pdf" multiple><p class="fine" id="s_bkmsg" hidden></p>')+
       det('Загрузить готовый бюджет','<p class="fine" style="margin:0">Таблица Excel по шаблону (листы «Доходы», «Платежи», «Накопления», «Долги») или файл плана. Заменит только то, что есть в файле; записи и остатки копилок не тронет. Включит режим «Планирование». <button type="button" class="fine" style="text-decoration:underline" data-a="xlTpl">Скачать шаблон</button></p><button type="button" data-a="choosePlanFile" class="btn ghost sm" style="align-self:flex-start">Выбрать файл плана</button><details class="f" style="margin-top:8px"><summary class="fine">Или вставить JSON текстом</summary><textarea class="f" id="pl_text" rows="4" placeholder="Вставь содержимое JSON-файла"></textarea><button type="button" data-a="pastePlanJson" class="btn ghost sm">Загрузить JSON</button></details><p class="fine" id="pl_msg" hidden></p>')+
-      det('Записи из текста','<p class="fine" style="margin:0">Для данных из другого приложения (см. «Как пользоваться»). Дописывает к текущим, дублей не будет.</p><input id="s_afile" type="file" accept="*/*"><textarea id="s_add" placeholder="Или вставь текст сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="addRecs">Добавить</button></div><p class="fine" id="s_amsg" hidden></p>'))+'<div class="btns"><button class="btn ghost" data-a="csvOpen">CSV</button><button class="btn ghost" data-a="export">Для ИИ</button></div>')+
+      det('Записи из текста','<p class="fine" style="margin:0">Для данных из другого приложения (см. «Как пользоваться»). Дописывает к текущим, дублей не будет.</p><input id="s_afile" type="file" accept="*/*"><textarea id="s_add" placeholder="Или вставь текст сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="addRecs">Добавить</button></div><p class="fine" id="s_amsg" hidden></p>'))+'<div class="btns"><button class="btn ghost" data-a="csvOpen">CSV</button><button class="btn ghost" data-a="export">Для ИИ</button></div>');
    section('help','Помощь','',
-     '<button type="button" class="btn ghost" data-a="help">Как пользоваться</button>'+(tileBridge()?det('📱 Быстрый ввод на Android',androidQuickHtml(),'плитка «Новая трата»'):''))+
-   section('about','О приложении','',AppUpdate.markup()+((location.protocol==='content:'||location.protocol==='file:')?'<p class="fine">Сейчас файл открыт напрямую из мессенджера или папки, данные могут потеряться. Открывай приложение по ссылке.</p>':''))+
-   section('erase','Удаление данных','',(sh.confirm?'<div class="note bad" style="gap:8px"><b>Точно очистить всё?</b><span>Удалятся все записи, копилки, долги, план, платежи и регулярные траты на этом устройстве.'+(ydOn()?' Яндекс Диск отключится, а копия в нём останется.':'')+' На всякий случай приложение сохранит автокопию - её можно вернуть в «Автокопиях в браузере».</span><div class="btns"><button type="button" class="btn danger" data-a="wipe">Да, очистить всё</button><button type="button" class="btn ghost" data-a="noDel">Отмена</button></div></div>':'<button type="button" class="btn danger" data-a="askDel">Очистить всё</button>'))+
-   '</div>');
+     '<button type="button" class="btn ghost" data-a="help">Как пользоваться</button>'+(tileBridge()?det('📱 Быстрый ввод на Android',androidQuickHtml(),'плитка «Новая трата»'):''));
+   section('about','О приложении','',AppUpdate.markup()+((location.protocol==='content:'||location.protocol==='file:')?'<p class="fine">Сейчас файл открыт напрямую из мессенджера или папки, данные могут потеряться. Открывай приложение по ссылке.</p>':''));
+   section('erase','Удаление данных','',(sh.confirm?'<div class="note bad" style="gap:8px"><b>Точно очистить всё?</b><span>Удалятся все записи, копилки, долги, план, платежи и регулярные траты на этом устройстве.'+(ydOn()?' Яндекс Диск отключится, а копия в нём останется.':'')+' На всякий случай приложение сохранит автокопию - её можно вернуть в «Автокопиях в браузере».</span><div class="btns"><button type="button" class="btn danger" data-a="wipe">Да, очистить всё</button><button type="button" class="btn ghost" data-a="noDel">Отмена</button></div></div>':'<button type="button" class="btn danger" data-a="askDel">Очистить всё</button>'));
+  if(selected){
+    openSheet('<header class="ux-sheet-head"><button type="button" data-a="settingsBack" aria-label="Назад в настройки">‹</button><h3>'+
+      esc(selected.title)+'</h3></header><form id="fm" hidden></form><div class="help f ux-settings-list">'+selected.body+'</div>','ux-settings-page');
+    return;
+  }
+  openSheet(uxSheetHeader('Настройки')+'<div class="f ux-settings-menu">'+sections.join('')+'</div>');
+
 }
 // свои тёмные окна вместо системных белых prompt/confirm
 function uiAsk(msg,o){o=o||{};return new Promise(function(res){
@@ -9590,7 +9652,11 @@ document.addEventListener('click',function(ev){
   else if(a==='anYM'){vym=v;render();window.scrollTo(0,0)}
   else if(a==='catHist'){hq='';ha='';hacc='';hsk='';hd=null;hfo=false;hf='e';hc=v;var cha=vym.split('-');hfrom=vym+'-01';hto=vym+'-'+p2(dim(+cha[0],+cha[1]-1));if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='hist';window.scrollTo(0,0);render()}
   else if(a==='hRm'){if(v==='per'){hfrom='';hto=''}else if(v==='c')hc='';else if(v==='acc')hacc='';else if(v==='a')ha='';else if(v==='sk')hsk='';else if(v==='q')hq='';hd=null;render()}
-  else if(a==='hClear'){hq='';ha='';hc='';hacc='';hsk='';hfrom='';hto='';hd={};hfo=false;render();historyFiltersSheet()}
+  else if(a==='hClear'){
+    hd={};
+    document.querySelectorAll('#ov .fgrp input,#ov .fgrp select').forEach(function(field){field.value=''});
+    hdSync();
+  }
   else if(a==='hPer'){if(!hd)hd={};var tp=petDay(),ymp=tp.slice(0,7);if(v==='m0'){hd.from=ymp+'-01';hd.to=tp}else if(v==='m1'){var pm=nextYM(ymp,-1),pa=pm.split('-');hd.from=pm+'-01';hd.to=pm+'-'+p2(dim(+pa[0],+pa[1]-1))}else if(v==='d7'){hd.from=iso(addDays(parse(tp),-6));hd.to=tp}else if(v==='d30'){hd.from=iso(addDays(parse(tp),-29));hd.to=tp}else{hd.from='';hd.to=''}var f1=document.getElementById('h_from'),f2=document.getElementById('h_to');if(f1)f1.value=hd.from;if(f2)f2.value=hd.to;hdSync()}
   else if(a==='newEntry'){sh={id:null,d:newDraft('e')};entrySheet()}
   else if(a==='edit'){
@@ -9654,7 +9720,7 @@ document.addEventListener('click',function(ev){
   else if(a==='qcat'){var dc=readEntry();dc.cat=v;dc.manual=true;dc.auto=false;if(dc.type==='e'){dc.cls=NEEDC[v]?'need':'mind'}entrySheet()}
   else if(a==='scls'){var d2=readEntry();d2.cls=v;d2.clsManual=true;d2.clsSet=true;entrySheet()}
   else if(a==='isShift'){var shEl=document.getElementById('is_shift');if(shEl){shEl.checked=v==='1';sourceFormLive()}}
-  else if(a==='close')closeSheet();
+  else if(a==='close')sheetBack();
   else if(a==='irrWiz'){if(k==='sp'&&!spRead())return;irrWiz(+v)}
   else if(a==='irrWizEnd'){var cv=document.getElementById('cu_acc').value;S.cushion=cv?accResolve(cv):'';S.cushGoal=+document.getElementById('cu_goal').value||3;save();render();sh={};settingsSheet();toast('Готово')}
   else if(a==='owedOpen')owedSheet();
@@ -9893,6 +9959,8 @@ document.addEventListener('click',function(ev){
     motionApply();settingsSheet();
   }
   else if(a==='settings'){sh={confirm:false};settingsSheet()}
+  else if(a==='settingsPage'){NAV.settingsPage=v;navPush('settings-page');sh={confirm:false};settingsSheet()}
+  else if(a==='settingsBack')sheetBack();
   else if(a==='splitDone'){var sx=S.entries.filter(function(e){return e.id===id})[0];if(sx){sh={sp:true,id:sx.id};
     openSheet('<h3>Сколько вернули?</h3><p class="fine">'+esc(sx.note||(CMAP[sx.cat]||CMAP.other).name)+' · трата '+money(sx.amt)+', ждали '+money(sx.split)+'</p><div class="f"><label for="f_spgot">Пришло, '+sym()+'</label><input id="f_spgot" inputmode="decimal" value="'+String(sx.split).replace('.',',')+'"><span class="fine">Можно больше или меньше, чем ждали.</span></div><p class="fine" id="f_sperr" hidden></p><div class="btns"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="button" class="btn" data-a="splitSave">Записать</button></div>')}}
   else if(a==='splitSave'){var sz=sh&&S.entries.filter(function(e){return e.id===sh.id})[0],gv=num(document.getElementById('f_spgot').value);
@@ -9908,7 +9976,7 @@ document.addEventListener('click',function(ev){
   else if(a==='remToggle'){if(!remApk())return;var ro=remGet();if(!ro.on&&!AndroidApp.notificationsAllowed()){AndroidApp.askNotifications();toast('Разреши уведомления и нажми «Включить» ещё раз',true);return}
     ro.on=!ro.on;remSet(ro);remSync();settingsSheet();toast(ro.on?'Напоминание включено':'Напоминание выключено')}
   else if(a==='ydOut'){ydOut()}
-  else if(a==='goPlanTab'){closeSheet();if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';window.scrollTo(0,0);render()}
+  else if(a==='goPlanTab'){closeSheet();if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';itab='pay';ptab='p';window.scrollTo(0,0);render()}
   else if(a==='fold'){uiFold(v,!uiFold(v));render()}
   else if(a==='xlNext'){if(sh&&sh.xl)xlNext()}
   else if(a==='xlTpl'){xlTemplate()}
@@ -10016,6 +10084,7 @@ document.addEventListener('click',function(ev){
   else if(a==='newCard'){sh={ac:true,id:null,d:{name:'',type:'other',start:'',cur:baseCur(),live:true,planSpend:true}};accSheet()}
   else if(a==='newAcc'){sh={ac:true,id:null,d:{name:'',type:'save',start:''}};accSheet()}
   else if(a==='newDebt'){sh={ac:true,id:null,d:{name:'',type:'debt',start:''}};accSheet()}
+  else if(a==='walletCards'){toggleHeroCards(b)}
   else if(a==='accountDetails'){accountDetails(id)}
   else if(a==='accountTransfer'){
     var draftTransfer=newDraft('t');
@@ -10474,7 +10543,7 @@ document.addEventListener('change',function(ev){
   fr.readAsText(ev.target.files[0]);
 });
 document.addEventListener('visibilitychange',function(){if(document.visibilityState!=='visible')return;try{var cr=localStorage.getItem(KEY);if(cr&&cr!==lastRaw){adoptStored(cr);return}}catch(e){}if(sh)return;if(iso(new Date())!==T){try{location.reload()}catch(e){}}else render()});
-document.addEventListener('keydown',function(e){if(e.key==='Escape'){if(NAV.fcPlans)fcPlansClose();else if(!document.getElementById('ov').hidden)closeSheet()}});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){if(NAV.fcPlans)fcPlansClose();else if(!document.getElementById('ov').hidden)sheetBack()}});
 
 
 /* ---------- общее хранилище (только в веб-версии, где есть db) ---------- */

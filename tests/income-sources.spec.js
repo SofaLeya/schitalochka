@@ -184,7 +184,7 @@ test('simple mode can configure income sources without enabling payments tab',as
    T='2026-11-25';S.demo=false;S.setup=1;S.onb=1;S.simple=true;S.incomes=[];S.entries=[];S.recur=[];S.rules=[];S.payDays=[10,25];closeSheet();save();tab='home';render();
  });
  await page.locator('#app [data-a="settings"]').click();
- await page.locator('.ux-settings[data-k=planning] > summary').click();
+ await page.locator('.ux-settings[data-v=planning]').click();
  await page.locator('#ov summary',{hasText:'График поступлений'}).click();
  await expect(page.locator('#pd_in')).toHaveValue('10, 25');
  await page.locator('[data-a="editIncomeCalendar"]').click();
@@ -200,7 +200,7 @@ test('simple mode can configure income sources without enabling payments tab',as
  const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
  expect(data.simple).toBe(true);expect(data.incomes[0].source.freq).toBe('weekly');
  await page.locator('#ov [data-a="settings"]').click();
- await page.locator('.ux-settings[data-k=planning] > summary').click();
+ await expect(page.locator('#ov h3')).toHaveText('Планирование');
  const schedule=page.locator('#ov summary',{hasText:'График поступлений'});
  if(await schedule.getAttribute('aria-expanded')!=='true' && !(await page.locator('#ov [data-a="editIncomeCalendar"]').isVisible()))await schedule.click();
  await expect(page.locator('#ov [data-a="editIncomeCalendar"]')).toBeVisible();

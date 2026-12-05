@@ -35,7 +35,7 @@ for (const height of [480, 568]) {
 
 test('обзор копилки открывает перевод на выбранный счёт', async ({ page }) => {
   await standardWallet(page);
-  await page.getByRole('button', { name: 'Обзор: Отпуск' }).click();
+  await page.locator('.ux-account-row[data-acc=pig] [data-a=accountDetails]').click();
   await expect(page.locator('#ov .ux-value')).toContainText('8 500');
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Пополнить' }).click();
@@ -73,8 +73,137 @@ test('новая навигация открывает план, анализ и
   await page.getByRole('button', { name: 'Динамика', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Расходы по дням месяца' })).toBeVisible();
   await page.getByRole('button', { name: 'Настройки', exact: true }).click();
-  await page.locator('.ux-settings[data-k=look] > summary').click();
+  await page.locator('.ux-settings[data-v=look]').click();
   await page.locator('[data-a=optMotion]').click();
   await expect(page.locator('html')).toHaveClass(/ux-motion-off/);
   expect(await sheetOverflowX(page)).toBe(false);
+});
+
+for (const count of [1, 2, 5, 10]) {
+  test(`карты в свободных деньгах: ${count}, остатки и состояние раскрытия`, async ({ page, browser, baseURL }) => {
+    await page.setViewportSize({ width: 320, height: 480 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await standardWallet(page);
+    const { go } = require('./helpers/ui-audit');
+    await go(page, 'home', null, `
+      S.accounts = S.accounts.filter(a => a.type !== 'other');
+      for (let i=1;i<${count};i++) S.accounts.push({
+        id:'card'+i, type:'other', live:true, planSpend:true, cur:i%2?'USD':'EUR',
+        start:1234567.89, name:'Длинное название банковской карты '+i
+      });
+      S.accounts.push({id:'outside',type:'other',start:500,live:false},
+        {id:'archive',type:'other',start:0,live:true,archived:true});
+      saveLocal();
+      window.walletCalculation=()=>JSON.stringify([balance(),dayLimit(),fcCalc()]);
+    `);
+    const toggle=page.locator('[data-a=walletCards]');
+    if (count === 1) {
+      await expect(toggle).toHaveCount(0);
+      return;
+    }
+    const before=await page.evaluate(() => window.walletCalculation());
+    await expect(toggle).toContainText(count === 2 ? '2 карты' : count + ' карт');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('.hcard').first()).toBeHidden();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toContainText('Свернуть');
+    const cards=page.locator('#wallet-cards .hcard');
+    await expect(cards).toHaveCount(count);
+    await expect(cards.last()).toContainText(count % 2 ? '€' : '$');
+    expect(await pageOverflowX(page)).toBe(false);
+    if (count >= 5) expect(await page.locator('.hero .hcards').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => window.walletCalculation())).toBe(before);
+    const restarted=await browser.newContext({
+      baseURL, storageState:await page.context().storageState(), serviceWorkers:'block', reducedMotion:'reduce',
+    });
+    try {
+      const resumed=await restarted.newPage();
+      await resumed.route(url => !['localhost','127.0.0.1'].includes(url.hostname), route => route.abort());
+      await resumed.goto('/index.html');
+      const resumedToggle=resumed.locator('[data-a=walletCards]');
+      await expect(resumedToggle).toHaveAttribute('aria-expanded', 'true');
+      await resumedToggle.click();
+      await resumed.reload();
+      await expect(resumedToggle).toHaveAttribute('aria-expanded', 'false');
+    } finally { await restarted.close(); }
+  });
+}
+
+test('черновик фильтров можно сбросить и отменить, поисковый запрос остаётся', async ({ page }) => {
+  await standardWallet(page);
+  await page.locator('#tabs [data-v=hist]').click();
+  await page.locator('#h_q').fill('Кофе');
+  const dialog=page.getByRole('dialog');
+  async function filters() {
+    await page.locator('[data-a=hFilt]').click();
+    await dialog.locator('summary').filter({ hasText: 'Счёт' }).click();
+  }
+  await filters();
+  await dialog.locator('#h_acc').selectOption('a2');
+  await dialog.getByRole('button', { name: 'Применить' }).click();
+  await expect(page.locator('#hlist')).not.toContainText('Кофе');
+  await filters();
+  await dialog.getByRole('button', { name: 'Сбросить' }).click();
+  await expect(dialog.locator('#h_acc')).toHaveValue('');
+  await expect(page.locator('#hlist')).not.toContainText('Кофе');
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#hlist')).not.toContainText('Кофе');
+  await expect(page.locator('#h_q')).toHaveValue('Кофе');
+  await filters();
+  await expect(dialog.locator('#h_acc')).toHaveValue('a2');
+  await dialog.getByRole('button', { name: 'Сбросить' }).click();
+  await dialog.getByRole('button', { name: 'Применить' }).click();
+  await expect(page.locator('#h_q')).toHaveValue('Кофе');
+  await expect(page.locator('#hlist')).toContainText('Кофе');
+});
+
+test('Назад из вложенного окна возвращает в подраздел, затем в меню настроек', async ({ page }) => {
+  await standardWallet(page);
+  await page.locator('.top [data-a=settings]').click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /^Деньги и бюджет/ }).click();
+  await expect(dialog.getByRole('heading', { name: 'Деньги и бюджет' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Оформление/ })).toHaveCount(0);
+  await dialog.locator('[data-a=curOpen]').click();
+  await expect(dialog.getByRole('heading', { name: 'Валюта', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(dialog.getByRole('heading', { name: 'Деньги и бюджет' })).toBeVisible();
+  await page.goBack();
+  await expect(dialog.getByRole('heading', { name: 'Настройки' })).toBeVisible();
+  await dialog.getByRole('button', { name: /^Оформление/ }).click();
+  await dialog.getByRole('button', { name: 'Назад в настройки' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Настройки' })).toBeVisible();
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+});
+
+test('карта открывает обзор, отдельная кнопка открывает правку', async ({ page }) => {
+  await standardWallet(page);
+  await page.locator('[data-a=walletCards]').click();
+  await page.locator('.hcard[data-id=a2]').click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', {name:'Вторая карта'})).toBeVisible();
+  await expect(dialog.getByRole('heading', {name:'Последние операции'})).toBeVisible();
+  await expect(dialog.locator('#a_start')).toHaveCount(0);
+  await dialog.getByRole('button', {name:'Настройки',exact:true}).click();
+  await expect(dialog.locator('#a_start')).toHaveValue('3400');
+});
+
+test('свёрнутые карты и все размеры монстрика помещаются по ширине во всех темах', async ({ page }) => {
+  const { go } = require('./helpers/ui-audit');
+  await standardWallet(page);
+  await go(page, 'home', null, 'window.uxThemes=Object.keys(PTHEME);window.uxSizes=PSIZES.map(x=>x.id)');
+  const { uxThemes, uxSizes } = await page.evaluate(() => ({ uxThemes: window.uxThemes, uxSizes: window.uxSizes }));
+  expect(uxThemes).toHaveLength(12);
+  expect(uxSizes).toEqual(['s','m','l']);
+  for (const viewport of [{ width: 320, height: 480 }, { width: 320, height: 568 }, { width: 480, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    for (const theme of uxThemes) for (const size of uxSizes) {
+      await go(page, 'home', null, 'S.pet.theme='+JSON.stringify(theme)+';S.pet.size='+JSON.stringify(size));
+      expect(await pageOverflowX(page), `${viewport.width}×${viewport.height} ${theme} ${size}`).toBe(false);
+      await expect(page.locator('[data-a=walletCards]')).toHaveAttribute('aria-expanded', 'false');
+    }
+  }
 });

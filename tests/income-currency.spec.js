@@ -190,7 +190,7 @@ test('changing base currency stamps income without cur', async ({ page }) => {
     closeSheet(); save(); tab = 'home'; render();
   });
   await page.click('[data-a=settings]');
-  await page.locator('.ux-settings[data-k=money] > summary').click();
+  await page.locator('.ux-settings[data-v=money]').click();
   await page.click('[data-a=curOpen]');
   await page.selectOption('#s_cur', 'EUR');
   await page.click('#ov [data-a=close]');

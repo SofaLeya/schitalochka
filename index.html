@@ -658,7 +658,10 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .vac-page .vac-period{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:4px;border-top:1px solid var(--line)}
 .vac-period-main{display:grid;gap:3px;padding:8px 0;text-align:left;min-width:0}
 .vac-period-main:hover .t{text-decoration:underline}
+.vac-period-main [data-diff]{white-space:nowrap}
 .vac-period .btn{width:44px;padding:0}
+.vac-summary{display:grid;gap:4px;padding-top:10px;border-top:1px solid var(--line)}
+.vac-edit [data-a="vacSavePlan"]:disabled{opacity:.5;cursor:default}
 .vac-tag{color:var(--muted);font-size:12px}
 .vac-months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
 .vac-months .btn{padding:4px 1px;width:100%;font-size:12px}
@@ -6738,8 +6741,7 @@ function vacPlanProblem(per,excludeId){
   if(vacCapacity(per,excludeId).some(function(r){return r.short>0}))return 'Не хватает оплачиваемых дней. Уменьши отпуск, перенеси другой или выбери отдых за свой счёт.';
   return '';
 }
-function vacAddPreviewHtml(){
-  var per=vacDraftPreviewPer();
+function vacAddPreviewHtml(per,problem){
   if(!per)return '<p class="fine" id="vac_prev">Укажи даты и выбери хотя бы один источник дохода.</p>';
   var impact=vacPaymentImpact(per),cal=vacSpanDays(per.from,per.to);
   var bal=vacCapacity(per,per.id).map(function(r){
@@ -6747,7 +6749,6 @@ function vacAddPreviewHtml(){
     return '<div class="vac-line vac-leave-row"><strong>'+esc(r.name)+year+'</strong><b>'+r.before+' → '+
       (r.short?'<span class="vac-short">не хватает '+r.short+' дн.</span>':(r.before-r.days)+' дн.')+'</b></div>';
   }).join('');
-  var problem=vacPlanProblem(per,per.id);
   return '<div id="vac_prev" class="vac-layout">'+
     '<div class="vac-panel vac-layout"><p class="fine">'+vacDaysHtml(cal,vacChargedForPeriod(per))+'</p>'+
     vacLine('Отпускные','<strong class="amt in">'+vacEstimate(impact.pay)+'</strong>')+
@@ -6778,7 +6779,9 @@ function vacAddSheet(editId){
 }
 function vacAddRefreshPreview(){
   var box=document.getElementById('vac_prev');if(!box)return;
-  var wrap=document.createElement('div');wrap.innerHTML=vacAddPreviewHtml();
+  var per=vacDraftPreviewPer(),problem=per?vacPlanProblem(per,per.id):'';
+  document.querySelector('#ov [data-a="vacSavePlan"]').disabled=!per||!!problem;
+  var wrap=document.createElement('div');wrap.innerHTML=vacAddPreviewHtml(per,problem);
   var next=wrap.firstChild;if(next)box.replaceWith(next);
 }
 function vacStorePeriod(per,status){
@@ -7051,16 +7054,30 @@ function viewVacationsTab(){
       '<div><b class="vac-stat">'+st.remaining+'</b><div class="fine">дн. осталось</div></div>'+
       '<button type="button" class="btn ghost sm" data-a="leaveBalEdit" data-id="'+esc(s.id)+'" aria-label="Изменить остаток · '+esc(s.name)+'">✎</button></div>';
   }).join(''):'<p class="fine">Оплачиваемые дни доступны при работе по трудовому договору.</p>';
+  var planned=periods.filter(function(p){return p.status!=='draft'&&p.from>=first});
+  var hasCrossYear=periods.some(function(p){return p.status!=='draft'&&(p.from<first||p.to>last)});
   var list=periods.length?periods.map(function(p){
+    var impact=p.status!=='draft'?vacPaymentImpact(p):null;
     return '<div class="vac-period"><button type="button" class="vac-period-main" data-a="vacMore" data-id="'+esc(p.id)+'">'+
       '<div class="vac-line"><b class="t">'+vacDateRange(p.from,p.to,year)+'</b><span class="vac-tag">'+(p.status==='draft'?'черновик':'запланирован')+'</span></div>'+
-      '<span class="fine">'+vacDaysHtml(vacSpanDays(p.from,p.to),vacChargedForPeriod(p))+'</span></button>'+
+      '<div class="vac-line"><span class="fine">'+vacDaysHtml(vacSpanDays(p.from,p.to),vacChargedForPeriod(p))+'</span>'+
+      (impact?(impact.missing?'<span class="fine">Нет курса</span>':vacDiff(impact.diff)):'')+'</div></button>'+
       '<button type="button" class="btn sm danger" data-a="perDel" data-id="'+esc(p.id)+'" aria-label="Удалить отпуск">×</button></div>';
   }).join(''):'<p class="empty">На этот год отпусков пока нет.</p>';
+  var summary='';
+  if(planned.length){
+    // У нескольких отпусков могут совпадать затронутые выплаты.
+    var total=vacPaymentsImpact(planned);
+    summary=vacLine('Ожидаемые отпускные','<b>'+vacEstimate(total.pay)+'</b>')+
+      vacLine('Разница в доходе',vacDiff(total.diff))+
+      (total.missing?'<p class="fine">В итог вошли выплаты с известным курсом.</p>':'');
+  }
+  if(hasCrossYear)summary+='<p class="fine">Отпуск на стыке лет входит в сводку года, в котором начинается.</p>';
+  if(summary)summary='<div class="vac-summary">'+summary+'</div>';
   return '<div class="vac-page"><div class="btns"><button type="button" class="btn" data-a="vacAdd">Добавить отпуск</button>'+
     '<button type="button" class="btn ghost" data-a="vacPick">Подобрать даты</button></div>'+
     '<section class="card"><h2>Остатки дней</h2>'+vacYearSegHtml(year,'vacYear')+bal+'</section>'+
-    '<section class="card"><h2>Периоды отдыха</h2>'+list+'</section></div>';
+    '<section class="card"><h2>Периоды отдыха</h2>'+list+summary+'</section></div>';
 }
 function viewPlan(){
   var ym=T.slice(0,7);
@@ -9085,18 +9102,25 @@ function emitVacPayRows(r,p,ym,seenOcc,out){
   });
 }
 function vacPaymentImpact(per,opts){
+  return vacPaymentsImpact([per],opts);
+}
+function vacPaymentsImpact(periods,opts){
   opts=opts||{};
-  var saved=S.periods,ids=vacActiveSources().filter(function(s){return periodAffectsSource(per,s.id)});
-  var base=opts.base|| (saved||[]).filter(function(p){return p.id!==per.id});
-  var candidate=Object.assign({},per,{status:'planned'});
-  var first=nextYM(per.from.slice(0,7),-1),last=nextYM(per.to.slice(0,7),2);
-  var months=[];
-  for(var ym=first;ym<=last;ym=nextYM(ym,1))months.push(ym);
+  var saved=S.periods,periodIds=new Set(periods.map(function(p){return p.id}));
+  var ids=vacActiveSources().filter(function(s){return periods.some(function(p){return periodAffectsSource(p,s.id)})});
+  var base=opts.base||(saved||[]).filter(function(p){return !periodIds.has(p.id)});
+  var candidates=periods.map(function(p){return Object.assign({},p,{status:'planned'})});
+  var nominalMonths=new Set();
+  periods.forEach(function(p){
+    var first=nextYM(p.from.slice(0,7),-1),last=nextYM(p.to.slice(0,7),2);
+    for(var ym=first;ym<=last;ym=nextYM(ym,1))nominalMonths.add(ym);
+  });
+  var months=new Set(nominalMonths);
   ids.forEach(function(s){
     Object.keys(s.source.overrides||{}).forEach(function(key){
       var ov=s.source.overrides[key];if(!ov)return;
       var nom=sourceYmFromOccKey(key,ov,ov.date||'');
-      if(ov.date&&nom>=first&&nom<=last&&months.indexOf(ov.date.slice(0,7))<0)months.push(ov.date.slice(0,7));
+      if(ov.date&&nominalMonths.has(nom))months.add(ov.date.slice(0,7));
     });
   });
   function collect(periods,cached){
@@ -9119,7 +9143,7 @@ function vacPaymentImpact(per,opts){
     return rows;
   }
   var before,after;
-  try{before=collect(base,opts.cache);after=collect(base.concat([candidate]));}finally{S.periods=saved}
+  try{before=collect(base,opts.cache);after=collect(base.concat(candidates));}finally{S.periods=saved}
   var rows=[],missing=false,pay=0,diff=0;
   new Set(Array.from(before.keys()).concat(Array.from(after.keys()))).forEach(function(key){
     var a=before.get(key),b=after.get(key),row=b||a;

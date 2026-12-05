@@ -34,8 +34,8 @@ window.planner = {
       expected: ['2027-06','2027-07','2027-08'].flatMap(m=>incomeRows(m).map(r=>[payKey(r),r.scheduled,incomeBaseExpected(r,r.sourceYM)])),
       days: S.incomes.slice(0,2).map(s=>[leaveBalanceOf(s.id,2027),leaveBalanceOf(s.id,2028)])};
   },
-  audit(fn){return Function('S','migrate','merge3','ydPack','leaveStatsOf','vacPaymentImpact','incomeRows','incomeBaseExpected','sourceRootId','payKey','vacCapacity','vacPlanProblem','incomeFor','plannedItems','cashUntil','poIncome','T',fn)(
-    S,migrate,merge3,ydPack,leaveStatsOf,vacPaymentImpact,incomeRows,incomeBaseExpected,sourceRootId,payKey,vacCapacity,vacPlanProblem,incomeFor,plannedItems,cashUntil,poIncome,T);}
+  audit(fn){return Function('S','migrate','merge3','ydPack','leaveStatsOf','vacPaymentImpact','vacPaymentsImpact','incomeRows','incomeBaseExpected','sourceRootId','payKey','vacCapacity','vacPlanProblem','incomeFor','plannedItems','cashUntil','poIncome','vacEstimate','T',fn)(
+    S,migrate,merge3,ydPack,leaveStatsOf,vacPaymentImpact,vacPaymentsImpact,incomeRows,incomeBaseExpected,sourceRootId,payKey,vacCapacity,vacPlanProblem,incomeFor,plannedItems,cashUntil,poIncome,vacEstimate,T);}
 };
 ` + marker) });
   });
@@ -55,9 +55,11 @@ test('планировщик: нулевой остаток, разный тип
   await page.fill('#vac_f', '2027-06-14');
   await page.fill('#vac_t', '2027-06-20');
   await expect(page.locator('.vac-leave-row').filter({ hasText: 'Вектор' })).toContainText('не хватает 7 дн.');
-  await page.locator('[data-a=vacSavePlan]').click();
+  await expect(page.getByRole('button', { name: 'Запланировать', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Черновик', exact: true })).toBeEnabled();
   expect((await inspect(page)).periods).toHaveLength(0);
   await page.selectOption('[name=vac_pol][data-source=b]', 'prorate');
+  await expect(page.getByRole('button', { name: 'Запланировать', exact: true })).toBeEnabled();
   await page.locator('[data-a=vacSaveDraft]').click();
   const draft = await inspect(page);
   expect(draft.expected).toEqual(initial.expected);
@@ -96,6 +98,57 @@ test('планировщик: нулевой остаток, разный тип
   expect(cancelled.expected).toEqual(initial.expected);
   expect(cancelled.free).toBe(initial.free);
   expect(cancelled.days).toEqual(initial.days);
+});
+
+test('оценки отпусков и сводка учитывают общую выплату один раз, пересечение оставляет черновик', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const snapshot = structuredClone(fixture);
+  snapshot.incomes[0].source.leaveYears[2027] = 39;
+  const period = (id, from, to, status = 'planned') => ({
+    id, kind: 'vac', from, to, status, sourceIds: ['a'], policies: { a: 'paidLeave' },
+  });
+  snapshot.periods = [
+    period('first', '2027-06-07', '2027-06-08'),
+    period('second', '2027-06-14', '2027-06-15'),
+    period('draft', '2027-06-22', '2027-06-23', 'draft'),
+    period('next-year', '2028-07-13', '2028-07-14'),
+  ];
+  await load(page, snapshot);
+
+  const result = await page.evaluate(() => window.planner.audit(`
+    const saved=S.periods;
+    const periods=saved.filter(p=>p.status==='planned'&&p.from.startsWith('2027'));
+    const total=vacPaymentsImpact(periods);
+    const events=plannedItems('2027-06-01',61);
+    S.periods=saved.filter(p=>!periods.includes(p));
+    const ordinary=plannedItems('2027-06-01',61);
+    S.periods=saved;
+    const cash=rows=>cashUntil(rows,'2027-08-01',{},{}).inc;
+    const signed=amount=>vacEstimate(Math.abs(amount)).replace('≈ ','≈ '+(amount>0?'+':amount<0?'−':''));
+    return {total, cashDiff:cash(events)-cash(ordinary), estimates:periods.map(p=>signed(vacPaymentImpact(p).diff)),
+      pay:vacEstimate(total.pay), diff:signed(total.diff)};
+  `));
+  expect(result.total.rows.filter(row => row.pay)).toHaveLength(2);
+  expect(result.total.rows.filter(row => !row.pay)).toHaveLength(1);
+  expect(result.total.diff).toBeCloseTo(result.cashDiff, 2);
+  const assessments = page.locator('.vac-period-main [data-diff]');
+  await expect(assessments).toHaveText(result.estimates);
+  const summary = page.locator('.vac-summary');
+  await expect(summary).toContainText('Ожидаемые отпускные');
+  await expect(summary).toContainText(result.pay);
+  await expect(summary.locator('[data-diff]')).toHaveText(result.diff);
+  await expect(page.locator('[data-a=vacMore][data-id=draft] [data-diff]')).toHaveCount(0);
+  expect(await page.locator('.vac-page').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+
+  await page.locator('[data-a=vacAdd]').click();
+  await page.fill('#vac_f', '2027-06-07');
+  await page.fill('#vac_t', '2027-06-08');
+  await page.selectOption('[name=vac_pol][data-source=b]', 'keep');
+  await expect(page.locator('#vac_prev')).toContainText('Пересекается с отпуском');
+  await expect(page.getByRole('button', { name: 'Запланировать', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Черновик', exact: true }).click();
+  expect((await inspect(page)).periods.filter(p => p.status === 'draft')).toHaveLength(2);
+  await expect(summary).toContainText(result.pay);
 });
 
 test('миграция 1.0.63 сохраняет остаток один раз, бэкап и трёхсторонний синк сохраняют годы', async ({ page }) => {

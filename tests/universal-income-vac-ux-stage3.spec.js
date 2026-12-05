@@ -283,13 +283,16 @@ test('VX3-8: year totals clip at year boundary; unique charged days', async ({ p
     const clip26 = vacPeriodTotals(Object.assign({}, S.periods[0], { from: '2026-12-28', to: '2026-12-31' })).totals.vacPay;
     tab = 'plan'; itab = 'vac'; vacYearSet(2027); render();
     const show27 = !!document.querySelector('[data-a=vacMore][data-id=ny]');
+    const summary27 = document.querySelector('.vac-summary').textContent;
     vacYearSet(2026); render();
     const show26 = !!document.querySelector('[data-a=vacMore][data-id=ny]');
+    const summary26 = document.querySelector('.vac-summary').textContent;
     const payouts = ['2026-12','2027-01'].flatMap(m=>incomeRows(m)).filter(r=>r.vacPay);
     return {
       full, clip27, clip26,
       sumClips: clip26 + clip27,
-      show27, show26, paymentMonths:payouts.map(r=>r.sourceYM), totalInPlan:payouts.reduce((n,r)=>n+r.amt,0),
+      show27, show26, summary27, summary26, combinedPay:vacEstimate(full),
+      paymentMonths:payouts.map(r=>r.sourceYM), totalInPlan:payouts.reduce((n,r)=>n+r.amt,0),
       charged27: vacChargedDays('2027-01-01', '2027-01-10'),
       charged26: vacChargedDays('2026-12-28', '2026-12-31')
     };
@@ -303,6 +306,9 @@ test('VX3-8: year totals clip at year boundary; unique charged days', async ({ p
   expect(r.totalInPlan).toBe(r.full);
   expect(r.show27).toBe(true);
   expect(r.show26).toBe(true);
+  expect(r.summary27).not.toContain('Ожидаемые отпускные');
+  expect(r.summary27).toContain('входит в сводку года, в котором начинается');
+  expect(r.summary26).toContain('Ожидаемые отпускные' + r.combinedPay);
 });
 
 test('VX3-9: два работодателя, нехватка дней и сравнение на 320 px', async ({ page }) => {

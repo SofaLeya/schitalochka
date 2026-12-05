@@ -6,8 +6,11 @@ const { test, expect } = require('@playwright/test');
 const MARKER = '})();\n/* Новая версия на сайте:';
 const PAYDAY = '2026-12-08'; // Рабочий день, выплата не переносится по календарю.
 
-async function open(page, data) {
+test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date(PAYDAY + 'T12:00:00'));
+});
+
+async function open(page, data) {
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
     const res = await route.fetch();

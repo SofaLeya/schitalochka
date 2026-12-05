@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const path = require('node:path');
 
 const date = '2027-03-15';
 const source = {
@@ -46,6 +47,74 @@ window.planner = {
   await page.evaluate(() => window.planner.open());
 }
 const inspect = page => page.evaluate(() => window.planner.inspect());
+
+test('карточки отпусков и подбор других дат помещаются на 320–430 px', async ({ page }) => {
+  const snapshot = structuredClone(fixture);
+  snapshot.incomes[0].source.leaveYears = { 2027: 90, 2028: 39 };
+  snapshot.periods = [
+    ['zero', '2027-04-05', '2027-04-05'],
+    ['short', '2027-05-10', '2027-05-16'],
+    ['long', '2027-08-26', '2027-09-12'],
+    ['negative', '2027-12-27', '2028-01-16'],
+  ].map(([id, from, to]) => ({
+    id, kind: 'vac', from, to, status: 'planned', sourceIds: ['a'], policies: { a: 'paidLeave' },
+  }));
+  await load(page, snapshot);
+
+  const cards = page.locator('.vac-period');
+  await expect(cards).toHaveCount(4);
+  // Use exact display samples while retaining the real rendered cards and picker.
+  await cards.locator('[data-diff]').evaluateAll((amounts, examples) => {
+    amounts.forEach((amount, index) => {
+      const [text, sign] = examples[index];
+      amount.textContent = text;
+      amount.dataset.diff = sign;
+      amount.classList.toggle('in', sign === 'gain');
+      amount.classList.toggle('out', sign === 'loss');
+    });
+  }, [['≈ 0 ₽', 'even'], ['≈ +1\u00a0300 ₽', 'gain'], ['≈ +10\u00a0400 ₽', 'gain'], ['≈ −18\u00a0700 ₽', 'loss']]);
+
+  const capture = process.env.VACATION_LAYOUT_SCREENSHOTS;
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 900 });
+    const issues = await cards.evaluateAll(rows => rows.flatMap(card => {
+      const info = card.querySelector('.vac-period-main');
+      const button = card.querySelector('[data-a=perDel]').getBoundingClientRect();
+      const bounds = info.getBoundingClientRect();
+      return [...info.querySelectorAll('.t, .vac-tag, .fine, [data-diff]')].flatMap(label => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const text = range.getBoundingClientRect();
+        return button.width < 44 || text.left < bounds.left - 1 || text.right > bounds.right + 1
+          || text.right > button.left - 2 ? [label.textContent] : [];
+      });
+    }));
+    expect.soft(issues, `Границы текста и удаления при ${width} px`).toEqual([]);
+    if (capture) await page.screenshot({
+      path: path.join(capture, `periods-${width}.png`),
+      fullPage: true,
+      style: '#toast, .tabs, .vac-summary { display: none !important }',
+    });
+  }
+
+  await cards.nth(1).locator('[data-a=vacMore]').click();
+  await page.getByRole('button', { name: 'Подобрать другие даты' }).click();
+  for (const month of await page.locator('#vac_pick_months button').all()) {
+    const july = (await month.getAttribute('data-v')).endsWith('-07');
+    if (((await month.getAttribute('aria-pressed')) === 'true') !== july) await month.click();
+  }
+  await page.getByRole('button', { name: 'Сравнить' }).click();
+  const result = page.locator('.vac-result').first();
+  await expect(result.getByRole('button', { name: 'Перенести' })).toBeVisible();
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.locator('.vac-sheet').evaluate(el => el.scrollWidth <= el.clientWidth + 1), `Подбор при ${width} px`).toBe(true);
+    if (capture && width === 320) await page.screenshot({
+      path: path.join(capture, 'comparison-320.png'),
+      style: '#toast { display: none !important }',
+    });
+  }
+});
 
 test('планировщик: нулевой остаток, разный тип у двух работодателей, перенос и отмена', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });

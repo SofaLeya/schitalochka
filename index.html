@@ -2338,6 +2338,11 @@ function doneFor(kind,id,ym){
     return x.date.slice(0,7)===ym;
   });
 }
+function incomeOccurrenceClosed(r,ym){
+  var period=r.sourceYM||ym;
+  return doneFor('iid',r.id,ym)||doneFor('iid',r.id,period)||incomeReceived(r,period).length>0||
+    markSkipped('i',r.id,ym)||markSkipped('i',r.id,period);
+}
 function nextYM(ym,n){var a=ym.split('-');var d=new Date(+a[0],+a[1]-1+n,1);return ymOf(d)}
 
 /* ---------- раскладка выплат по плану ---------- */
@@ -2803,7 +2808,7 @@ function plannedItems(from,days){
     // incomeRows already de-dupes by actual calendar month; ym on the event is the nominal pay period (sourceYM).
     incomeRows(ym).forEach(function(r){
       var d=itemDate('i',r,ym),period=r.sourceYM||ym,nat=incomeNativeExpected(r,period),exp=incomeBaseExpected(r,period),ic=incomeCur(r);
-      if(d.slice(0,7)!==ym||d<from||d>end||doneFor('iid',r.id,ym)||doneFor('iid',r.id,period)||incomeReceived(r,period).length||markSkipped('i',r.id,ym)||markSkipped('i',r.id,period)||!(nat>0))return;
+      if(d.slice(0,7)!==ym||d<from||d>end||incomeOccurrenceClosed(r,ym)||!(nat>0))return;
       var prefIn=resolvePayoutPref(+r.day,sourceRootId(r),payKey(r)),asIn=prefIn.mode==='all',arIn=prefIn.allRest||'rules';
       if(!(exp>0)&&ic!==baseCur()&&recurRateMissing(ic)){out.push({date:d,kind:'in',name:r.name,amt:0,id:r.id,ym:period,payDay:+r.day,allSave:asIn,allSaveRest:arIn,cur:ic,native:nat,fxGap:1});return}
       out.push({date:d,kind:'in',name:r.name,amt:Number.isFinite(exp)?exp:0,id:r.id,ym:period,payDay:+r.day,allSave:asIn,allSaveRest:arIn,cur:ic,native:nat,fxApprox:recurRateApprox(ic)});
@@ -9104,7 +9109,7 @@ function vacPaymentImpact(per,opts){
           var root=sourceRootId(r),native=incomeNativeExpected(r,r.sourceYM||m);
           var cur=incomeCur(r),rate=cur===baseCur()?1:recurRateMissing(cur)?NaN:rateOf(cur);
           return {key:payKey(r),id:root,name:r.name,date:r.scheduled,native:native,cur:cur,earningYM:r.earningYM||r.sourceYM||m,
-            amount:!native?0:Math.round(native*rate*100)/100,paid:!opts.audit&&incomeReceived(r,r.sourceYM||m).length>0,
+            amount:!native?0:Math.round(native*rate*100)/100,closed:!opts.audit&&incomeOccurrenceClosed(r,m),
             slot:r.slot,pay:!!r.vacPay,periodId:r.periodId};
         });
         if(cached)cached[m]=batch;
@@ -9118,7 +9123,7 @@ function vacPaymentImpact(per,opts){
   var rows=[],missing=false,pay=0,diff=0;
   new Set(Array.from(before.keys()).concat(Array.from(after.keys()))).forEach(function(key){
     var a=before.get(key),b=after.get(key),row=b||a;
-    if(!row||a&&a.paid||b&&b.paid)return;
+    if(!row||a&&a.closed||b&&b.closed)return;
     var old=a?a.amount:0,now=b?b.amount:0,change=Math.round((now-old)*100)/100;
     if(a&&b&&a.native===b.native&&a.date===b.date)return;
     if(!Number.isFinite(change)){missing=true;return}
@@ -9132,7 +9137,7 @@ function vacPaymentImpact(per,opts){
     var lastBySource={};
     rows.forEach(function(r){if(!r.pay)lastBySource[r.id]=r.date});
     Array.from(after.values()).filter(function(r){
-      return !r.pay&&!r.paid&&r.date>lastBySource[r.id]&&before.has(r.key)&&before.get(r.key).native===r.native;
+      return !r.pay&&!r.closed&&r.date>lastBySource[r.id]&&before.has(r.key)&&before.get(r.key).native===r.native;
     }).sort(function(a,b){return a.date.localeCompare(b.date)}).forEach(function(r){if(!resumes[r.id])resumes[r.id]=r.date});
   }
   return {rows:rows,pay:Math.round(pay*100)/100,diff:Math.round(diff*100)/100,missing:missing,resumes:resumes};

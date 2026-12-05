@@ -143,6 +143,10 @@ test('кассовый прогноз отпуска использует дат
     const dec=impact.rows.find(x=>x.key===payKey(budget));
     const overlap=vacPlanProblem({...p,id:'other'});
     const replace=vacPlanProblem(p,p.id);
+    S.markSkip=['i:'+budget.id+':'+budget.sourceYM];
+    const skipped=vacPaymentImpact(p);
+    const skippedPlan=plannedItems('2027-12-01',61);
+    S.markSkip=[];
     S.entries.push({id:'settled',iid:budget.id,payYm:budget.sourceYM,date:budget.scheduled,amt:expected,type:'i',acc:'main'});
     const after=vacPaymentImpact(p);
     const settledPay=incomeRows('2027-12').find(x=>x.vacPay&&sourceRootId(x)==='a');
@@ -151,6 +155,7 @@ test('кассовый прогноз отпуска использует дат
     return {impact,expected,dec,plannedCash,ordinary,duplicatePay:movedImpact.rows.some(x=>x.pay),
       event:events.find(x=>x.id===budget.id&&x.date===budget.scheduled),payout:poIncome(10,'2028-01',payKey(budget)).plan,
       actual:incomeFor(budget,budget.sourceYM),overlap,replace,settledIgnored:!after.rows.some(x=>x.key===payKey(budget)),
+      skippedIgnored:!skipped.rows.some(x=>x.key===payKey(budget))&&!skippedPlan.some(x=>x.id===budget.id&&x.date===budget.scheduled),
       beforeUnchanged:before===JSON.stringify(S.entries.slice(0,-2)),cap:vacCapacity(p,p.id)};
   `));
   expect(r.dec).toMatchObject({ date: '2028-01-10', earningYM: '2027-12', amount: r.expected });
@@ -164,6 +169,7 @@ test('кассовый прогноз отпуска использует дат
   expect(r.overlap).toMatch(/Пересекается/);
   expect(r.replace).toBe('');
   expect(r.settledIgnored && r.beforeUnchanged).toBe(true);
+  expect(r.skippedIgnored).toBe(true);
   expect(r.duplicatePay).toBe(false);
   expect(r.cap).toEqual([{ name: 'Маяк', year: 2027, days: 4, before: 7, short: 0 }]);
 });

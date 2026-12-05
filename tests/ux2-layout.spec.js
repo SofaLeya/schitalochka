@@ -113,6 +113,60 @@ test('денежные плитки занимают всю ширину и вм
   }
 });
 
+test('иконка предсказания остаётся рядом с названием на всех ширинах 320–430 px', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.clock.setFixedTime(new Date(2026, 8, 10, 12));
+  await standardWallet(page);
+  const forecast = page.locator('.hero [data-a=fcOpen]');
+  await go(page, 'home', null, `
+    T = '2026-09-10';
+    S.entries[0].date = T;
+    S.incomes[0].day = 30;
+  `);
+  await expect(forecast.locator('small')).toHaveText('до 30 сентября');
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const mode of ['обычный текст', 'крупный текст', 'увеличенный системный шрифт']) {
+    if (mode === 'крупный текст') {
+      await go(page, 'home', null, "localStorage.setItem('sch-big', '1'); bigApply()");
+      await expect(page.locator('html')).toHaveClass(/bigtext/);
+    }
+    if (mode === 'увеличенный системный шрифт') {
+      await page.addStyleTag({ content: '.hero .fcb{font-size:20px}.hero .fcb small{font-size:16px}' });
+    }
+    for (let width = 320; width <= 430; width++) {
+      await page.setViewportSize({ width, height: 568 });
+      const { viewport, aligned, inBounds } = await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const button = document.querySelector('.hero [data-a=fcOpen]');
+        const [title, end] = button.children;
+        const [date, arrow] = end.children;
+        const icon = title.firstElementChild.getBoundingClientRect();
+        const name = title.lastElementChild.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(date);
+        const lines = [...range.getClientRects()];
+        const row = button.getBoundingClientRect();
+        const arrowBox = arrow.getBoundingClientRect();
+        return {
+          viewport: window.innerWidth,
+          aligned: icon.width > 0 && icon.right <= name.left + 1
+            && icon.top < name.bottom && name.top < icon.bottom,
+          inBounds: icon.left >= row.left && arrowBox.right <= row.right && lines.length > 0
+            && lines.every(line => line.left >= row.left && line.right <= arrowBox.left
+              && (line.left >= name.right || line.top >= name.bottom)
+              && line.top >= row.top && line.bottom <= row.bottom),
+        };
+      });
+      const scenario = `${width} px · ${mode}`;
+      expect(viewport, scenario).toBe(width);
+      expect(aligned, scenario).toBe(true);
+      expect(inBounds, scenario).toBe(true);
+    }
+  }
+});
+
 test('обзор копилки открывает перевод на выбранный счёт', async ({ page }) => {
   await standardWallet(page);
   await page.locator('.ux-account-row[data-acc=pig] [data-a=accountDetails]').click();

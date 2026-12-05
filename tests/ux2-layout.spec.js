@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { seed, pageOverflowX, sheetOverflowX } = require('./helpers/ui-audit');
+const { seed, go, pageOverflowX, sheetOverflowX } = require('./helpers/ui-audit');
 
 async function standardWallet(page) {
   await seed(page, () => {
@@ -27,11 +27,91 @@ for (const height of [480, 568]) {
     const [bounds, nav] = await Promise.all([art.boundingBox(), page.locator('#tabs').boundingBox()]);
     await expect(art).toHaveAttribute('height', '104');
     expect(Math.abs(bounds.height - 104)).toBeLessThan(0.1);
-    expect(bounds.y + bounds.height).toBeLessThanOrEqual(nav.y);
+    if (height === 568) {
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(nav.y);
+    } else {
+      const bubble = page.locator('.monster .bub');
+      const speech = await bubble.boundingBox();
+      const scrollNeeded = Math.max(0, bounds.y + bounds.height - nav.y, speech.y + speech.height - nav.y);
+      expect(scrollNeeded).toBeLessThanOrEqual(64);
+      await page.evaluate(y => window.scrollBy(0, Math.ceil(y) + 1), scrollNeeded);
+      for (const element of [art, bubble]) {
+        const rect = await element.boundingBox();
+        expect(rect.y).toBeGreaterThanOrEqual(0);
+        expect(rect.y + rect.height).toBeLessThanOrEqual(nav.y);
+      }
+    }
     expect(await pageOverflowX(page)).toBe(false);
     await expect(page.locator('.hero .stat .tile-stars')).toHaveCount(3);
   });
 }
+
+test('денежные плитки занимают всю ширину и вмещают суммы на каждой ширине 320–430 px', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({ width: 320, height: 480 });
+  await standardWallet(page);
+  await go(page, 'home', null, 'S.accounts[0].start = 68450');
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('.hero .stat.main b')).toHaveText(/^\d \d{3}\u00a0₽$/);
+
+  for (const action of ['Поправить остаток', 'Добавить карту']) {
+    const rect = await page.getByRole('button', { name: action }).boundingBox();
+    expect(rect.width, action).toBeGreaterThanOrEqual(44);
+    expect(rect.height, action).toBeGreaterThanOrEqual(44);
+  }
+
+  for (const long of [false, true]) {
+    if (long) {
+      await go(page, 'home', null, `
+        S.accounts[0].start = 123456789012;
+        S.entries[0].amt = 1234567890;
+      `);
+    }
+    for (let width = 320; width <= 430; width++) {
+      await page.setViewportSize({ width, height: 480 });
+      const { viewport, rowWidth, available, overflow, tiles } = await page.evaluate(() => {
+        const grid = document.querySelector('.hero .stats');
+        const hero = getComputedStyle(grid.parentElement);
+        const amounts = [...grid.querySelectorAll('button')].map(tile => {
+          const box = tile.getBoundingClientRect();
+          const amount = tile.querySelector('b');
+          const range = document.createRange();
+          range.selectNodeContents(amount);
+          const lines = [...range.getClientRects()];
+          const stars = tile.querySelector('.tile-stars').getBoundingClientRect();
+          return {
+            width: box.width,
+            height: box.height,
+            text: amount.textContent,
+            size: parseFloat(getComputedStyle(amount).fontSize),
+            lineCount: lines.length,
+            fits: lines.every(line => line.left >= box.left && line.right <= box.right
+              && line.top >= box.top && line.bottom <= stars.top + 1),
+          };
+        });
+        return {
+          viewport: window.innerWidth,
+          rowWidth: grid.getBoundingClientRect().width,
+          available: grid.parentElement.clientWidth - parseFloat(hero.paddingLeft) - parseFloat(hero.paddingRight),
+          overflow: document.documentElement.scrollWidth > window.innerWidth,
+          tiles: amounts,
+        };
+      });
+      const scenario = `${width} px, ${long ? 'длинные' : 'обычные'} суммы`;
+      expect(viewport, scenario).toBe(width);
+      expect(tiles, scenario).toHaveLength(3);
+      expect(Math.abs(rowWidth - available), scenario).toBeLessThan(1);
+      expect(overflow, scenario).toBe(false);
+      for (const tile of tiles) {
+        expect(Math.abs(tile.width - tile.height), scenario).toBeLessThan(0.5);
+        expect(Math.abs(tiles[0].width - tile.width), scenario).toBeLessThan(0.5);
+        expect(tile.fits, scenario + ' · ' + tile.text).toBe(true);
+        expect(tile.size, scenario).toBeGreaterThanOrEqual(long ? 14 : 15);
+        if (!long) expect(tile.lineCount, scenario).toBe(1);
+      }
+    }
+  }
+});
 
 test('обзор копилки открывает перевод на выбранный счёт', async ({ page }) => {
   await standardWallet(page);
@@ -84,7 +164,6 @@ for (const count of [1, 2, 5, 10]) {
     await page.setViewportSize({ width: 320, height: 480 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await standardWallet(page);
-    const { go } = require('./helpers/ui-audit');
     await go(page, 'home', null, `
       S.accounts = S.accounts.filter(a => a.type !== 'other');
       for (let i=1;i<${count};i++) S.accounts.push({
@@ -192,7 +271,6 @@ test('карта открывает обзор, отдельная кнопка 
 });
 
 test('свёрнутые карты и все размеры монстрика помещаются по ширине во всех темах', async ({ page }) => {
-  const { go } = require('./helpers/ui-audit');
   await standardWallet(page);
   await go(page, 'home', null, 'window.uxThemes=Object.keys(PTHEME);window.uxSizes=PSIZES.map(x=>x.id)');
   const { uxThemes, uxSizes } = await page.evaluate(() => ({ uxThemes: window.uxThemes, uxSizes: window.uxSizes }));

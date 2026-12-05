@@ -1065,6 +1065,18 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .ux-settings-list>details .hb{display:grid;gap:8px}
 .ux-motion-off :is(.monster,.onbpic,#pvbox) *, .ux-motion-off.firstrec .tabs .plus{animation:none!important;transition:none!important}
 #ob_btns:has([data-v=simple]){display:grid;grid-template-columns:1fr}
+.ux-account-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;min-width:0}
+.ux-account-row>.row{min-height:44px;min-width:0}
+.ux-account-row .amt{max-width:48%;white-space:normal;overflow-wrap:anywhere}
+.ux-account-view{min-height:44px;font-size:23px;color:var(--accent)}
+.ux-account-options>summary{cursor:pointer}
+#ov .seg:has([data-a=vacPickCrit]) button{min-width:0;white-space:normal}
+@media (max-width:360px) and (max-height:500px){
+  body{margin-block:0}
+  .hero .stats{width:min(100%,184px)}
+  .card.monster:not(.big) .mstage{align-items:flex-start}
+  .card.monster .mt .pet-heading{column-gap:2px}
+}
 </style>
 
 <div id="app"></div>
@@ -2963,7 +2975,8 @@ function nextLifePayoutDate(ev,after){
    а прошлые траты этой категории в этот день недели из темпа убираются, чтобы не посчитать дважды. */
 var FCWD=['воскресеньям','понедельникам','вторникам','средам','четвергам','пятницам','субботам'];
 function fcHero(h){
-  var horizon=S.irreg&&!spOn()?null:fcEnd();
+  var horizon=fcEnd();
+  if(!horizon&&S.irreg){var pace=fcPace();if(pace.kn>=5)horizon=fcRun(pace.pace).date}
   return bankCardWrap(h.replace(/<\/div>$/,'<button type="button" class="fcb" data-a="fcOpen"><span>🔮 Предсказание</span>'+(horizon?'<small>до '+dlabel(horizon)+'</small>':'')+'</button></div>'))+owedChip()+spNote()+perNote();
 }
 function bankCardWrap(h){return h}
@@ -4950,6 +4963,10 @@ function uiFold(k,v){try{var o=JSON.parse(localStorage.getItem('sch-fold')||'{}'
 function fhead(k,title,sum,note){var shut=uiFold(k);
   return '<button type="button" class="foldhead" data-a="fold" data-v="'+k+'" aria-expanded="'+(!shut)+'"><span class="grow"><span class="h2like">'+title+'</span>'+(sum!=null?'<span class="'+(k==='save'||k==='debt'?'bigsum':'midsum')+'" style="display:block">'+sum+'</span>':'')+(note?'<span class="fine" style="display:block">'+note+'</span>':'')+'</span><span class="chev'+(shut?'':' open')+'"></span></button>'}
 function fcard(k,title,sum,note,body,foot){return '<div class="card">'+fhead(k,title,sum,note)+(uiFold(k)?'':body)+(foot||'')+'</div>'}
+function accountRow(a,inner){
+  return '<div class="ux-account-row" data-acc="'+esc(a.id)+'"><button class="row" data-a="editAcc" data-id="'+esc(a.id)+'">'+inner+'</button>'+
+    '<button type="button" class="ux-account-view" data-a="accountDetails" data-id="'+esc(a.id)+'" aria-label="Обзор: '+esc(accName(a))+'">›</button></div>';
+}
 function heroCards(){ // карты на жизнь прямо под суммой «Свободные деньги»
   var cs=activeAccounts().filter(function(a){return a.type==='other'&&isLive(a)});if(!cs.length)return '';
   var all=[accById(defAcc())].concat(cs);
@@ -4957,7 +4974,7 @@ function heroCards(){ // карты на жизнь прямо под суммо
 function cardsCard(){ // карты не на жизнь (запас): живут отдельно от свободных денег
   var cs=activeAccounts().filter(function(a){return a.type==='other'&&!isLive(a)});if(!cs.length)return '';var tot=0;cs.forEach(function(a){tot+=accBal(a)});
   function row(a){var b=accBalN(a),fx=isFx(a);
-    return '<button class="row" data-a="editAcc" data-id="'+a.id+'"><span class="cico" style="--cc:var(--accent)" aria-hidden="true">💳</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">не входит в свободные деньги</div></div><span class="amt'+(b<0?' out':'')+'">'+mon(b,accCur(a))+(fx?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span></button>'}
+    return accountRow(a,'<span class="cico" style="--cc:var(--accent)" aria-hidden="true">💳</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">не входит в свободные деньги</div></div><span class="amt'+(b<0?' out':'')+'">'+mon(b,accCur(a))+(fx?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span>')}
   return '<div class="card">'+fhead('cards','💳 Другие карты',money(tot),'Карты не на жизнь: в свободные деньги и план не входят. Чтобы входили - открой карту и поставь «Трачу с неё на жизнь».')+(uiFold('cards')?'':'<div class="list">'+cs.map(row).join('')+'</div>')+'</div>'}
 function debtEtaTxt(a,pre){var e=ruleEta(a);if(e===null)return '';return pre+(e?'закроется в '+ymWord(e):'по нынешнему плану не закрывается')}
 function pctParts(x){return (S.pct||[]).filter(function(r){return accById(r.acc)}).map(function(r){return {r:r,v:Math.round(x.amt*r.pct/100/lc(10))*lc(10)}}).filter(function(o){return o.v>0})}
@@ -5005,7 +5022,7 @@ function accountsCard(){
   if(!funds.length&&!debts.length)return fxWarn+cardsCard()+archiveCard()+'<div class="card"><h2>Копилки и долги</h2><p class="fine" style="margin:0">Добавь первую копилку для цели или долг, чтобы знать, сколько вернуть.</p><div class="btns"><button class="btn ghost sm" data-a="newAcc">Новая копилка</button><button class="btn ghost sm" data-a="newDebt">Новый долг</button></div></div>';
   var fs=0,ds=0;funds.forEach(function(a){fs+=accBal(a)});debts.forEach(function(a){ds+=accBal(a)});
   function row(a,many){var b=accBalN(a),M=function(n){return mon(n,isFx(a)?a.cur:baseCur())};
-    return '<button class="row" data-a="editAcc" data-id="'+a.id+'" data-acc="'+a.id+'">'+(many?'<span class="drag" aria-label="Перетащить">⠿</span>':'')+'<span class="cico" style="--cc:'+ACOL[a.type]+'" aria-hidden="true">'+(a.type==='debt'?(dkOf(a)?dkOf(a)[0]:'🏦'):a.type==='save'?accIco(a):'💳')+'</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">'+(S.irreg&&a.id===S.cushion?cushTxt(a):'')+(a.type==='save'&&!a.goal?'нажми, чтобы задать цель':a.type==='save'?'':a.type==='debt'&&dkOf(a)?dkOf(a)[1]:ATYPES[a.type])+(a.type==='debt'&&a.start<0?' · погашено '+M(Math.max(0,b-a.start))+' из '+M(-a.start):'')+(a.type==='debt'&&b<-0.5?debtEtaTxt(a,' · '):'')+(a.type==='debt'&&!S.simple&&wizSumTxt(a.id)?'<br>потом → '+wizSumTxt(a.id):'')+'</div>'+(a.type==='debt'&&a.start<0?'<div class="bar" style="margin-top:6px"><i style="width:'+Math.max(0,Math.min(100,(b-a.start)/-a.start*100))+'%;background:var(--in)"></i></div>':'')+(a.type==='save'?goalLine(a):'')+'</div><span class="amt'+(b<0?' out':'')+'">'+M(b)+(isFx(a)?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span></button>';
+    return accountRow(a,''+(many?'<span class="drag" aria-label="Перетащить">⠿</span>':'')+'<span class="cico" style="--cc:'+ACOL[a.type]+'" aria-hidden="true">'+(a.type==='debt'?(dkOf(a)?dkOf(a)[0]:'🏦'):a.type==='save'?accIco(a):'💳')+'</span><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">'+(S.irreg&&a.id===S.cushion?cushTxt(a):'')+(a.type==='save'&&!a.goal?'нажми, чтобы задать цель':a.type==='save'?'':a.type==='debt'&&dkOf(a)?dkOf(a)[1]:ATYPES[a.type])+(a.type==='debt'&&a.start<0?' · погашено '+M(Math.max(0,b-a.start))+' из '+M(-a.start):'')+(a.type==='debt'&&b<-0.5?debtEtaTxt(a,' · '):'')+(a.type==='debt'&&!S.simple&&wizSumTxt(a.id)?'<br>потом → '+wizSumTxt(a.id):'')+'</div>'+(a.type==='debt'&&a.start<0?'<div class="bar" style="margin-top:6px"><i style="width:'+Math.max(0,Math.min(100,(b-a.start)/-a.start*100))+'%;background:var(--in)"></i></div>':'')+(a.type==='save'?goalLine(a):'')+'</div><span class="amt'+(b<0?' out':'')+'">'+M(b)+(isFx(a)?'<span class="fine" style="display:block;text-align:right">≈ '+money(accBal(a))+'</span>':'')+'</span>');
   }
   function head(k,title,sum,note){return fhead(k,title,money(sum),note)}
   var h=fxWarn+cardsCard()+archiveCard()+'<div class="card">'+head('save','💰 Копилки',fs,'Отложенное на цели. В «Свободные деньги» не входит.');
@@ -6982,7 +6999,7 @@ function vacPickSheet(editId){
     vacPickMonthChipsHtml(y,def)+'</div>'+
     '<div class="f"><span class="fine">Условия отдыха</span>'+vacSrcChecksHtml(selected,policies,'pick')+'</div>'+
     '<div class="seg" role="group" aria-label="Критерий">'+
-    [['loss','Мин. потери'],['rest','Макс. отдых'],['mix','Компромисс']].map(function(x){
+    [['loss','Потерять меньше денег'],['rest','Отдыхать дольше'],['mix','Сбалансированный вариант']].map(function(x){
       return '<button type="button" data-a="vacPickCrit" data-v="'+x[0]+'" aria-pressed="'+(x[0]==='mix')+'" class="'+(x[0]==='mix'?'on':'')+'">'+x[1]+'</button>';
     }).join('')+'</div>'+
     '<input type="hidden" id="vac_pick_crit" value="mix">'+
@@ -7975,7 +7992,7 @@ function accSheet(){
    (isM?'<p class="fine" style="margin:0">Основная: на неё приходят выплаты, в её валюте ('+sym()+') считается всё приложение. Валюту меняют в Настройки → «Валюта».</p>':'')+
    (isC?'':'<div class="f"><label for="a_type">Что это</label><select id="a_type">'+Object.keys(ATYPES).filter(function(k){return k==="save"||k==="debt"||d.type===k}).map(function(k){return '<option value="'+k+'"'+(d.type===k?' selected':'')+'>'+ATYPES[k]+'</option>'}).join('')+'</select><span class="fine">'+ATDESC[d.type]+'</span></div>')+
    (isM?'':'<div class="f"><label for="a_cur">Валюта</label><select id="a_cur">'+curOpts(d.cur||baseCur())+'</select>'+((d.cur||baseCur())!==baseCur()?'<span class="fine" id="a_ratehint">Остаток веду в '+sym(d.cur)+', в общие итоги он идёт по курсу: '+rateTxt(d.cur)+'.</span>':'')+'</div>')+
-   (d.type==='other'?'<label class="chk"><input type="checkbox" id="a_live"'+(d.live?' checked':'')+'> Трачу с неё на жизнь</label><span class="fine" style="margin-top:-8px">Остаток входит в «Свободные деньги»'+((d.cur||baseCur())!==baseCur()?' по курсу':'')+'. Сними, если баланс карты не должен увеличивать свободные деньги.</span><label class="chk"><input type="checkbox" id="a_planSpend"'+((d.planSpend===undefined?d.live:d.planSpend)?' checked':'')+'> Учитывать траты в дневном плане</label><span class="fine" style="margin-top:-8px">Расходы влияют на план и статистику, но не списываются повторно из свободных денег.</span>':'')+
+   (d.type==='other'?(!sh.id?'<div class="f"><label for="a_preset">Как будешь пользоваться картой?</label><select id="a_preset"><option value="daily"'+(d.live&&d.planSpend?' selected':'')+'>Повседневные покупки</option><option value="reserve"'+(!d.live&&!d.planSpend?' selected':'')+'>Запас или отдельный счёт</option><option value="custom"'+(!!d.live!==!!d.planSpend?' selected':'')+'>Свои настройки</option></select></div>':'')+'<details class="f ux-account-options"'+(sh.id||!!d.live!==!!d.planSpend?' open':'')+'><summary>Участие в бюджете</summary><label class="chk"><input type="checkbox" id="a_live"'+(d.live?' checked':'')+'> Трачу с неё на жизнь</label><span class="fine" style="margin-top:-8px">Остаток входит в «Свободные деньги»'+((d.cur||baseCur())!==baseCur()?' по курсу':'')+'. Сними, если баланс карты не должен увеличивать свободные деньги.</span><label class="chk"><input type="checkbox" id="a_planSpend"'+((d.planSpend===undefined?d.live:d.planSpend)?' checked':'')+'> Учитывать траты в дневном плане</label><span class="fine" style="margin-top:-8px">Расходы влияют на план и статистику, но не списываются повторно из свободных денег.</span></details>':'')+
    '<div class="f"><label for="a_start">'+(d.type==='debt'?'Долг сейчас, '+sym(d.cur)+'':'Сколько там сейчас, '+sym(d.cur)+'')+'</label><input id="a_start" inputmode="decimal" value="'+esc(d.start)+'" placeholder="0"></div>'+
    (d.type==='save'?'<div class="f"><label for="a_goal">Цель, '+sym(d.cur)+' (необязательно)</label><input id="a_goal" inputmode="decimal" value="'+esc(d.goal||'')+'" placeholder="Например, 100000"><span class="fine">Покажу, сколько осталось и когда наберётся: от суммы «Откладываю в месяц», а если её нет, то по раскладке из «Платежей» или по темпу последнего месяца.</span></div>':'')+
    (d.type==='debt'&&sh.id&&!S.simple?(function(){var a=accById(sh.id),rs=(S.rules||[]).filter(function(r){return r.acc===sh.id}),pm=rs.reduce(function(t,r){return t+(+r.amt||0)},0);
@@ -9827,7 +9844,7 @@ document.addEventListener('click',function(ev){
   else if(a==='tipGo'){vym=T.slice(0,7);if(v==='cat'||v==='small'){hq='';hacc='';hsk='';hd=null;hfo=false;hf='e';hc=v==='cat'?(id||''):'';ha=v==='small'?'lt300':'';var tcm=vym.split('-');hfrom=vym+'-01';hto=vym+'-'+p2(dim(+tcm[0],+tcm[1]-1));tab='hist'}else tab='an';if(!NAV.tab){NAV.tab=true;navPush('tab')}window.scrollTo(0,0);render()}
   else if(a==='unameOk'){var ui=document.getElementById('un_in'),un=ui?ui.value.trim().slice(0,20):'';if(!un){if(ui)ui.focus();return}S.uname=un;S.unameAsked=1;save();render();toast('Приятно познакомиться, '+un+'!')}
   else if(a==='unameNo'){S.unameAsked=1;save();render();toast('Хорошо! Если передумаешь, имя можно указать в меню монстрика "сменить"')}
-  else if((a==='onbNext'||a==='onbGoal')){onbRead();if(sh.step===1)sh.d.mode=v;sh.step++;onbSheet()}
+  else if(a==='onbNext'||a==='onbGoal'){onbRead();if(sh.step===1)sh.d.mode=v;sh.step++;onbSheet()}
   else if(a==='onbBack'){onbRead();sh.step--;onbSheet()}
   else if(a==='onbIrr'){onbRead();sh.d.irr=v==='1';onbSheet()}
   else if(a==='onbPet'){onbRead();sh.d.kind=v;sh.d.picked=1;onbSheet()}
@@ -10367,6 +10384,11 @@ document.addEventListener('change',function(ev){
   if(ev.target.id==='h_to'){if(hd)hd.to=ev.target.value;hdSync();return}
   if(ev.target.id==='h_acc'){if(hd)hd.acc=ev.target.value;hdSync();return}
   if(ev.target.id==='h_sk'){if(hd)hd.sk=ev.target.value;hdSync();return}
+  if(ev.target.id==='a_preset'&&sh&&sh.ac){
+    if(ev.target.value==='custom')document.querySelector('.ux-account-options').open=true;
+    else ['a_live','a_planSpend'].forEach(function(id){document.getElementById(id).checked=ev.target.value==='daily'});
+    return;
+  }
   if(ev.target.id==='a_type'&&sh&&sh.ac){readAcc();accSheet();return}
   if(ev.target.dataset&&ev.target.dataset.wz&&sh&&sh.wz){wizRead();wizSheet();return}
   if(ev.target.id==='u_acc'&&sh&&sh.ru){var g=function(i){var e=document.getElementById(i);return e?e.value:''},cd=document.getElementById('u_cond');

@@ -94,7 +94,7 @@ test('режимы простой и полный переключаются, в
   await start(page, errs);
   await page.click('[data-a=setMode][data-v=full]');
   await expect(page.locator('.stat.main')).toBeVisible();
-  for (const t of ['История', 'Анализ', 'Платежи', 'Кошелёк']) {
+  for (const t of ['История', 'Анализ', 'План', 'Кошелёк']) {
     await page.locator('#tabs >> text=' + t).click();
   }
   await page.click('[data-a=setMode][data-v=simple]');
@@ -331,6 +331,7 @@ test('валюта: счёт в другой валюте, трата с нег�
   await page.click('#ov [data-a=newCard]');
   await page.fill('#a_name', 'Карта в лари');
   await page.selectOption('#a_cur', 'GEL');
+  await page.selectOption('#a_preset', 'custom');
   await page.uncheck('#a_live');
   await page.fill('#a_start', '100');
   await page.locator('#fm button[type=submit]').click();
@@ -1302,6 +1303,7 @@ test('карта вне свободных денег: метро входит �
   await page.click('.hero .penb');
   await page.click('#ov [data-a=newCard]');
   await page.fill('#a_name', 'ВТБ транспорт');
+  await page.selectOption('#a_preset', 'custom');
   await page.uncheck('#a_live');
   await expect(page.locator('#a_planSpend')).toBeChecked();
   await page.fill('#a_start', '500');
@@ -1331,6 +1333,7 @@ test('отдельная настройка плана сохраняется и
   await page.click('.hero .penb');
   await page.click('#ov [data-a=newCard]');
   await page.fill('#a_name', 'Отдельная карта');
+  await page.selectOption('#a_preset', 'custom');
   await page.uncheck('#a_live');
   await page.uncheck('#a_planSpend');
   await page.fill('#a_start', '300');

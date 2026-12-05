@@ -142,21 +142,21 @@ test('черновик фильтров можно сбросить и отме�
   await filters();
   await dialog.locator('#h_acc').selectOption('a2');
   await dialog.getByRole('button', { name: 'Применить' }).click();
-  await expect(page.locator('#hlist')).not.toContainText('Кофе');
+  await expect(page.locator('#hlist [data-id=coffee]')).toHaveCount(0);
   await filters();
   await dialog.getByRole('button', { name: 'Сбросить' }).click();
   await expect(dialog.locator('#h_acc')).toHaveValue('');
-  await expect(page.locator('#hlist')).not.toContainText('Кофе');
+  await expect(page.locator('#hlist [data-id=coffee]')).toHaveCount(0);
   await page.goBack();
   await expect(dialog).toBeHidden();
-  await expect(page.locator('#hlist')).not.toContainText('Кофе');
+  await expect(page.locator('#hlist [data-id=coffee]')).toHaveCount(0);
   await expect(page.locator('#h_q')).toHaveValue('Кофе');
   await filters();
   await expect(dialog.locator('#h_acc')).toHaveValue('a2');
   await dialog.getByRole('button', { name: 'Сбросить' }).click();
   await dialog.getByRole('button', { name: 'Применить' }).click();
   await expect(page.locator('#h_q')).toHaveValue('Кофе');
-  await expect(page.locator('#hlist')).toContainText('Кофе');
+  await expect(page.locator('#hlist [data-id=coffee]')).toBeVisible();
 });
 
 test('Назад из вложенного окна возвращает в подраздел, затем в меню настроек', async ({ page }) => {
@@ -167,7 +167,7 @@ test('Назад из вложенного окна возвращает в по
   await expect(dialog.getByRole('heading', { name: 'Деньги и бюджет' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: /^Оформление/ })).toHaveCount(0);
   await dialog.locator('[data-a=curOpen]').click();
-  await expect(dialog.getByRole('heading', { name: 'Валюта', exact: true })).toBeVisible();
+  await expect(dialog.locator('#s_cur')).toBeVisible();
   await page.goBack();
   await expect(dialog.getByRole('heading', { name: 'Деньги и бюджет' })).toBeVisible();
   await page.goBack();
@@ -206,4 +206,30 @@ test('свёрнутые карты и все размеры монстрика 
       await expect(page.locator('[data-a=walletCards]')).toHaveAttribute('aria-expanded', 'false');
     }
   }
+});
+
+test('добавление и архивирование нулевой карты обновляют счётчик без изменения остатка', async ({ page }) => {
+  await standardWallet(page);
+  const balance=page.locator('.hero .big');
+  const before=await balance.innerText();
+  const toggle=page.locator('[data-a=walletCards]');
+  await expect(toggle).toContainText('2 карты');
+  await page.getByRole('button', {name:'Добавить карту'}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.locator('#a_name').fill('Новая тестовая карта');
+  await dialog.locator('#a_start').fill('0');
+  await dialog.getByRole('button', {name:'Сохранить',exact:true}).click();
+  await expect(toggle).toContainText('3 карты');
+  await expect(balance).toHaveText(before);
+  await toggle.click();
+  await page.locator('.hcard').filter({hasText:'Новая тестовая карта'}).click();
+  await dialog.getByRole('button',{name:'Настройки',exact:true}).click();
+  await dialog.locator('[data-a=askDel]').click();
+  await dialog.getByRole('button',{name:'В архив',exact:true}).click();
+  await expect(toggle).toContainText('2 карты');
+  await expect(page.locator('.hcard')).toHaveCount(2);
+  await expect(balance).toHaveText(before);
+  const archived=await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).accounts
+    .find(account => account.name === 'Новая тестовая карта').archived);
+  expect(archived).toBeTruthy();
 });

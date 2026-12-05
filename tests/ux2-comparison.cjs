@@ -42,14 +42,34 @@ const scenes = {
     await page.locator('#h_acc').selectOption('foreign');
   },
   settings: async page => { await page.locator('.top [data-a=settings]').click(); },
-  appearance: async (page, next) => {
-    await scenes.settings(page);
-    await page.locator(next ? '[data-a=settingsPage][data-v=look]' : '.ux-settings[data-k=look] > summary').click();
+  'debt-overview': async (page, next) => {
+    await page.locator('.ux-account-row[data-acc=debt] '+(next ? '.row' : '[data-a=accountDetails]')).click();
   },
-  backup: async (page, next) => {
-    await scenes.settings(page);
-    await page.locator(next ? '[data-a=settingsPage][data-v=backup]' : '.ux-settings[data-k=backup] > summary').click();
+  'account-overview': async (page, next) => {
+    await scenes.cards(page, next);
+    await page.locator('.hcard[data-id=foreign]').click();
   },
+  'budget-help': async page => {
+    await page.locator('.home-detail-link').click();
+    await page.locator('#ov [data-a=planOpen]').click();
+  },
+};
+
+const settingsSections = {
+  money: 'Деньги и бюджет', planning: 'Планирование', categories: 'Категории и шаблоны',
+  reminders: 'Напоминания', look: 'Оформление', backup: 'Синхронизация и копии',
+  import: 'Импорт и экспорт', help: 'Помощь', about: 'О приложении', erase: 'Удаление данных',
+};
+for (const id of Object.keys(settingsSections)) {
+  scenes['settings-'+id] = async (page, next) => {
+    await scenes.settings(page);
+    await page.locator(next ? '[data-a=settingsPage][data-v='+id+']' : '.ux-settings[data-k='+id+'] > summary').click();
+  };
+}
+const labels={
+  wallet:'Кошелёк со свёрнутыми картами', cards:'Кошелёк с раскрытыми картами', accounts:'Счета, копилки и долги',
+  overview:'Обзор копилки', edit:'Редактирование копилки', filters:'Фильтры истории', settings:'Меню настроек',
+  'account-overview':'Обзор карты', 'debt-overview':'Обзор долга', 'budget-help':'Подсказка о бюджете',
 };
 
 async function capture(browser, root, side) {
@@ -91,7 +111,7 @@ async function capture(browser, root, side) {
     const rows = [];
     for (const size of ['320x480', '320x568', '390x844']) {
       for (const name of Object.keys(scenes)) {
-        rows.push(`<details><summary>${size} · ${name}</summary><div><img loading="lazy" src="before/${size}-${name}.png" alt="До"><img loading="lazy" src="after/${size}-${name}.png" alt="После"></div></details>`);
+        rows.push(`<details><summary>${size} · ${labels[name]||settingsSections[name.slice(9)]}</summary><div><img loading="lazy" src="before/${size}-${name}.png" alt="До"><img loading="lazy" src="after/${size}-${name}.png" alt="После"></div></details>`);
       }
     }
     await writeFile(resolve(output, 'comparison.html'), '<!doctype html><html lang="ru"><meta charset="utf-8"><title>Schitalochka UX 2.0: до и после</title><style>body{background:#181028;color:white;font:16px system-ui;margin:1rem}div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}img{width:100%;max-width:390px}summary{cursor:pointer;padding:.5rem}</style><h1>Schitalochka UX 2.0</h1><p>До слева, после справа.</p>'+rows.join('')+'</html>');

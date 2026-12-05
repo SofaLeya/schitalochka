@@ -33,7 +33,7 @@ test('приложение открывается без ошибок в кон�
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   await page.goto('/index.html');
-  await expect(page.locator('h1')).toContainText('считалОчка');
+  await expect(page.locator('h1')).toHaveText('Кошелёк');
   expect(errs).toEqual([]);
 });
 
@@ -118,6 +118,7 @@ test('настройки открываются, крупный текст вк�
   await start(page);
   await page.click('[data-a=settings]');
   await expect(page.getByText('Настройки').first()).toBeVisible();
+  await page.locator('.ux-settings[data-k=look] > summary').click();
   await page.click('[data-a=optBig]');
   await expect(page.locator('html')).toHaveClass(/bigtext/);
 });
@@ -305,6 +306,7 @@ test('валюта: можно выбрать основную, значок м�
   await page.route(/currency-api/, r => r.fulfill({contentType:'application/json',body:JSON.stringify({date:'2026-11-16',gel:{rub:30},rub:{gel:1/30}})}));
   await start(page, errs);
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-k=money] > summary').click();
   await page.click('[data-a=curOpen]');
   await page.selectOption('#s_cur', 'GEL');
   await page.click('#ov [data-a=close]');
@@ -333,6 +335,7 @@ test('валюта: счёт в другой валюте, трата с нег�
   await page.fill('#a_start', '100');
   await page.locator('#fm button[type=submit]').click();
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-k=money] > summary').click();
   await page.click('[data-a=curOpen]');
   await page.fill('#mr_GEL', '30');
   await page.click('[data-a=curSave]');
@@ -379,6 +382,7 @@ test('валюта: курс подтягивается из интернета'
   await expect(page.locator('.hero .hcard:has-text("Лари")')).toContainText('10 ₾');
   await expect.poll(() => heroNumber(page)).toBe(20400);
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-k=money] > summary').click();
   await page.click('[data-a=curOpen]');
   await expect(page.locator('#ov')).toContainText('курс из интернета');
 });
@@ -479,6 +483,7 @@ test('карты: вторая карта в долларах «на жизнь�
   await page.fill('#a_start', '50');
   await page.locator('#fm button[type=submit]').click();
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-k=money] > summary').click();
   await page.click('[data-a=curOpen]');
   await page.fill('#mr_USD', '100');
   await page.click('[data-a=curSave]');
@@ -851,6 +856,7 @@ test('карты в "Чем оплачено" выше копилок; свое�
   expect(names.findIndex(t => t.startsWith('ОТП'))).toBeLessThan(names.findIndex(t => t.startsWith('Копилка А')));
   await page.click('[data-a=close]');
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-k=categories] > summary').click();
   await page.locator('#ov summary', { hasText: 'Мои категории' }).click();
   await page.click('[data-a=ccIco][data-id=c_x]');
   await page.click('[data-a=ccIcoSet][data-v="🛋️"]');
@@ -880,6 +886,7 @@ test('нерегулярный доход: на сколько дней хват
   await page.click('#ov [data-a=close]');
   // правило 10% и подушка - через мастер в настройках
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-k=planning] > summary').click();
   await page.locator('#ov summary', { hasText: 'Нерегулярный доход' }).click();
   await page.click('[data-a=irrWiz][data-v="1"]');
   await page.selectOption('#pct_acc', 'cu');
@@ -961,6 +968,7 @@ test('нерегулярный доход: мне должны, сам себе 
   // налог и сам себе зарплата - через мастер
   await page.evaluate(() => { const o = document.querySelector('#ov [data-a=close]'); if (o) o.click(); });
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-k=planning] > summary').click();
   await page.locator('#ov summary', { hasText: 'Нерегулярный доход' }).click();
   await page.click('[data-a=irrWiz][data-v="1"]');
   await page.click('[data-a=taxQuick]');
@@ -1216,6 +1224,7 @@ test('производственный календарь: загрузка на
   await page.route(/isdayoff\.ru/, r => r.fulfill({ contentType: 'text/plain', body: str, headers: { 'access-control-allow-origin': '*' } }));
   await start(page, errs);
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-k=planning] > summary').click();
   await page.locator('#ov summary', { hasText: 'График поступлений' }).click();
   await page.locator('#ov summary', { hasText: 'Производственный календарь' }).click();
   await page.click(`[data-a=calLoad][data-v="${y}"]`);
@@ -1266,6 +1275,7 @@ test('отпуск из настроек: сохранение, примерны
   });
   await page.reload();
   await page.click('[data-a=settings]');
+  await page.locator('.ux-settings[data-k=planning] > summary').click();
   await page.locator('#ov summary', { hasText: 'Отпуск и больничный' }).click();
   await page.fill('#pr_f', '2027-06-14');
   await page.fill('#pr_t', '2027-06-20');
@@ -1376,6 +1386,7 @@ test('архив: закрытие карты, долга и копилки со
   expect(before.life).toBe(600);
   expect(before.balance).toBe(19000);
   await page.locator('.hero .hcard', {hasText:'Закрываемая карта'}).click();
+  await page.getByRole('button', {name:'Настройки', exact:true}).and(page.locator('#ov button')).click();
   await page.click('[data-a=askDel]');
   await page.click('[data-a=delAcc]');
   await expect(page.locator('#ov .sheet')).toBeHidden();

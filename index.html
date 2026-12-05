@@ -1061,6 +1061,10 @@ button.mbox{padding:0;border:0;background:none;-webkit-tap-highlight-color:trans
 .ux-value{font-size:clamp(24px,8vw,36px);line-height:1.15;overflow-wrap:anywhere}
 #hlist .row{min-height:44px}
 .ux-allocation{width:100%;height:8px;display:block;accent-color:var(--accent);margin-bottom:8px}
+.ux-settings-list>details>summary{display:flex;align-items:center;gap:8px;min-height:48px}
+.ux-settings-list>details .hb{display:grid;gap:8px}
+.ux-motion-off :is(.monster,.onbpic,#pvbox) *, .ux-motion-off.firstrec .tabs .plus{animation:none!important;transition:none!important}
+#ob_btns:has([data-v=simple]){display:grid;grid-template-columns:1fr}
 </style>
 
 <div id="app"></div>
@@ -4508,7 +4512,7 @@ function trickTick(){
   try{
     if(document.hidden||Date.now()<TRICK.next)return;
     TRICK.next=Date.now()+25000+Math.random()*35000;
-    if(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+    if(motionOff()||(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches))return;
     if(document.querySelector('#ov .sheet'))return;
     var svg=document.querySelector('.card.monster .mbox svg');if(!svg||svg.classList.contains('lying'))return;
     var trk=svg.querySelector('.trk');if(!trk||trk.getAttribute('class')!=='trk')return;
@@ -4568,7 +4572,7 @@ function petSheet(){
   if(sh.tab==='view')sh.tab='bg';var tabs=[['kind','Монстрик'],['outfit','Наряд'],['bg','Фон'],['col','Цвета']];
   var pv=PSIZES.filter(function(x){return x.id===d.size})[0]||PSIZES[1];
   openSheet('<h3>Твой монстрик</h3><form id="fm" class="f" style="gap:12px" autocomplete="off">'+
-   '<div class="pstick"><div style="display:flex;gap:12px;align-items:center"><span id="pvbox" style="flex:none;width:92px;height:92px;border-radius:16px;overflow:hidden;position:relative;display:block"><span id="pvbg" style="position:absolute;inset:0;display:block;opacity:'+((d.bgo==null?100:d.bgo)/100)+'">'+bgHtml(d.bg,curImg,SCENE)+'</span>'+'<span id="pvm" style="position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center">'+monster('happy',88,d.kind,undefined,undefined,look)+'</span></span><div class="f" style="flex:1;min-width:0;gap:4px"><label for="p_name" class="fine" style="font-weight:600">👾 Имя монстрика</label><input id="p_name" maxlength="20" value="'+esc(d.name)+'" placeholder="Например, Копейка"><label for="pu_name" class="fine" style="font-weight:600;margin-top:4px">🙂 Твоё имя</label><input id="pu_name" maxlength="20" value="'+esc(d.uname==null?uName():d.uname)+'" placeholder="Необязательно"></div></div><button type="button" class="fine" data-a="petHide" style="align-self:flex-start;text-decoration:underline;padding:2px 0">Убрать монстрика с главной</button>'+(lockIt?'<span class="fine" style="color:var(--accent);font-weight:600">'+esc(lockIt.name)+': '+esc(itemLock(lockIt))+'. Пока можно только примерить, сохранить нельзя.</span>':'')+'</div>'+
+   '<div class="pstick"><div style="display:flex;gap:12px;align-items:center"><span id="pvbox" style="flex:none;width:112px;height:112px;border-radius:16px;overflow:hidden;position:relative;display:block"><span id="pvbg" style="position:absolute;inset:0;display:block;opacity:'+((d.bgo==null?100:d.bgo)/100)+'">'+bgHtml(d.bg,curImg,SCENE)+'</span>'+'<span id="pvm" style="position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center">'+monster('happy',106,d.kind,undefined,undefined,look)+'</span></span><div class="f" style="flex:1;min-width:0;gap:4px"><label for="p_name" class="fine" style="font-weight:600">👾 Имя монстрика</label><input id="p_name" maxlength="20" value="'+esc(d.name)+'" placeholder="Например, Копейка"><label for="pu_name" class="fine" style="font-weight:600;margin-top:4px">🙂 Твоё имя</label><input id="pu_name" maxlength="20" value="'+esc(d.uname==null?uName():d.uname)+'" placeholder="Необязательно"></div></div><button type="button" class="fine" data-a="petHide" style="align-self:flex-start;text-decoration:underline;padding:2px 0">Убрать монстрика с главной</button>'+(lockIt?'<span class="fine" style="color:var(--accent);font-weight:600">'+esc(lockIt.name)+': '+esc(itemLock(lockIt))+'. Пока можно только примерить, сохранить нельзя.</span>':'')+'</div>'+
    '<div class="ptabs" role="tablist">'+tabs.map(function(t){return '<button type="button" role="tab" class="'+(sh.tab===t[0]?'on':'')+'" data-a="petTab" data-v="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>'+
    body+
    '<div class="btns" style="position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom,0px));background:var(--bg);padding:10px 0 calc(8px + env(safe-area-inset-bottom,0px));margin-bottom:calc(-8px - env(safe-area-inset-bottom,0px))"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn"'+(lockIt?' disabled style="opacity:.45"':'')+'>Сохранить</button></div></form>');
@@ -5291,7 +5295,7 @@ function pet3d(px,lv){
   return '<div class="fl2"><div class="fs">'+monster('joy',px,null,lv,'')+'</div><div class="fb">'+ball+'</div></div>'}
 function petFloat(st,txt,cls,delay){if(!st)return;setTimeout(function(){var h=document.createElement('span');h.className='rxh'+(cls?' '+cls:'');h.textContent=txt;st.appendChild(h);setTimeout(function(){if(h.parentNode)h.parentNode.removeChild(h)},1200)},delay||0)}
 function petReact(b,hug){
-  if(b._rx)return;var st0=b.closest('.mstage'),sl=b.querySelector('svg.lying'),now=Date.now(),cls,dur=1150,fl=[];
+  if(motionOff()||b._rx)return;var st0=b.closest('.mstage'),sl=b.querySelector('svg.lying'),now=Date.now(),cls,dur=1150,fl=[];
   window._tapT=(window._tapT||[]).filter(function(t){return now-t<5000});window._tapT.push(now);
   if(sl){cls='rx1';fl=[[['Zz','Хр-р...','Ещё 5 минуточек...','М-м?'][Math.floor(Math.random()*4)],'w']]}
   else if(hug){cls='rx9';dur=1350;fl=[['♥',''],['♥','l',150],['♥','r',300],['Обнимашки!','w',200]]}
@@ -6271,7 +6275,7 @@ function clmvSave(scope){
 }
 /* ---------- знакомство ---------- */
 /* знакомство: монстрик сам ведёт по шагам и реагирует на ввод */
-var ONB_T=['Привет!','Деньги на карте','План на день','Твой монстрик'];
+var ONB_T=['Что хочется делать?','Деньги на карте','План на день','Твой монстрик'];
 function onbSay(){var d=sh.d,st=sh.step,b=num(d.bal),l=num(d.lim),m=MONS.filter(function(x){return x.id===d.kind})[0]||MONS[0];
   if(st===1)return ['happy','Привет! Я монстрик. Ты записываешь траты, а я считаю, сколько можно тратить в день, и подбадриваю. Всё хранится только в этом телефоне.'];
   if(st===2)return b>0?['happy','Запомнил: '+money(b)+'. От этой суммы и буду считать.']:['think','Сколько сейчас денег на основной карте? Только на жизнь, без копилок. Другие карты, в том числе в другой валюте, добавишь потом через карандашик у суммы.'];
@@ -6291,14 +6295,14 @@ function onbSheet(){
   if(st===2)body='<div class="f"><label for="ob_cur">Валюта</label><select id="ob_cur">'+curOpts(baseCur())+'</select></div><div class="f"><label for="ob_bal">Денег на карте, '+sym()+'</label><input id="ob_bal" inputmode="decimal" value="'+esc(d.bal)+'" placeholder="Например, 15000"></div>';
   else if(st===3)body='<div class="f"><label>Как приходят деньги?</label><div class="seg" style="display:flex;gap:8px"><button type="button" class="btn sm'+(d.irr?' ghost':'')+'" data-a="onbIrr" data-v="0">По числам</button><button type="button" class="btn sm'+(d.irr?'':' ghost')+'" data-a="onbIrr" data-v="1">Как придётся</button></div><span class="fine">«Как придётся» - смены, почасовая, фриланс. Тогда покажу, на сколько дней хватит денег.</span></div><div class="f"><label for="ob_lim">Тратить в день, '+sym()+'</label><input id="ob_lim" inputmode="decimal" value="'+esc(d.lim)+'" placeholder="Можно пропустить"></div>';
   else if(st===4)body='<div class="mgrid onbgrid">'+monsVisible(d.kind).map(function(m){return '<button type="button" class="mopt'+(d.kind===m.id?' on':'')+'" data-a="onbPet" data-v="'+m.id+'" aria-pressed="'+(d.kind===m.id)+'"><span class="onbmini">'+monster('happy',52,m.id,0,'',{acc:[]})+'</span><span class="fine">'+m.name+'</span></button>'}).join('')+'</div><div class="f"><label for="ob_name">Имя монстрика</label><input id="ob_name" maxlength="20" value="'+esc(d.name)+'" placeholder="Копейка"></div>';
-  var btn=st===1?'<button type="button" class="btn ghost" data-a="onbSkip">Сначала посмотрю примеры</button><button type="button" class="btn" data-a="onbNext">Привет! Дальше</button>'
+  var btn=st===1?'<button type="button" class="btn" data-a="onbGoal" data-v="simple">Просто следить за тратами</button><button type="button" class="btn ghost" data-a="onbNext" data-v="full">Планировать бюджет</button><button type="button" class="btn ghost" data-a="onbSkip">Пока просто посмотреть</button>'
     :'<button type="button" class="btn ghost" data-a="onbBack">Назад</button>'+(st<n?'<button type="button" class="btn" data-a="onbNext">'+(st===3&&!(num(d.lim)>0)?'Пропустить':'Дальше')+'</button>':'<button type="button" class="btn" data-a="onbGo">Начать</button>');
   openSheet(dots+'<h3 class="onbh">'+ONB_T[st-1]+'</h3><div class="onbm" id="ob_mon">'+onbMon()+'</div>'+body+'<div class="btns" id="ob_btns">'+btn+'</div>');
   if(st===4){try{document.documentElement.setAttribute('data-pet',d.kind);paintBars()}catch(e){}}
   var f=document.querySelector('#ov .sheet input');if(f&&st<4)setTimeout(function(){try{f.focus()}catch(e){}},250)}
 function onbRead(){var d=sh.d,g=function(i){var e=document.getElementById(i);return e?e.value:null};
   if(g('ob_bal')!==null)d.bal=g('ob_bal');if(g('ob_lim')!==null)d.lim=g('ob_lim');if(g('ob_name')!==null)d.name=g('ob_name')}
-function onbFinish(){onbRead();var d=sh.d,ob=num(d.bal),ol=num(d.lim);
+function onbFinish(){onbRead();var d=sh.d,ob=num(d.bal),ol=num(d.lim);if(d.mode)S.simple=d.mode==='simple';
   S.entries=S.entries.filter(function(e){return !e.demo});S.recur=(S.recur||[]).filter(function(e){return !e.demo});S.incomes=(S.incomes||[]).filter(function(e){return !e.demo});S.start=0;if(S.accounts[0]&&S.accounts[0].demoStart)S.accounts[0].start=0;dropDemoAccs();S.demo=false;
   var om=S.accounts.filter(function(x){return x.type==='main'})[0];if(om){delete om.demoStart;if(isFinite(ob))addAdj(om,ob-accBal(om))}if(ol>0)S.dayLimit=ol;
   S.pet=Object.assign({},S.pet||{},{kind:d.kind||'fluff',name:String(d.name||'').trim().slice(0,20)});if(d.irr)S.irreg=true;S.onbAt=petDay();S.setup=1;S.onb=1;S.seenVer=APP_VER;save();closeSheet();render();toast('Готово! Нажми "+" и запиши первую трату')}
@@ -6393,7 +6397,7 @@ function viewAn(){
   var section;
   if(analysisSection==='categories')section=categories;
   else if(analysisSection==='trend')section=dayCard+monthsCard()+habitsCard(me,upto);
-  else section='<section class="card"><h2>Все расходы</h2><strong class="ux-value">'+money(sumNet(me,LKa))+'</strong><p class="fine">Из них на повседневную жизнь · '+money(lifeNetL(life(me),LKa))+'</p></section>'+
+  else section='<section class="card"><h2>Все расходы</h2><strong class="ux-value">'+money(sumNet(me,LKa))+'</strong><p class="fine">Из них на повседневную жизнь · '+money(lifeNetL(me,LKa))+'</p></section>'+
     reviewCard()+(dayLimit()>0&&vym<=T.slice(0,7)?'':lifeCard(me,n))+outCard(me)+habitsCard(me,upto);
   return heading+section+
    '<div class="card" style="padding:10px 12px;gap:8px"><div class="row"><h2 class="grow" style="display:flex;align-items:center;gap:8px">📤 Выгрузка '+tipBtn('ex')+'</h2><button class="btn sm" style="flex:none" data-a="export">Для ИИ</button><button class="btn ghost sm" style="flex:none" data-a="csvOpen">CSV</button></div>'+tipBox('ex','Текст для разбора в чате с ИИ или таблица для Excel за любой период.')+'</div>';
@@ -7230,7 +7234,7 @@ function topBtns(){return '<span style="margin-left:auto"></span>'+'<button clas
 function render(){try{document.documentElement.classList.toggle('firstrec',!S.demo&&!S.entries.some(function(x){return !x.demo}))}catch(e){}
   syncCats();
   try{document.documentElement.classList.add('cheer') /* оформление одинаковое в любом режиме */}catch(e){}
-  applyPetTheme();
+  applyPetTheme();motionApply();
   if(S.simple&&(tab==='plan'||tab==='game'))tab='home';
   if(tab==='game')tab='home';
   /* пока рисуется экран, данные не меняются: план считаем один раз, а не на каждую запись (иначе с годом истории главная тормозит) */
@@ -9308,50 +9312,51 @@ function settingsSheet(){
   var json=JSON.stringify(S),pi=planInfo();
   var was={};try{document.querySelectorAll('#ov details[data-k]').forEach(function(d){if(d.open)was[d.getAttribute('data-k')]=1})}catch(e){}
   var dk=0;function det(title,body,sub){var k='s'+(dk++);return '<details data-k="'+k+'"'+(was[k]||(window._ccOpen&&title.indexOf('Мои категории')>=0)?' open':'')+'><summary><span class="st">'+title+(sub?'<span class="ss">'+sub+'</span>':'')+'</span></summary><div class="hb">'+body+'</div></details>'}
-  function grp(t){return '<div class="sgrp">'+t+'</div>'}
+  function section(id,title,detail,body){
+    return '<details class="ux-settings" name="settings-section" data-k="'+id+'"'+(was[id]||(id==='erase'&&sh.confirm)?' open':'')+'><summary><span class="st">'+title+(detail?'<span class="ss">'+detail+'</span>':'')+'</span></summary><div class="hb">'+body+'</div></details>';
+  }
   var tgOn=false;try{var tc=window.TGBK&&TGBK.cfg();tgOn=!!(tc&&tc.token&&tc.chat)}catch(e){}
   var bkHtml='<p class="fine" style="margin:0">'+(S.lastBackup?'Последний файл: '+dlabel(S.lastBackup)+'.':'Файл ещё не сохраняли.')+' Храни его в надёжном месте.</p>'+
       '<div class="btns"><button type="button" class="btn" data-a="dlBackup">Сохранить файл</button><button type="button" class="btn ghost" data-a="copyBackup">Копировать текст</button></div><textarea id="s_out" readonly style="position:absolute;left:-9999px;height:1px">'+esc(json)+'</textarea><p class="fine" id="s_msg0" hidden></p>'+
       '<label for="s_file" style="font-weight:700;margin-top:6px">Восстановить из файла</label><input id="s_file" type="file" accept=".json,.txt,application/json,text/plain"><p class="fine" id="s_msg" hidden></p>'+
       '<label for="s_in" style="font-weight:700">Или из текста</label><textarea id="s_in" placeholder="Вставь сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="restore">Восстановить</button></div>'+
       '<p class="fine" style="margin:0">Копия возвращает всё: записи, копилки, план, монстрика. Записи, сделанные после копии, остаются.</p>';
-  openSheet('<h3>Настройки</h3>'+
-   '<form id="fm" class="f" style="gap:14px" autocomplete="off"></form>'+
-   grp('Деньги')+
-   '<div class="srow"><div class="grow"><b>🎯 План трат на день</b><span class="ss">'+(pi.v?money(pi.v)+' в день, '+PLANSRC[pi.src]:'пока не задан')+'</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="planOpen">'+(pi.v?'Изменить':'Задать')+'</button></div>'+
-   '<div class="srow"><div class="grow"><b>💱 Валюта</b><span class="ss">'+esc(sym()+' · '+CUR[baseCur()][1])+(fxCurs().length?', ещё '+fxCurs().map(function(c){return sym(c)}).join(' '):'')+'</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="curOpen">Изменить</button></div>'+
-   '<div class="help f" style="gap:8px">'+det('🗓️ График поступлений',incomeCalendarSettings()+det('📅 Производственный календарь',calSetHtml(),calNeed().length?'нужно загрузить на '+calNeed().join(', '):'есть на '+Object.keys(calYears()).sort().slice(-1)[0]),hasIncomeSchedule()?configuredIncomeRoots().length+' источника дохода':payDays().length?payDays().join(' и ')+' числа':S.irreg?'без фиксированных дат':'не задан')+
+  openSheet('<h3>Настройки</h3><form id="fm" hidden></form><div class="help f ux-settings-list">'+
+   section('money','Деньги и бюджет','Валюта и режим',
+        '<div class="srow"><div class="grow"><b>🎯 План трат на день</b><span class="ss">'+(pi.v?money(pi.v)+' в день, '+PLANSRC[pi.src]:'пока не задан')+'</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="planOpen">'+(pi.v?'Изменить':'Задать')+'</button></div>'+
+   '<div class="srow"><div class="grow"><b>💱 Валюта</b><span class="ss">'+esc(sym()+' · '+CUR[baseCur()][1])+(fxCurs().length?', ещё '+fxCurs().map(function(c){return sym(c)}).join(' '):'')+'</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="curOpen">Изменить</button></div>'+modeSwitch())+
+   section('planning','Планирование','Доходы, календарь и отпуска',
+     det('🗓️ График поступлений',incomeCalendarSettings()+det('📅 Производственный календарь',calSetHtml(),calNeed().length?'нужно загрузить на '+calNeed().join(', '):'есть на '+Object.keys(calYears()).sort().slice(-1)[0]),hasIncomeSchedule()?configuredIncomeRoots().length+' источника дохода':payDays().length?payDays().join(' и ')+' числа':S.irreg?'без фиксированных дат':'не задан')+
 
     det('💸 Нерегулярный доход',irrSetHtml(),S.irreg?'включён':'смены, почасовая, фриланс')+
     det('🌴 Отпуск и больничный',perSetHtml()+
       '<label class="chk" style="margin-top:10px"><input type="checkbox" data-a="toggleHideVacSet" '+(S.ui&&S.ui.hideVacations?'checked':'')+'> Скрыть вкладку «Отпуска» в Платежах</label>'+
-      '<p class="fine">Снять галочку — снова показать вкладку. Старые отпуск/больничный в настройках работают как раньше.</p>',(S.periods||[]).some(function(p){return p.to>=T})?'отмечено':'отметить, чтобы прикинуть суммы')+
-    det('🔁 Регулярные траты',tplListHtml(),tpls().length?tpls().length+' '+plw(tpls().length,'напоминание','напоминания','напоминаний'):'напомнят записать, например продукты раз в неделю')+
-    det('🏷️ Мои категории',(S.ccats.length?'<div class="list">'+S.ccats.map(function(c){return '<div class="row"><button type="button" data-a="ccIco" data-id="'+c.id+'" aria-label="Выбрать картинку" style="background:none;border:0;padding:0;cursor:pointer;flex:none">'+cdot(c)+'</button>'+'<div class="grow t" style="overflow-wrap:normal;word-break:normal">'+esc(c.name)+(c.inc?' <span class="fine">· доход</span>':'')+'</div><button type="button" class="btn ghost sm" style="flex:none;padding:7px 10px" data-a="ccRen" data-id="'+c.id+'" aria-label="Переименовать">✎</button><button type="button" class="btn danger sm" style="flex:none;padding:7px 10px" data-a="ccDel" data-id="'+c.id+'" aria-label="Удалить">✕</button></div>'}).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет. Можно добавить здесь или при записи траты или дохода.</p>')+(S.ccats.length?'<p class="fine" style="margin:0">Нажми на значок, чтобы выбрать картинку.</p>':'')+'<button type="button" class="btn ghost" data-a="ccAdd">＋ Категория трат</button><button type="button" class="btn ghost" data-a="ccAddI">＋ Категория дохода</button>',S.ccats.length?S.ccats.length+' своих':'свои категории трат и доходов')+
-   '</div>'+
-   grp('Вид')+viewBlock()+remBlock()+
-   (S.nopet?'':'<div class="srow"><div class="grow"><b>👾 Монстрик</b><span class="ss">'+esc(petName())+': сменить, имя, размер, фон</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="petPick">Открыть</button></div>')+
-   grp('Данные')+
-   '<div class="help f" style="gap:8px">'+
-    det('☁️ Копии и синхронизация',
+      '<p class="fine">Снять галочку — снова показать вкладку. Старые отпуск/больничный в настройках работают как раньше.</p>',(S.periods||[]).some(function(p){return p.to>=T})?'отмечено':'отметить, чтобы прикинуть суммы'))+
+   section('categories','Категории и шаблоны','Свои категории и частые записи',
+     det('🔁 Регулярные траты',tplListHtml(),tpls().length?tpls().length+' '+plw(tpls().length,'напоминание','напоминания','напоминаний'):'напомнят записать, например продукты раз в неделю')+
+    det('🏷️ Мои категории',(S.ccats.length?'<div class="list">'+S.ccats.map(function(c){return '<div class="row"><button type="button" data-a="ccIco" data-id="'+c.id+'" aria-label="Выбрать картинку" style="background:none;border:0;padding:0;cursor:pointer;flex:none">'+cdot(c)+'</button>'+'<div class="grow t" style="overflow-wrap:normal;word-break:normal">'+esc(c.name)+(c.inc?' <span class="fine">· доход</span>':'')+'</div><button type="button" class="btn ghost sm" style="flex:none;padding:7px 10px" data-a="ccRen" data-id="'+c.id+'" aria-label="Переименовать">✎</button><button type="button" class="btn danger sm" style="flex:none;padding:7px 10px" data-a="ccDel" data-id="'+c.id+'" aria-label="Удалить">✕</button></div>'}).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет. Можно добавить здесь или при записи траты или дохода.</p>')+(S.ccats.length?'<p class="fine" style="margin:0">Нажми на значок, чтобы выбрать картинку.</p>':'')+'<button type="button" class="btn ghost" data-a="ccAdd">＋ Категория трат</button><button type="button" class="btn ghost" data-a="ccAddI">＋ Категория дохода</button>',S.ccats.length?S.ccats.length+' своих':'свои категории трат и доходов'))+
+   section('reminders','Напоминания','',remBlock())+
+   section('look','Оформление','Темы, монстрик и текст',viewBlock()+motionBlock()+
+     (S.nopet?'':'<div class="srow"><div class="grow"><b>👾 Монстрик</b><span class="ss">'+esc(petName())+': сменить, имя, размер, фон</span></div><button type="button" class="btn ghost sm" style="flex:none" data-a="petPick">Открыть</button></div>'))+
+   section('backup','Синхронизация и копии',ydOn()?cloudName()+' подключён':S.lastBackup?'Последний файл · '+dlabel(S.lastBackup):'Файл ещё не сохраняли',
+     (
       '<p class="fine" style="margin:0">Лучше всего облако (Яндекс Диск или Google Диск): копии делаются сами. Нет облака - скачай файл на устройство.</p>'+
       det('Синхронизация: '+(ydOn()?cloudName()+' ✅':'Яндекс Диск'+(GD.cid?' или Google Диск':'')),'<div id="yd_box">'+ydPanel()+'</div>')+
       det('Скачать файл на устройство',bkHtml)+
       '<div style="display:flex;align-items:center;gap:12px"><span class="fine" style="flex:1">Есть ещё автокопии в браузере и копии в Телеграм - нажми на звёздочку.</span><button type="button" class="ibtn" style="width:40px;height:40px;border-color:var(--accent);color:var(--accent);font:700 30px/1 Arial,sans-serif;padding-top:10px" data-a="tip" data-v="bk" aria-expanded="false" aria-label="Ещё способы">*</button></div>'+
       tipBox('bk','<div class="f" style="gap:10px">'+det('Автокопии в браузере','<p class="fine" style="margin:0">Снимок раз в день (10 дней) и перед каждым восстановлением. Если что-то пропало - верни нужный день.</p>'+snapHtml())+
-        det('Ещё способ: копии в Телеграм'+(tgOn?' ✅':''),'<div class="tgbk-box">'+(window.TGBK?TGBK.panel():'<p class="fine">Не загрузилось. Открой приложение с интернетом.</p>')+'</div>')+'</div>'),ydOn()?cloudName()+' подключён':(S.lastBackup?'последний файл '+dlabel(S.lastBackup):'копий ещё нет'))+
-    (tileBridge()?det('📱 Быстрый ввод на Android',androidQuickHtml(),'плитка «Новая трата»'):'')+
-    det('📥 Загрузить данные',
+        det('Ещё способ: копии в Телеграм'+(tgOn?' ✅':''),'<div class="tgbk-box">'+(window.TGBK?TGBK.panel():'<p class="fine">Не загрузилось. Открой приложение с интернетом.</p>')+'</div>')+'</div>')))+
+   section('import','Импорт и экспорт','Выписки, таблицы и выгрузка',
+     (
       det('Траты из таблицы','<p class="fine" style="margin:0">Своя таблица Excel (.xlsx, .xls) или CSV: нужны хотя бы дата и сумма. Покажу, что получилось, и дам всё проверить перед добавлением.</p><input id="s_xl" type="file" accept=".xlsx,.xls,.csv,.txt"><p class="fine" id="s_xlmsg" hidden></p>')+
       det('Выписка из банка','<p class="fine" style="margin:0">PDF из приложения банка: Альфа, Сбер, ВТБ, ОТП, Т-Банк. Можно несколько файлов. Перед добавлением покажу всё на проверку.</p><input id="s_bk" type="file" accept="application/pdf,.pdf" multiple><p class="fine" id="s_bkmsg" hidden></p>')+
       det('Загрузить готовый бюджет','<p class="fine" style="margin:0">Таблица Excel по шаблону (листы «Доходы», «Платежи», «Накопления», «Долги») или файл плана. Заменит только то, что есть в файле; записи и остатки копилок не тронет. Включит режим «Планирование». <button type="button" class="fine" style="text-decoration:underline" data-a="xlTpl">Скачать шаблон</button></p><button type="button" data-a="choosePlanFile" class="btn ghost sm" style="align-self:flex-start">Выбрать файл плана</button><details class="f" style="margin-top:8px"><summary class="fine">Или вставить JSON текстом</summary><textarea class="f" id="pl_text" rows="4" placeholder="Вставь содержимое JSON-файла"></textarea><button type="button" data-a="pastePlanJson" class="btn ghost sm">Загрузить JSON</button></details><p class="fine" id="pl_msg" hidden></p>')+
-      det('Записи из текста','<p class="fine" style="margin:0">Для данных из другого приложения (см. «Как пользоваться»). Дописывает к текущим, дублей не будет.</p><input id="s_afile" type="file" accept="*/*"><textarea id="s_add" placeholder="Или вставь текст сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="addRecs">Добавить</button></div><p class="fine" id="s_amsg" hidden></p>'),'выписка из банка, таблица Excel, план')+
-   '</div>'+
-   
-   '<div class="help">'+det('О приложении',AppUpdate.markup())+'</div>'+
-   ((location.protocol==='content:'||location.protocol==='file:')?'<p class="fine">Сейчас файл открыт напрямую из мессенджера или папки, данные могут потеряться. Открывай приложение по ссылке.</p>':'')+
-   (sh.confirm?'<div class="note bad" style="gap:8px"><b>Точно очистить всё?</b><span>Удалятся все записи, копилки, долги, план, платежи и регулярные траты на этом устройстве.'+(ydOn()?' Яндекс Диск отключится, а копия в нём останется.':'')+' На всякий случай приложение сохранит автокопию - её можно вернуть в «Автокопиях в браузере».</span><div class="btns"><button type="button" class="btn danger" data-a="wipe">Да, очистить всё</button><button type="button" class="btn ghost" data-a="noDel">Отмена</button></div></div>':'<button type="button" class="btn danger" data-a="askDel">Очистить всё</button>')+
-   '<button type="button" class="btn ghost" data-a="close">Закрыть</button>');
+      det('Записи из текста','<p class="fine" style="margin:0">Для данных из другого приложения (см. «Как пользоваться»). Дописывает к текущим, дублей не будет.</p><input id="s_afile" type="file" accept="*/*"><textarea id="s_add" placeholder="Или вставь текст сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="addRecs">Добавить</button></div><p class="fine" id="s_amsg" hidden></p>'))+'<div class="btns"><button class="btn ghost" data-a="csvOpen">CSV</button><button class="btn ghost" data-a="export">Для ИИ</button></div>')+
+   section('help','Помощь','',
+     '<button type="button" class="btn ghost" data-a="help">Как пользоваться</button>'+(tileBridge()?det('📱 Быстрый ввод на Android',androidQuickHtml(),'плитка «Новая трата»'):''))+
+   section('about','О приложении','',AppUpdate.markup()+((location.protocol==='content:'||location.protocol==='file:')?'<p class="fine">Сейчас файл открыт напрямую из мессенджера или папки, данные могут потеряться. Открывай приложение по ссылке.</p>':''))+
+   section('erase','Удаление данных','',(sh.confirm?'<div class="note bad" style="gap:8px"><b>Точно очистить всё?</b><span>Удалятся все записи, копилки, долги, план, платежи и регулярные траты на этом устройстве.'+(ydOn()?' Яндекс Диск отключится, а копия в нём останется.':'')+' На всякий случай приложение сохранит автокопию - её можно вернуть в «Автокопиях в браузере».</span><div class="btns"><button type="button" class="btn danger" data-a="wipe">Да, очистить всё</button><button type="button" class="btn ghost" data-a="noDel">Отмена</button></div></div>':'<button type="button" class="btn danger" data-a="askDel">Очистить всё</button>'))+
+   '</div><button type="button" class="btn ghost" data-a="close">Закрыть</button>');
 }
 // свои тёмные окна вместо системных белых prompt/confirm
 function uiAsk(msg,o){o=o||{};return new Promise(function(res){
@@ -9373,6 +9378,11 @@ function uiPrompt(msg,def){return uiAsk(msg,{input:true,def:def})}
 function undoSnap(sn,msg){toast(msg,false,function(){try{S=migrate(JSON.parse(sn));save();render();toast('Возвращено')}catch(e){}})}
 function bigOn(){try{return !!localStorage.getItem('sch-big')}catch(e){return false}}
 function bigApply(){try{document.documentElement.classList.toggle('bigtext',bigOn())}catch(e){}}
+function motionOff(){try{return localStorage.getItem('sch-motion')==='off'}catch(e){return false}}
+function motionApply(){document.documentElement.classList.toggle('ux-motion-off',motionOff())}
+function motionBlock(){
+  return '<div class="srow"><div class="grow"><b>Анимации монстрика</b><span class="ss">'+(motionOff()?'Отключены':'По настройкам устройства')+'</span></div><button type="button" class="btn ghost sm" data-a="optMotion">'+(motionOff()?'Включить':'Отключить')+'</button></div>';
+}
 function viewBlock(){return '<div class="srow"><div class="grow"><b>🔤 Крупный текст</b><span class="ss">буквы и кнопки побольше</span></div><button type="button" class="btn sm ghost" style="flex:none" data-a="optBig">'+(bigOn()?'Включён':'Выключен')+'</button></div>'}
 function onbMaybe(){if(!S.demo||S.setup||document.querySelector('#ov .sheet'))return;
   if(!S.seenVer){S.seenVer=APP_VER;saveLocal()}
@@ -9817,13 +9827,17 @@ document.addEventListener('click',function(ev){
   else if(a==='tipGo'){vym=T.slice(0,7);if(v==='cat'||v==='small'){hq='';hacc='';hsk='';hd=null;hfo=false;hf='e';hc=v==='cat'?(id||''):'';ha=v==='small'?'lt300':'';var tcm=vym.split('-');hfrom=vym+'-01';hto=vym+'-'+p2(dim(+tcm[0],+tcm[1]-1));tab='hist'}else tab='an';if(!NAV.tab){NAV.tab=true;navPush('tab')}window.scrollTo(0,0);render()}
   else if(a==='unameOk'){var ui=document.getElementById('un_in'),un=ui?ui.value.trim().slice(0,20):'';if(!un){if(ui)ui.focus();return}S.uname=un;S.unameAsked=1;save();render();toast('Приятно познакомиться, '+un+'!')}
   else if(a==='unameNo'){S.unameAsked=1;save();render();toast('Хорошо! Если передумаешь, имя можно указать в меню монстрика "сменить"')}
-  else if(a==='onbNext'){onbRead();sh.step++;onbSheet()}
+  else if((a==='onbNext'||a==='onbGoal')){onbRead();if(sh.step===1)sh.d.mode=v;sh.step++;onbSheet()}
   else if(a==='onbBack'){onbRead();sh.step--;onbSheet()}
   else if(a==='onbIrr'){onbRead();sh.d.irr=v==='1';onbSheet()}
   else if(a==='onbPet'){onbRead();sh.d.kind=v;sh.d.picked=1;onbSheet()}
   else if(a==='petHide'){S.nopet=true;save();closeSheet();render();toast('Скрыто. Вернуть можно яркой кнопкой вверху, рядом с "?"',false,function(){S.nopet=false;save();render()})}
   else if(a==='petShow'){S.nopet=false;save();render()}
   else if(a==='optBig'){var bg=!bigOn();try{localStorage.setItem('sch-big',bg?'1':'')}catch(e){}bigApply();settingsSheet()}
+  else if(a==='optMotion'){
+    try{if(motionOff())localStorage.removeItem('sch-motion');else localStorage.setItem('sch-motion','off')}catch(e){}
+    motionApply();settingsSheet();
+  }
   else if(a==='settings'){sh={confirm:false};settingsSheet()}
   else if(a==='splitDone'){var sx=S.entries.filter(function(e){return e.id===id})[0];if(sx){sh={sp:true,id:sx.id};
     openSheet('<h3>Сколько вернули?</h3><p class="fine">'+esc(sx.note||(CMAP[sx.cat]||CMAP.other).name)+' · трата '+money(sx.amt)+', ждали '+money(sx.split)+'</p><div class="f"><label for="f_spgot">Пришло, '+sym()+'</label><input id="f_spgot" inputmode="decimal" value="'+String(sx.split).replace('.',',')+'"><span class="fine">Можно больше или меньше, чем ждали.</span></div><p class="fine" id="f_sperr" hidden></p><div class="btns"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="button" class="btn" data-a="splitSave">Записать</button></div>')}}

@@ -8051,9 +8051,9 @@ function accountDetails(id){
     return e.type==='t'?(e.from===id||e.to===id):e.funding?e.funding.some(function(f){return f.acc===id}):accOf(e)===id;
   }).slice().sort(function(x,y){return y.date.localeCompare(x.date)}).slice(0,6);
   sh={accountDetails:id};
-  openSheet('<h3>'+esc(accName(a))+'</h3><div class="card"><span class="fine">Остаток</span><strong class="ux-value">'+mon(b,cur)+'</strong>'+
-    (goal?'<span class="fine">Цель '+mon(goal,cur)+'</span><div class="bar" role="progressbar" aria-label="Прогресс накопления" aria-valuenow="'+Math.round(pct)+'"><i style="width:'+pct+'%"></i></div>':'')+'</div>'+
-    (a.type==='save'||a.type==='debt'?'<div class="btns"><button type="button" class="btn" data-a="accountTransfer" data-id="'+esc(id)+'">Пополнить</button>'+
+  openSheet(uxSheetHeader(accName(a))+'<div class="card"><span class="fine">'+(a.type==='debt'&&b<0?'Текущий долг':'Остаток')+'</span><strong class="ux-value">'+mon(b,cur)+'</strong>'+
+    (goal>0?'<div class="row" style="gap:8px;align-items:baseline"><span class="grow fine">Цель '+mon(goal,cur)+'</span><b>'+Math.round(pct)+'%</b></div><div class="bar" role="progressbar" aria-label="Прогресс накопления" aria-valuenow="'+Math.round(pct)+'"><i style="width:'+pct+'%;background:var(--accent)"></i></div><span class="fine">'+(b>=goal?'Цель достигнута!':'Осталось накопить '+mon(goal-b,cur))+'</span>':'')+'</div>'+
+    (a.type==='save'||a.type==='debt'?'<div class="btns"><button type="button" class="btn" data-a="accountTransfer" data-id="'+esc(id)+'">'+(a.type==='debt'&&b<0?'Погасить долг':'Пополнить')+'</button>'+
       (a.type==='save'?'<button type="button" class="btn ghost" data-a="accountTransfer" data-v="out" data-id="'+esc(id)+'">Забрать</button>':'')+'</div>':'')+
     '<button type="button" class="btn ghost" data-a="editAcc" data-id="'+esc(id)+'">Настройки</button><section class="card"><h2>Последние операции</h2>'+
     (history.length?'<div class="list">'+history.map(function(e){return entryRow(e)}).join('')+'</div>':'<p class="fine">Операций пока нет</p>')+
@@ -9455,7 +9455,7 @@ function settingsSheet(){
       '<p class="fine" style="margin:0">Лучше всего облако (Яндекс Диск или Google Диск): копии делаются сами. Нет облака - скачай файл на устройство.</p>'+
       det('Синхронизация: '+(ydOn()?cloudName()+' ✅':'Яндекс Диск'+(GD.cid?' или Google Диск':'')),'<div id="yd_box">'+ydPanel()+'</div>')+
       det('Скачать файл на устройство',bkHtml)+
-      '<div style="display:flex;align-items:center;gap:12px"><span class="fine" style="flex:1">Есть ещё автокопии в браузере и копии в Телеграм - нажми на звёздочку.</span><button type="button" class="ibtn" style="width:40px;height:40px;border-color:var(--accent);color:var(--accent);font:700 30px/1 Arial,sans-serif;padding-top:10px" data-a="tip" data-v="bk" aria-expanded="false" aria-label="Ещё способы">*</button></div>'+
+      '<button type="button" class="btn ghost" style="display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;white-space:normal" data-a="tip" data-v="bk" aria-expanded="false" aria-controls="tip_bk"><span>Автокопии и копии в Telegram</span><span class="wallet-chevron" style="flex:none;transform:rotate(45deg)" aria-hidden="true"></span></button>'+
       tipBox('bk','<div class="f" style="gap:10px">'+det('Автокопии в браузере','<p class="fine" style="margin:0">Снимок раз в день (10 дней) и перед каждым восстановлением. Если что-то пропало - верни нужный день.</p>'+snapHtml())+
         det('Ещё способ: копии в Телеграм'+(tgOn?' ✅':''),'<div class="tgbk-box">'+(window.TGBK?TGBK.panel():'<p class="fine">Не загрузилось. Открой приложение с интернетом.</p>')+'</div>')+'</div>')));
    section('import','Импорт и экспорт','Выписки, таблицы и выгрузка',

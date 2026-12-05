@@ -1,6 +1,4 @@
 const { test, expect } = require('@playwright/test');
-const fs = require('fs');
-const path = require('path');
 
 const SYNTH_FN = `function synthScenario(){
   T='2027-03-15';S.rucal={};S.entries=[];S.ui={vacYear:2027};
@@ -148,9 +146,7 @@ test('A78-4: year filter + income month detail + Dec early January cash rows', a
   expect(r.fcTotal).toBeGreaterThan(0);
 });
 
-test('A78-5: no double salary cut; detail/totals consistent; UI year + detail sheets', async ({ page }) => {
-  const shotDir = path.join(__dirname, '..', 'test-results', 'a78-shots');
-  fs.mkdirSync(shotDir, { recursive: true });
+test('A78-5: no double salary cut; year selection and payout details stay consistent', async ({ page }) => {
   const logic = await probe(page, () => {
     synthScenario();
     S.periods = [S.periods.find(p => p.id === 'v2')];
@@ -177,23 +173,19 @@ test('A78-5: no double salary cut; detail/totals consistent; UI year + detail sh
   const balance = page.locator('.vac-balance').first();
   await expect(balance.locator('.vac-stat')).toHaveText('32');
   await expect(balance.getByText('Доступно 39 · в плане 7 дн.')).toBeVisible();
-  await page.screenshot({ path: path.join(shotDir, 'vac-summary-2027.png'), fullPage: true });
 
   const year = page.getByRole('group', { name: 'Год', exact: true });
   await year.getByRole('button', { name: '2028' }).click();
   await expect(year.getByRole('button', { name: '2028' })).toHaveClass('on');
   await expect(page.getByText('На этот год отпусков пока нет.')).toBeVisible();
-  await page.screenshot({ path: path.join(shotDir, 'vac-year-2028.png'), fullPage: true });
 
   await year.getByRole('button', { name: '2027' }).click();
   await page.locator('[data-a="vacMore"][data-id="v2"]').click();
   await expect(page.locator('#ov .vac-sheet')).toContainText('7 календ. дн. отдыха · 7 дн. из отпуска');
-  await page.screenshot({ path: path.join(shotDir, 'vac-detail.png') });
   await page.locator('#ov').getByRole('button', { name: 'Закрыть', exact: true }).click();
   await page.locator('[data-a="itab"][data-v="inc"]').click();
   await page.locator('[data-a="incMonthDetail"]').click();
   await expect(page.getByRole('heading', { name: 'Все выплаты' })).toBeVisible({ timeout: 5000 });
-  await page.screenshot({ path: path.join(shotDir, 'inc-detail.png') });
 
   expect(logic.charged).toBe(7);
   expect(logic.loss).toBeGreaterThan(0);

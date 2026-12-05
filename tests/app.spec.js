@@ -1025,13 +1025,13 @@ test('копилки: мешочек по умолчанию и своя кар�
     d.unameAsked = 1; localStorage.setItem('podkopka-v1', JSON.stringify(d));
   });
   await page.reload();
-  const row = page.locator('.row[data-acc=f1]');
+  const row = page.locator('.ux-account-row[data-acc=f1] .row');
   await expect(row).toContainText('💰');
   await row.click();
   await page.locator('#ov details.icod summary').click();
   await page.click('#ov .icob[data-e="🏖️"]');
   await page.locator('#fm button[type=submit]').click();
-  await expect(page.locator('.row[data-acc=f1]')).toContainText('🏖️');
+  await expect(page.locator('.ux-account-row[data-acc=f1] .row')).toContainText('🏖️');
   expect((await stored(page)).accounts.find(a => a.id === 'f1').ico).toBe('🏖️');
   expect(errs).toEqual([]);
 });

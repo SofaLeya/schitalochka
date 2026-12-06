@@ -281,36 +281,114 @@ async function changedPixels(page, first, second) {
   }, [first.toString('base64'), second.toString('base64')]);
 }
 
-test('Видимые пиксели каждого сказочного фона меняются во время сна', async ({ page }) => {
-  test.setTimeout(60_000);
-  await page.setViewportSize({ width: 393, height: 740 });
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.clock.setFixedTime(new Date('2026-12-01T03:00:00'));
-  await seed(page, () => {
-    S.seenVer = APP_VER;
-    S.g2L = 9;
-    S.pet.bg = 'starvalley';
+for (const id of magicBackgrounds) {
+  test(`Сказочный фон ${id} виден на целой карточке при 320–480 px`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await seed(page, () => { S.seenVer = APP_VER; });
+    const pet = page.locator('.monster');
+    const ambient = pet.locator('.magic-ambient');
+    const setPhase = fraction => ambient.evaluate(async (layer, fraction) => {
+      const animations = layer.getAnimations({ subtree: true });
+      await Promise.all(animations.map(async animation => {
+        await animation.ready;
+        animation.pause();
+        const { duration, delay } = animation.effect.getTiming();
+        animation.currentTime = (1 + fraction) * duration + delay;
+      }));
+      return animations.length;
+    }, fraction);
+
+    for (const [hour, asleep] of [[3, true], [21, false]]) {
+      await page.clock.setFixedTime(new Date(`2026-12-01T${String(hour).padStart(2, '0')}:00:00`));
+      for (const width of [320, 360, 393, 412, 480]) {
+        await page.setViewportSize({ width, height: 740 });
+        for (const size of ['s', 'm', 'l']) {
+          await page.evaluate(({ id, size, asleep }) => window.__uiGo('home', null,
+            `S.pet.bg='${id}'; S.pet.size='${size}'; S.entries[0].date=${asleep ? 'T' : '"2026-11-29"'}`),
+          { id, size, asleep });
+          await allImagesLoaded(pet.locator('.mbgl'));
+          await expect(pet.locator('.mbox svg')).toBeVisible();
+          await expect(pet.locator('.mbox svg.lying')).toHaveCount(asleep ? 1 : 0);
+          await expect(pet.locator('.mt .bub')).toBeVisible();
+          await expect(pet.getByRole('button', { name: 'Сменить' })).toBeVisible();
+          const noSpend = pet.locator('[data-a=noSpend]');
+          if (!asleep) await expect(noSpend).toBeVisible();
+
+          // Keep the foreground in the same frame and reuse one viewport clip for both shots.
+          await pet.locator('.mstage').evaluate(async stage => {
+            await Promise.all(stage.getAnimations({ subtree: true }).map(async animation => {
+              animation.pause();
+              await animation.ready;
+            }));
+          });
+          await pet.scrollIntoViewIfNeeded();
+          const clip = await pet.boundingBox();
+          expect(await setPhase(0)).toBeGreaterThanOrEqual(5);
+          const before = await page.screenshot({ clip, scale: 'css' });
+          await setPhase(0.47);
+          const after = await page.screenshot({ clip, scale: 'css' });
+          expect(await changedPixels(page, before, after), `${width} px, ${size}, ${hour}:00`).toBeGreaterThan(65);
+        }
+      }
+    }
   });
-  const pet = page.locator('.monster');
-  await expect(pet.locator('.mbox svg.lying')).toBeVisible();
-  await page.addStyleTag({ content: '.monster > :not(.mbgl) { visibility: hidden }' });
-  const background = pet.locator('.mbgl');
-  for (const id of magicBackgrounds) {
-    await page.evaluate(id => window.__uiGo('home', null, `S.pet.bg='${id}'`), id);
-    await allImagesLoaded(background);
-    const moving = background.locator('.magic-firefly,.magic-cloud').first();
-    const origin = await moving.count() ? await moving.boundingBox() : null;
-    const before = await background.screenshot();
-    await expect.poll(async () => {
-      const changed = await changedPixels(page, before, await background.screenshot());
-      if (!origin) return changed > 24;
-      const position = await moving.boundingBox();
-      return changed > 24 && Math.hypot(position.x - origin.x, position.y - origin.y) > 0.5;
-    }, { message: id, intervals: [550, 850, 1100], timeout: 5000 }).toBe(true);
-  }
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const staticFrame = await background.screenshot();
-  expect(await changedPixels(page, staticFrame, await background.screenshot())).toBe(0);
+}
+
+test('Сменить отдаёт кадр индикатору, защищает от двойного нажатия и восстанавливается после ошибки', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await seed(page, () => { S.seenVer = APP_VER; S.pet.bg = 'wizard'; S.dayLimit = 200; });
+  const button = page.getByRole('button', { name: 'Сменить', exact: true });
+  const dialog = page.getByRole('dialog');
+  const box = await button.boundingBox();
+  await page.evaluate(() => {
+    window.__pickFrames = [];
+    window.__pickAttempts = 0;
+    window.__uiGo(null, null, `
+      window.__pickRender = petSheet;
+      petSheet = function () {
+        if (++window.__pickAttempts === 1) throw new Error('test');
+        return window.__pickRender();
+      };
+    `);
+    window.__pickNativeFrame = window.requestAnimationFrame;
+    window.requestAnimationFrame = callback => window.__pickFrames.push(callback);
+  });
+  await button.evaluate(button => { button.focus(); button.click(); });
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAttribute('aria-busy', 'true');
+  await expect(button).toHaveCSS('position', 'relative');
+  expect(await button.evaluate(button => getComputedStyle(button, '::before').animationName)).toBe('pet-pick-spin');
+  expect(await button.boundingBox()).toEqual(box);
+  await button.dispatchEvent('click');
+  await page.evaluate(() => window.__pickFrames.shift()(performance.now()));
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.__pickAttempts)).toBe(0);
+  await expect(button).toBeDisabled();
+
+  await page.evaluate(() => {
+    window.requestAnimationFrame = window.__pickNativeFrame;
+    window.__pickFrames.shift()(performance.now());
+  });
+  await expect(page.getByRole('status')).toContainText('Не удалось открыть меню монстрика');
+  await expect(button).toBeEnabled();
+  await expect(button).toBeFocused();
+  await expect(button).not.toHaveAttribute('aria-busy', 'true');
+  await expect(dialog).toBeHidden();
+
+  await button.click();
+  await expect(dialog.getByRole('heading', { name: 'Твой монстрик' })).toBeVisible();
+  expect(await page.evaluate(() => window.__pickAttempts)).toBe(2);
+  await expect(button).toBeEnabled();
+  expect(await button.boundingBox()).toEqual(box);
+  await dialog.getByRole('button', { name: 'Отмена' }).click();
+
+  await page.locator('.top [data-a=settings]').click();
+  await dialog.locator('[data-a=settingsPage][data-v=look]').click();
+  await dialog.getByRole('button', { name: 'Открыть', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Твой монстрик' })).toBeVisible();
+  await page.goBack();
+  await expect(dialog.getByRole('heading', { name: 'Оформление' })).toBeVisible();
 });
 
 test('Сменить, навигация и кнопки окна используют акцент темы, клавиатура видит фокус', async ({ page }) => {

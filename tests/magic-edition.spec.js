@@ -301,29 +301,30 @@ for (const id of magicBackgrounds) {
 
     for (const [hour, asleep] of [[3, true], [21, false]]) {
       await page.clock.setFixedTime(new Date(`2026-12-01T${String(hour).padStart(2, '0')}:00:00`));
-      for (const width of [320, 360, 393, 412, 480]) {
-        await page.setViewportSize({ width, height: 740 });
-        for (const size of ['s', 'm', 'l']) {
-          await page.evaluate(({ id, size, asleep }) => window.__uiGo('home', null,
-            `S.pet.bg='${id}'; S.pet.size='${size}'; S.entries[0].date=${asleep ? 'T' : '"2026-11-29"'}`),
-          { id, size, asleep });
-          await allImagesLoaded(pet.locator('.mbgl'));
-          await expect(pet.locator('.mbox svg')).toBeVisible();
-          await expect(pet.locator('.mbox svg.lying')).toHaveCount(asleep ? 1 : 0);
-          await expect(pet.locator('.mt .bub')).toBeVisible();
-          await expect(pet.getByRole('button', { name: 'Сменить' })).toBeVisible();
-          const noSpend = pet.locator('[data-a=noSpend]');
-          if (!asleep) await expect(noSpend).toBeVisible();
+      for (const size of ['s', 'm', 'l']) {
+        await page.evaluate(({ id, size, asleep }) => window.__uiGo('home', null,
+          `S.pet.bg='${id}'; S.pet.size='${size}'; S.entries[0].date=${asleep ? 'T' : '"2026-11-29"'}`),
+        { id, size, asleep });
+        await allImagesLoaded(pet.locator('.mbgl'));
+        await expect(pet.locator('.mbox svg')).toBeVisible();
+        await expect(pet.locator('.mbox svg.lying')).toHaveCount(asleep ? 1 : 0);
+        await expect(pet.locator('.mt .bub')).toBeVisible();
+        await expect(pet.getByRole('button', { name: 'Сменить' })).toBeVisible();
+        if (!asleep) await expect(pet.locator('[data-a=noSpend]')).toBeVisible();
 
-          // Keep the foreground in the same frame and reuse one viewport clip for both shots.
-          await pet.locator('.mstage').evaluate(async stage => {
-            await Promise.all(stage.getAnimations({ subtree: true }).map(async animation => {
-              animation.pause();
-              await animation.ready;
-            }));
-          });
+        // Keep the foreground in the same frame and reuse one viewport clip for both shots.
+        await pet.locator('.mstage').evaluate(async stage => {
+          await Promise.all(stage.getAnimations({ subtree: true }).map(async animation => {
+            animation.pause();
+            await animation.ready;
+          }));
+        });
+        for (const width of [320, 360, 393, 412, 480]) {
+          await page.setViewportSize({ width, height: 740 });
           await pet.scrollIntoViewIfNeeded();
           const clip = await pet.boundingBox();
+          expect(clip.y).toBeGreaterThanOrEqual(0);
+          expect(clip.y + clip.height).toBeLessThanOrEqual(740);
           expect(await setPhase(0)).toBeGreaterThanOrEqual(5);
           const before = await page.screenshot({ clip, scale: 'css' });
           await setPhase(0.47);
@@ -364,7 +365,12 @@ test('Сменить отдаёт кадр индикатору, защищае�
   await page.evaluate(() => window.__pickFrames.shift()(performance.now()));
   await expect(dialog).toBeHidden();
   expect(await page.evaluate(() => window.__pickAttempts)).toBe(0);
+  const oldButton = await button.elementHandle();
+  await page.evaluate(() => window.__uiGo('home', null));
+  expect(await oldButton.evaluate(el => el.isConnected)).toBe(false);
+  await oldButton.dispose();
   await expect(button).toBeDisabled();
+  await expect(button).toHaveAttribute('aria-busy', 'true');
 
   await page.evaluate(() => {
     window.requestAnimationFrame = window.__pickNativeFrame;

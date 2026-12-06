@@ -55,8 +55,15 @@ test.describe('Жесты уведомлений', () => {
     expect(await pageOverflowX(page)).toBe(false);
 
     await addExpense('Отмена касанием');
+    // Chromium can consume the first tap to stop an ongoing inertial scroll.
+    await page.evaluate(() => {
+      window.toastScrollEnded = new Promise(resolve => {
+        document.addEventListener('scrollend', resolve, { once: true });
+      });
+    });
     await drag(undo, 0, -145);
     await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+    await page.evaluate(async () => { await window.toastScrollEnded; });
     await expect(undo).toBeVisible();
     await undo.tap();
     await expect(notice).toContainText('Запись отменена');

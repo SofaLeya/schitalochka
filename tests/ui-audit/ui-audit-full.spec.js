@@ -254,6 +254,8 @@ test.describe('UI audit full', () => {
   });
 
   test('визуальная регрессия ключевых экранов', async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2026, 11, 1, 12));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 360, height: 740 });
     await seed(page);
     await expect(page).toHaveScreenshot('audit-home-360.png', {

@@ -93,6 +93,42 @@ test('сохранение с маской в профиле не стирает
   await expect(page.locator('.mbox .gl-head')).toHaveCount(1);
 });
 
+test('две шапки + маска: 3D сохраняется, маска остаётся в storage вне лимита 3', async ({ page }) => {
+  await boot(page, {
+    kind: 'fluff', name: 'Вупсень',
+    acc: [
+      { id: 'santa', x: 3, y: -5, s: 1.05, r: -6 },
+      { id: 'party', x: 8, y: -10, s: 1.2, r: -12 },
+      { id: 'mask', x: 2, y: 4, s: 0.95, r: 7 },
+    ],
+    accK: 'fluff',
+  }, 12);
+  await expect(page.locator('.mbox .gl-head')).toHaveCount(2);
+  await expect(page.locator('.mbox .gl-face')).toHaveCount(0);
+  await page.click('[data-a=petPick]');
+  await expect(page.locator('#ov .sheet')).toBeVisible();
+  await page.locator('[data-a=petTab][data-v=outfit]').click();
+  await page.locator('.otile[data-v=d3]').click();
+  await savePet(page);
+  await expect(page.locator('.mbox image[href*="wardrobe/santa.webp"]')).toHaveCount(1);
+  await expect(page.locator('.mbox image[href*="wardrobe/party.webp"]')).toHaveCount(1);
+  await expect(page.locator('.mbox image[href*="wardrobe/d3.webp"]')).toHaveCount(1);
+  await expect(page.locator('.mbox .gl-face')).toHaveCount(1);
+  await expect(page.locator('.mbox [data-domino=mask]')).toHaveCount(0);
+  let pet = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).pet, key);
+  expect(pet.acc.map(a => a.id).sort()).toEqual(['d3', 'mask', 'party', 'santa']);
+  expect(pet.acc.find(a => a.id === 'mask')).toMatchObject({ x: 2, y: 4, s: 0.95, r: 7 });
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('.mbox image[href*="wardrobe/santa.webp"]')).toHaveCount(1);
+  await expect(page.locator('.mbox image[href*="wardrobe/party.webp"]')).toHaveCount(1);
+  await expect(page.locator('.mbox image[href*="wardrobe/d3.webp"]')).toHaveCount(1);
+  await expect(page.locator('.mbox .gl-face')).toHaveCount(1);
+  await expect(page.locator('.mbox [data-domino=mask]')).toHaveCount(0);
+  pet = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).pet, key);
+  expect(pet.acc.map(a => a.id).sort()).toEqual(['d3', 'mask', 'party', 'santa']);
+  expect(pet.acc.find(a => a.id === 'mask')).toMatchObject({ x: 2, y: 4, s: 0.95, r: 7 });
+});
+
 test('ручная посадка шапки сохраняется', async ({ page }) => {
   await boot(page, {
     kind: 'ushastik', name: 'Ушастик',

@@ -46,6 +46,11 @@ h1,h2,h3,p{margin:0}
 .foldhead{display:flex;align-items:flex-start;gap:10px;width:100%;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}
 .foldhead .h2like{display:block;font-size:13px;font-weight:600;letter-spacing:.06em;margin-bottom:4px;text-transform:uppercase;color:var(--muted)}
 .midsum{font-size:19px;font-weight:800;margin:2px 0}
+.prog .foldhead[aria-expanded=false]{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px}
+.prog .foldhead[aria-expanded=false]>.grow{display:contents}
+.prog .foldhead[aria-expanded=false] .chev{grid-area:1/2}
+.prog .midsum{grid-column:1/-1;font-size:clamp(16px,4.4vw,18px);line-height:1.3}
+.prog-stars{white-space:nowrap}
 .foldhead>.grow{flex:1;display:block;min-width:0}
 .foldhead .chev,[data-a=planMore] .chev{flex:none;margin-left:auto;width:10px;height:10px;margin-top:8px;margin-right:4px;border-right:2.5px solid var(--accent);border-bottom:2.5px solid var(--accent);transform:rotate(45deg);transition:transform .15s}
 .foldhead .chev.open,[data-a=planMore] .chev.open{transform:rotate(-135deg);margin-top:13px}
@@ -466,7 +471,28 @@ html.bigtext{zoom:1.14}
 .ach b{font-size:14px;overflow-wrap:anywhere}
 .medal{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--bg);color:var(--muted);margin-bottom:4px}
 .ach.on .medal{background:var(--gold);color:#fff}
-.toast{position:fixed;left:16px;right:16px;bottom:calc(88px + env(safe-area-inset-bottom,0px));max-width:380px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 16px;z-index:40;display:flex;flex-direction:column;gap:2px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.toast-frame{position:fixed;inset:auto 0 calc(68px + env(safe-area-inset-bottom,0px));z-index:40;padding:24px 12px 20px;overflow:clip;pointer-events:none}
+.ov:not([hidden])~.toast-frame:not(.in-sheet){z-index:24}
+.toast{
+  --toast-tint:var(--in);
+  --toast-surface:color-mix(in srgb,var(--surface) 78%,var(--toast-tint));
+  display:flex;align-items:center;gap:8px;max-width:380px;margin-inline:auto;padding:8px 10px 8px 12px;
+  background:var(--surface);background:color-mix(in srgb,var(--toast-surface) 88%,transparent);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  border:1px solid color-mix(in srgb,var(--toast-tint) 38%,var(--line));border-radius:14px;
+  color:var(--ink);font-size:14px;font-weight:650;line-height:1.35;
+  box-shadow:0 4px 16px rgba(0,0,0,.16);pointer-events:auto;
+  touch-action:pan-y pinch-zoom;-webkit-user-select:none;user-select:none;
+  transform:translateX(var(--toast-x,0px));
+}
+.toast.bad{--toast-tint:var(--out)}
+.toast span{flex:1;min-width:0;overflow-wrap:anywhere}
+.toast button{flex:none;min-height:44px;padding-inline:9px;border-radius:9px;font-weight:700;background:var(--surface2)}
+.toast.swiping{transition:none}
+.toast.leaving{opacity:0;pointer-events:none}
+@media (prefers-reduced-motion:no-preference){
+  :root:not(.ux-motion-off) .toast:not(.swiping){transition:transform .18s ease-out,opacity .18s ease-out}
+}
 .dlg{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px 16px}
 .dlg .box{background:var(--surface);color:var(--ink);width:100%;max-width:380px;border-radius:20px;padding:20px 18px 14px;display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .dlg .msg{font-size:15px;line-height:1.4;white-space:pre-line}
@@ -477,12 +503,8 @@ html.bigtext{zoom:1.14}
 .dlg .acts .no{color:var(--muted)}
 .dlg .acts .yes{background:var(--accent);color:var(--accent-ink)}
 @media (prefers-reduced-motion:no-preference){.dlg .box{animation:pop .18s ease-out}}
-.toast .sub{font-weight:500;font-size:13px}
-.toast[hidden]{display:none}
 details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}details.fold>summary::-webkit-details-marker{display:none}details.fold>summary h2{margin:0}details.fold>summary::after{content:'▾';margin-left:auto;opacity:.6}details.fold[open]>summary::after{content:'▴'}
-/* сообщение не мешает нажимать то, что под ним; кнопки внутри (например «Отменить») нажимаются как обычно */
-.toast{pointer-events:none}.toast button,.toast a{pointer-events:auto}
-@media (prefers-reduced-motion:no-preference){.toast.show{animation:pop .25s ease-out}@keyframes pop{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}}
+@keyframes pop{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(40px);opacity:.6}to{transform:none;opacity:1}}}
 
 /* весёлая тема простого режима: фиолетовая, с граффити */
@@ -1305,7 +1327,7 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><filter id="hr50" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feColorMatrix type="hueRotate" values="50"/></filter><filter id="hr110" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feColorMatrix type="hueRotate" values="110"/></filter><filter id="hr170" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feColorMatrix type="hueRotate" values="170"/></filter><filter id="hr230" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feColorMatrix type="hueRotate" values="230"/></filter><filter id="hr290" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feColorMatrix type="hueRotate" values="290"/></filter></defs></svg>
 <div id="ov" class="ov" hidden></div>
 <div id="fc-plans-overlay" class="ov" hidden></div>
-<div id="toast" class="toast" role="status" hidden></div>
+<div class="toast-frame"><div id="toast" class="toast" role="status" hidden></div></div>
 
 <script src="tgbk.js"></script>
 <script src="app-update.js"></script>
@@ -6578,7 +6600,7 @@ function progCard(){
     if(!S.g2From&&g.stars>(+S.g2Stars||0)){S.g2Stars=g.stars;lift=true}
     if(lift)saveLocal();
   }
-  if(uiFold('prog'))return '<div class="card prog">'+fhead('prog','🏆 Прогресс','Уровень '+g.L+' · до '+(g.L+1)+'-го ещё '+Math.max(1,g.nx-g.stars)+' ★')+'</div>';
+  if(uiFold('prog'))return '<div class="card prog">'+fhead('prog','🏆 Прогресс','Уровень '+g.L+' · до '+(g.L+1)+'-го <span class="prog-stars">'+Math.max(1,g.nx-g.stars)+' ★</span>')+'</div>';
   return '<div class="card prog">'+fhead('prog','🏆 Прогресс',null)+
    '<div class="row"><div class="grow"><b>Уровень '+g.L+' · '+g.title+'</b><div class="bar" style="margin-top:6px"><i style="width:'+pct+'%;background:var(--gold)"></i></div><span class="fine" style="display:block;margin-top:4px">До уровня '+(g.L+1)+' ещё '+Math.max(1,g.nx-g.stars)+' ★. Звёзды дают за день без трат (+20) и день в плане (+10).</span></div><span class="amt" style="color:var(--gold)">'+g.stars+' ★</span></div>'+
    '<div class="stats3 pst"><div><b>'+g.streak+'</b><span class="fine">🔥 хороших дней подряд</span></div><div><b style="color:'+(g.saved>=0?'var(--in)':'var(--out)')+'">'+(g.saved>=0?'+':'−')+Math.round(Math.abs(g.saved)).toLocaleString('ru-RU')+'</b><span class="fine">'+(g.saved>=0?'💰 '+sym()+' сэкономлено за месяц':sym()+' сверх плана за месяц')+'</span></div><div><b>'+g.nospend+'</b><span class="fine">⭐ дней без трат</span></div></div>'+
@@ -9927,10 +9949,80 @@ function savedMsg(r,isNew){
   if(!(allow>0))return head+'.';
   var left=allow-Math.max(0,dayNet(T).v);
   return head+'. '+(left>=0?'До плана на сегодня ещё '+money(left):'Сегодня на '+money(-left)+' больше плана, завтра можно полегче')}
-function toast(m,bad,undo){var t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';t.setAttribute('role','status');t.style.cssText='position:fixed;left:16px;right:16px;bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:99;padding:14px 16px;border-radius:14px;font-weight:600;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.25);color:#fff';document.body.appendChild(t)}
-  t.style.background=bad?'#c0392b':'#1e9e5a';t.textContent='';var sp=document.createElement('span');sp.textContent=(bad?'✕ ':'✓ ')+m;t.appendChild(sp);
-  if(undo){var ub=document.createElement('button');ub.type='button';ub.textContent='Отменить';ub.style.cssText='margin-left:12px;background:rgba(255,255,255,.25);color:#fff;font:inherit;font-weight:700;border-radius:10px;padding:8px 14px;min-height:36px';ub.onclick=function(){clearTimeout(t._h);t.style.display='none';undo()};t.appendChild(ub)}
-  t.hidden=false;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(function(){t.style.display='none'},undo?7000:2800)}
+var toastEl=document.getElementById('toast'),toastTimer,toastGesture,toastMoved=false;
+function hideToast(){
+  clearTimeout(toastTimer);
+  toastEl.hidden=true;
+  toastEl.classList.remove('swiping','leaving');
+  toastEl.style.removeProperty('--toast-x');
+  toastGesture=null;
+  toastMoved=false;
+}
+function toast(m,bad,undo){
+  hideToast();
+  toastEl.parentElement.classList.toggle('in-sheet',!!document.querySelector('.ov:not([hidden])'));
+  toastEl.classList.toggle('bad',!!bad);
+  toastEl.textContent='';
+  var msg=document.createElement('span');
+  msg.textContent=(bad?'✕ ':'✓ ')+m;
+  toastEl.appendChild(msg);
+  if(undo){
+    var button=document.createElement('button');
+    button.type='button';
+    button.textContent='Отменить';
+    button.onclick=function(e){
+      if(toastEl.hidden||toastEl.classList.contains('leaving')||((toastGesture||toastMoved)&&e.detail!==0))return;
+      hideToast();
+      undo();
+    };
+    toastEl.appendChild(button);
+  }
+  toastEl.hidden=false;
+  toastTimer=setTimeout(hideToast,undo?7000:2800);
+}
+toastEl.addEventListener('pointerdown',function(e){
+  if(!e.isPrimary||e.button!==0||toastGesture||toastEl.classList.contains('leaving'))return;
+  toastMoved=false;
+  toastGesture={id:e.pointerId,x:e.clientX,y:e.clientY,axis:''};
+  // Capture on the original target so a tap on Undo still generates a button click.
+  e.target.setPointerCapture(e.pointerId);
+});
+function moveToast(e){
+  var g=toastGesture;
+  if(!g||e.pointerId!==g.id)return;
+  var dx=e.clientX-g.x,dy=e.clientY-g.y;
+  if(!g.axis&&Math.max(Math.abs(dx),Math.abs(dy))>=8){
+    toastMoved=true;
+    g.axis=Math.abs(dx)>Math.abs(dy)?'x':'y';
+  }
+  if(g.axis==='x'){
+    toastEl.classList.add('swiping');
+    toastEl.style.setProperty('--toast-x',dx+'px');
+  }
+}
+toastEl.addEventListener('pointermove',moveToast);
+function finishToastGesture(e){
+  var g=toastGesture;
+  if(!g||e.pointerId!==g.id)return;
+  var released=e.type==='pointerup';
+  if(released)moveToast(e);
+  else toastMoved=true;
+  var dx=e.clientX-g.x,width=toastEl.offsetWidth;
+  toastGesture=null;
+  toastEl.classList.remove('swiping');
+  if(released&&g.axis==='x'&&Math.abs(dx)>=Math.min(96,width*.25)){
+    if(motionOff()||matchMedia('(prefers-reduced-motion:reduce)').matches){hideToast();return}
+    toastEl.classList.add('leaving');
+    toastEl.style.setProperty('--toast-x',Math.sign(dx)*Math.max(Math.abs(dx)+48,width*.5)+'px');
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(hideToast,180);
+  }else{
+    toastEl.style.removeProperty('--toast-x');
+  }
+}
+toastEl.addEventListener('pointerup',finishToastGesture);
+toastEl.addEventListener('pointercancel',finishToastGesture);
+toastEl.addEventListener('lostpointercapture',finishToastGesture);
 function linkedRefundsOf(id){
   if(!id)return [];
   var LK=refLinks(),ids={};
@@ -10010,7 +10102,7 @@ document.addEventListener('click',function(ev){
   var b=ev.target.closest('[data-a]');
   if(!b){if(ev.target.id==='ov')closeSheet();else if(ev.target.id==='fc-plans-overlay')fcPlansClose();return}
   var a=b.dataset.a,v=b.dataset.v,id=b.dataset.id,k=b.dataset.k;
-  if(a==='tab'){var tt=document.getElementById('toast');if(tt&&!tt.querySelector('button'))tt.style.display='none';if(v!=='home'&&!NAV.tab){NAV.tab=true;navPush('tab')}else if(v==='home'&&NAV.tab){NAV.tab=false;navBack()}tab=v;window.scrollTo(0,0);render()}
+  if(a==='tab'){if(!toastEl.querySelector('button'))hideToast();if(v!=='home'&&!NAV.tab){NAV.tab=true;navPush('tab')}else if(v==='home'&&NAV.tab){NAV.tab=false;navBack()}tab=v;window.scrollTo(0,0);render()}
   else if(a==='walletDetail')walletDetailOpen(v,k);
   else if(a==='walletPage')openWalletPage(v);
   else if(a==='walletBack')history.back();

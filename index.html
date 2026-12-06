@@ -152,7 +152,7 @@ svg text{fill:var(--muted);font-family:var(--font)}
 .tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--muted);padding:4px 0}
 .tabs button svg{width:22px;height:22px}
 .tabs button.on{color:var(--accent)}
-.tabs .plus{width:52px;height:52px;border-radius:16px;background:var(--accent);color:var(--accent-ink);margin:-18px auto 0;display:grid;place-items:center;box-shadow:0 4px 14px rgba(106,69,232,.4)}
+.tabs .plus{width:52px;height:52px;border-radius:16px;background:var(--accent);color:var(--accent-ink);margin:-18px auto 0;display:grid;place-items:center;box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 35%,transparent)}
 .tabs .plus svg{width:26px;height:26px}
 .ov{position:fixed;inset:0;background:rgba(10,6,20,.55);z-index:25;display:flex;align-items:flex-end;justify-content:center}
 .pk{position:fixed;inset:0;background:rgba(10,6,20,.6);z-index:30;display:flex;align-items:flex-end;justify-content:center}
@@ -562,7 +562,7 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .sgrp{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.65;margin:8px 0 -6px}
 .srow{display:flex;align-items:center;gap:12px;background:var(--surface2);border-radius:14px;padding:12px 14px}.srow .grow{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .help summary .st{display:flex;flex-direction:column;gap:2px;min-width:0}.ss{font-weight:400;font-size:13px;opacity:.7}
-@media (prefers-reduced-motion:no-preference){.firstrec .tabs .plus{animation:plpulse 1.8s ease-in-out infinite}@keyframes plpulse{0%,100%{box-shadow:0 4px 14px rgba(106,69,232,.4),0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}50%{box-shadow:0 4px 14px rgba(106,69,232,.4),0 0 0 12px color-mix(in srgb,var(--accent) 0%,transparent)}}}
+@media (prefers-reduced-motion:no-preference){.firstrec .tabs .plus{animation:plpulse 1.8s ease-in-out infinite}@keyframes plpulse{0%,100%{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 35%,transparent),0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}50%{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 35%,transparent),0 0 0 12px color-mix(in srgb,var(--accent) 0%,transparent)}}}
 .seg.st4 button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 2px 7px;font-size:12.5px;line-height:1.1;white-space:nowrap}
 .sti{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:700 16px/1 system-ui,sans-serif;color:var(--sc);background:color-mix(in srgb,var(--sc) 18%,transparent);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--sc) 55%,transparent)}
 .seg.st4 button.on .sti{color:#fff;background:var(--sc);box-shadow:none}
@@ -1157,9 +1157,18 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 }
 .ibtn::after{inset:-11px}
 
-/* —— Magic Edition stage 2 —— */
+/* —— Magic Edition —— */
 .mico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;line-height:0;background:transparent}
 .mico img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+.mico.tile{position:relative;isolation:isolate;--magic-icon-accent:var(--accent)}
+.mico.tile::before{content:'';position:absolute;z-index:-1;inset:2px;border-radius:28%;
+  background:radial-gradient(ellipse at 75% 15%,color-mix(in srgb,var(--magic-icon-accent) 26%,var(--surface2)),var(--surface));
+  border:1px solid color-mix(in srgb,var(--magic-icon-accent) 42%,var(--surface));
+  box-shadow:0 0 7px color-mix(in srgb,var(--magic-icon-accent) 21%,transparent)}
+.mico.tile::after{content:'';position:absolute;top:20%;right:19%;width:7%;aspect-ratio:1;
+  background:color-mix(in srgb,var(--magic-icon-accent) 78%,var(--ink));border-radius:1px;opacity:.75;transform:rotate(45deg);pointer-events:none}
+.mico.sm.tile::after{display:none}
+.tabs button.on:not(.plus) svg{filter:drop-shadow(0 0 4px color-mix(in srgb,var(--accent) 32%,transparent))}
 .mico.sm{width:28px;height:28px}
 .mico.lg{width:44px;height:44px}
 .hero .fcb .forecast-title{display:inline-flex;align-items:center;gap:4px}
@@ -1175,6 +1184,11 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .ux-plan-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;padding:8px 4px;border-radius:14px;background:var(--surface);color:var(--muted);font-size:11.5px;font-weight:700;line-height:1.15;white-space:normal;text-align:center}
 .ux-plan-nav button.on{background:color-mix(in srgb,var(--accent) 22%,var(--surface));color:var(--ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
 .ux-plan-nav .mico{width:32px;height:32px}
+/* Only the list scrolls. Its clip stays below the header during touch flings. */
+.sheet:is(.ux-settings-root,.ux-settings-page){overflow:hidden;padding:0;gap:0}
+.sheet:is(.ux-settings-root,.ux-settings-page)>.ux-sheet-head{position:relative;flex:none;padding:8px 16px;border-bottom:1px solid var(--line)}
+.ux-settings-scroll{position:relative;min-height:0;overflow:auto;overscroll-behavior:contain;
+  padding:12px 16px calc(18px + env(safe-area-inset-bottom,0px))}
 .ux-settings-menu{gap:10px}
 .ux-set-group{display:flex;flex-direction:column;gap:6px}
 .ux-set-label{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:0 4px}
@@ -1201,6 +1215,33 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .icob .mico{vertical-align:middle}
 .icod .icob[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent)}
 .card.monster.magic-bg .pet-name{background:rgba(22,12,39,.82);border-radius:7px;padding:2px 6px}
+/* Match the cover crop so the points stay on the artwork at every card size. */
+@media (prefers-reduced-motion:no-preference){
+  :root:not(.ux-motion-off) .mbgl:has(.magic-ambient){container-type:size;overflow:hidden}
+  :root:not(.ux-motion-off) .magic-ambient{display:block;position:absolute;left:50%;top:50%;
+    width:max(100cqw,100cqh * var(--scene-ratio));aspect-ratio:var(--scene-ratio);
+    transform:translate(-50%,-50%);pointer-events:none}
+  .magic-ambient i{position:absolute;left:var(--x);top:var(--y);width:var(--size);aspect-ratio:1;
+    translate:-50% -50%;background:radial-gradient(ellipse,var(--light),transparent 68%);
+    animation:magic-glimmer var(--period) ease-in-out var(--phase) infinite}
+  .magic-ambient i.wisp{width:20%;aspect-ratio:3;animation:magic-wisp 30s ease-in-out infinite}
+}
+.magic-ambient{display:none}
+@keyframes magic-glimmer{0%,100%{opacity:.04}50%{opacity:.42}}
+@keyframes magic-wisp{0%,100%{transform:translateX(-7px);opacity:.08}50%{transform:translateX(7px);opacity:.29}}
+
+:root.cheer[data-pet="frog"]{--wallet-hero-start:#194c35;--wallet-hero-end:#286b48}
+:root.cheer[data-pet="slime"]{--wallet-hero-start:#154b43;--wallet-hero-end:#216860}
+:root.cheer:is([data-pet="frog"],[data-pet="slime"]) :is(#app .hero,.tabs .plus){
+  background:linear-gradient(135deg,var(--wallet-hero-start),var(--wallet-hero-end));color:var(--heroink)}
+:root.cheer:is([data-pet="frog"],[data-pet="slime"]) .hero :is(.lbl,.fine,.ibtn,.hcard i){opacity:1}
+:root.cheer:is([data-pet="frog"],[data-pet="slime"]) .hero .home-detail-link{font-weight:700}
+:root.cheer:is([data-pet="frog"],[data-pet="slime"]) .hero :is(.stats>.stat,.hcard,.balrow :is(.penb,.pcard)>span){
+  background:rgb(255 255 255 / .07)}
+:root.cheer:is([data-pet="frog"],[data-pet="slime"]) .hero .stats>.stat.main{
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 65%,transparent)}
+:root.cheer:is([data-pet="frog"],[data-pet="slime"]) :is(.ux-settings-scroll .ss,.ux-wallet-link .fine,.ux-pct,.ux-plan-nav button:not(.on),.tabs button:not(.on,.plus)){
+  color:color-mix(in srgb,var(--ink) 32%,var(--muted));opacity:1}
 .otile .bgp img.mbg{width:100%;height:100%;object-fit:cover}
 .otile .bgp+span{align-self:stretch;margin-inline:-3px;overflow-wrap:anywhere;hyphens:auto}
 @media(max-width:360px){
@@ -4110,8 +4151,26 @@ var IC={
 var MAGIC_ICO_ALIAS={calendar:'plan'};
 var MAGIC_BGS=['kingdom','wizard','starvalley','forest','clouddream','crystal'];
 var MAGIC_BG_NAME={kingdom:'Сказочное королевство',wizard:'Лавка волшебника',starvalley:'Звёздная долина',forest:'Зачаро\u00adванный лес',clouddream:'Облачные сны',crystal:'Хрустальная пещера'};
-function MagI(name,cls){var n=MAGIC_ICO_ALIAS[name]||name;return '<span class="mico'+(cls?' '+cls:'')+'" aria-hidden="true"><img alt="" src="assets/magic/icons/'+n+'.webp" width="128" height="128" decoding="async"></span>'}
+function MagI(name,cls){var n=MAGIC_ICO_ALIAS[name]||name, tile=n!=='erase'&&!isChestIcon(n);
+  return '<span class="mico'+(tile?' tile':'')+(cls?' '+cls:'')+'" aria-hidden="true"><img alt="" src="assets/magic/icons/'+n+'.webp" width="128" height="128" decoding="async"></span>'}
 function magicBgImg(id){return '<img class="mbg" alt="" src="assets/magic/backgrounds/'+id+'.webp" decoding="async">'}
+// Scene coordinates in percentages of the artwork, before the cover crop.
+var MAGIC_LIGHTS={
+  kingdom:[302/156,'#ffd493',[[23,47,10,7],[28,73,9,10],[47,11,4,8]]],
+  wizard:[306/156,'#ffd094',[[42,34,13,9],[73,35,6,11]]],
+  starvalley:[302/159,'#fff0ff',[[85,23,9,9],[47,48,5,7],[33,65,4,11]]],
+  forest:[306/159,'#fff2a1',[[54,34,11,9],[28,25,5,7],[76,54,5,11]]],
+  crystal:[306/159,'#c4efff',[[37,31,9,9],[84,53,13,11],[58,74,7,8]]],
+  clouddream:[302/159,'#ffeaf9',[[20,42,20,30,'wisp']]]
+};
+function magicAmbient(id){
+  var scene=MAGIC_LIGHTS[id];
+  if(!scene)return '';
+  return '<div class="magic-ambient" aria-hidden="true" style="--scene-ratio:'+scene[0]+';--light:'+scene[1]+'">'+
+    scene[2].map(function(light,i){
+      return '<i'+(light[4]?' class="wisp"':'')+' style="--x:'+light[0]+'%;--y:'+light[1]+'%;--size:'+light[2]+'%;--period:'+light[3]+'s;--phase:-'+(2+i*3)+'s"></i>';
+    }).join('')+'</div>';
+}
 
 
 function renderTabs(){
@@ -4929,8 +4988,8 @@ function dayTick(){var t=iso(new Date());if(t!==T){T=t;try{render()}catch(e){}}}
 function dayNet(d){var l0=S.entries.filter(function(x){return x.date===d&&!x.demo}),l=life(l0),e=l.filter(function(x){return x.type==='e'&&!x.skip}).reduce(function(a,x){return a+x.amt},0),v=lifeNet(l0);return {n:l0.length,e:e,r:e-v,v:v}}
 var SCENE='cloud';
 function stage(mood,hr,lvl,act){
-  var z=PSIZES.filter(function(x){return x.id===petSize()})[0],px=z.px,h=Math.round(px*1.2)+(z.id==='s'?4:10),on=petBgOn(),sc=bgScene(mood,hr);SCENE=sc;
-  return (on?'<div class="mbgl" style="opacity:'+petBgOp()+'">'+bgHtml(petBgMode(),bgImg(),sc,bgTall())+'<i class="msc"></i></div>':'')+'<div class="mstage" style="height:'+h+'px;width:'+(px+6)+'px"><button class="mbox" data-a="petTap" data-m="'+mood+'" data-l="'+(lvl||0)+'" data-x="'+(act||'')+'" data-px="'+px+'" aria-label="Погладить монстрика" style="width:'+px+'px;height:'+px+'px">'+monster(mood,px,null,lvl,act)+'</button></div>'}
+  var z=PSIZES.filter(function(x){return x.id===petSize()})[0],px=z.px,h=Math.round(px*1.2)+(z.id==='s'?4:10),on=petBgOn(),sc=bgScene(mood,hr),mode=petBgMode(),opacity=petBgOp();SCENE=sc;
+  return (on?'<div class="mbgl" style="opacity:'+opacity+'">'+bgHtml(mode,bgImg(),sc,bgTall())+(opacity>0?magicAmbient(mode):'')+'<i class="msc"></i></div>':'')+'<div class="mstage" style="height:'+h+'px;width:'+(px+6)+'px"><button class="mbox" data-a="petTap" data-m="'+mood+'" data-l="'+(lvl||0)+'" data-x="'+(act||'')+'" data-px="'+px+'" aria-label="Погладить монстрика" style="width:'+px+'px;height:'+px+'px">'+monster(mood,px,null,lvl,act)+'</button></div>'}
 /* имя пользователя: монстрик зовёт по имени редко - только в приветствии и в крупной похвале, примерно через день */
 function uName(){var n=S&&S.uname;return n&&String(n).trim()?String(n).trim():''}
 function withName(msg,tag){var n=uName();if(!n||!msg||hsh(petDay()+tag)%2)return msg;
@@ -7515,9 +7574,20 @@ function openSheet(html,sheetClass){
     if(!NAV.walletChild){NAV.walletChild=true;NAV.walletDepth=1;NAV.walletNest=false;navPush('wallet-child')}
     else if(NAV.walletNest){NAV.walletNest=false;NAV.walletDepth=(NAV.walletDepth||1)+1;navPush('wallet-child')}
   }
-  if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),st=old?old.scrollTop:0,oh=old&&old.querySelector('h3')?old.querySelector('h3').textContent:null,wy=window.scrollY,key=String(sh&&sh.id||'');if(o.dataset.k!==key)oh=null;o.dataset.k=key;
+  if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}
+  var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),wy=window.scrollY,key=String(sh&&sh.id||'');
+  var oldTitle=old&&old.querySelector('h3'),st=old?(old.querySelector('.ux-settings-scroll')||old).scrollTop:0;
+  if(o.dataset.k!==key)oldTitle=null;
+  o.dataset.k=key;
   o.innerHTML='<div class="sheet'+(sheetClass?' '+sheetClass:'')+'" role="dialog" aria-modal="true">'+html+'</div>';o.hidden=false;
-  if(oh!==null&&st>0){var nw=o.querySelector('.sheet'),nh=nw.querySelector('h3');if(nh&&nh.textContent===oh){nw.scrollTop=st;requestAnimationFrame(function(){nw.scrollTop=st})}}
+  if(oldTitle&&st>0){
+    var nw=o.querySelector('.sheet'),nh=nw.querySelector('h3');
+    if(nh&&nh.textContent===oldTitle.textContent){
+      var scroller=nw.querySelector('.ux-settings-scroll')||nw;
+      scroller.scrollTop=st;
+      requestAnimationFrame(function(){scroller.scrollTop=st});
+    }
+  }
   if(window.scrollY!==wy)window.scrollTo(0,wy)}
 function closeSheet(fromBack){
   if(fromBack!==true&&incomeUnsaved()){confirmIncomeDiscard(function(){closeSheet()});return}
@@ -9600,13 +9670,14 @@ function sheetBack(){
 function settingsSheet(){
   if(NAV.settingsChild){NAV.settingsChild=false;navBack(1)}
   var sections=[];
+  var icons={money:'money',planning:'calendar',categories:'tags',reminders:'bell',look:'appearance',backup:'sync','import':'importExport',help:'help',about:'about',erase:'erase'};
   var selected=null;
   var json=JSON.stringify(S),pi=planInfo();
   var was={};try{document.querySelectorAll('#ov details[data-k]').forEach(function(d){if(d.open)was[d.getAttribute('data-k')]=1})}catch(e){}
   var dk=0;function det(title,body,sub){var k='s'+(dk++);return '<details data-k="'+k+'"'+(was[k]||(window._ccOpen&&title.indexOf('Мои категории')>=0)?' open':'')+'><summary><span class="st">'+title+(sub?'<span class="ss">'+sub+'</span>':'')+'</span></summary><div class="hb">'+body+'</div></details>'}
-  function section(id,title,detail,body,ico){
+  function section(id,title,detail,body){
     if(id===NAV.settingsPage)selected={title:title,body:body};
-    sections.push({id:id,html:'<button type="button" class="ux-settings" data-a="settingsPage" data-v="'+id+'">'+(ico||'')+'<span class="grow"><b>'+
+    sections.push({id:id,html:'<button type="button" class="ux-settings" data-a="settingsPage" data-v="'+id+'">'+MagI(icons[id])+'<span class="grow"><b>'+
       title+'</b>'+(detail?'<span class="ss">'+detail+'</span>':'')+'</span><span class="chev" aria-hidden="true">›</span></button>'});
   }
   function setGroup(label,ids){
@@ -9653,19 +9724,14 @@ function settingsSheet(){
      '<button type="button" class="btn ghost" data-a="help">Как пользоваться</button>'+(tileBridge()?det('📱 Быстрый ввод на Android',androidQuickHtml(),'плитка «Новая трата»'):''));
    section('about','О приложении','',AppUpdate.markup()+((location.protocol==='content:'||location.protocol==='file:')?'<p class="fine">Сейчас файл открыт напрямую из мессенджера или папки, данные могут потеряться. Открывай приложение по ссылке.</p>':''));
    section('erase','Удаление данных','',(sh.confirm?'<div class="note bad" style="gap:8px"><b>Точно очистить всё?</b><span>Удалятся все записи, копилки, долги, план, платежи и регулярные траты на этом устройстве.'+(ydOn()?' Яндекс Диск отключится, а копия в нём останется.':'')+' На всякий случай приложение сохранит автокопию - её можно вернуть в «Автокопиях в браузере».</span><div class="btns"><button type="button" class="btn danger" data-a="wipe">Да, очистить всё</button><button type="button" class="btn ghost" data-a="noDel">Отмена</button></div></div>':'<button type="button" class="btn danger" data-a="askDel">Очистить всё</button>'));
-  var ICO={money:MagI('money'),planning:MagI('calendar'),categories:MagI('tags'),reminders:MagI('bell'),look:MagI('appearance'),backup:MagI('sync'),'import':MagI('importExport'),help:MagI('help'),about:MagI('about'),erase:MagI('erase')};
-  sections.forEach(function(s){
-    if(!ICO[s.id]||s.html.indexOf('class="mico"')>=0)return;
-    s.html=s.html.replace('data-v="'+s.id+'">','data-v="'+s.id+'">'+ICO[s.id]);
-  });
   if(selected){
     openSheet('<header class="ux-sheet-head"><button type="button" data-a="settingsBack" aria-label="Назад в настройки">‹</button><h3>'+
-      esc(selected.title)+'</h3></header><form id="fm" hidden></form><div class="help f ux-settings-list">'+selected.body+'</div>','ux-settings-page');
+      esc(selected.title)+'</h3></header><form id="fm" hidden></form><div class="help f ux-settings-list ux-settings-scroll">'+selected.body+'</div>','ux-settings-page');
     return;
   }
   var menu=setGroup('Деньги',['money','planning','categories'])+setGroup('Приложение',['reminders','look'])+setGroup('Данные',['backup','import'])+setGroup('Справка',['help','about'])+
     '<div class="ux-set-group ux-set-danger"><div class="ux-set-label">Опасно</div><div class="ux-set-card">'+sections.filter(function(s){return s.id==='erase'}).map(function(s){return s.html}).join('')+'</div></div>';
-  openSheet(uxSheetHeader('Настройки')+'<div class="f ux-settings-menu">'+menu+'</div>');
+  openSheet(uxSheetHeader('Настройки')+'<div class="f ux-settings-menu ux-settings-scroll">'+menu+'</div>','ux-settings-root');
 
 }
 // свои тёмные окна вместо системных белых prompt/confirm
@@ -9691,7 +9757,7 @@ function bigApply(){try{document.documentElement.classList.toggle('bigtext',bigO
 function motionOff(){try{return localStorage.getItem('sch-motion')==='off'}catch(e){return false}}
 function motionApply(){document.documentElement.classList.toggle('ux-motion-off',motionOff())}
 function motionBlock(){
-  return '<div class="srow"><div class="grow"><b>Анимации монстрика</b><span class="ss">'+(motionOff()?'Отключены':'По настройкам устройства')+'</span></div><button type="button" class="btn ghost sm" data-a="optMotion">'+(motionOff()?'Включить':'Отключить')+'</button></div>';
+  return '<div class="srow"><div class="grow"><b>Анимации монстрика и фона</b><span class="ss">'+(motionOff()?'Отключены':'По настройкам устройства')+'</span></div><button type="button" class="btn ghost sm" data-a="optMotion">'+(motionOff()?'Включить':'Отключить')+'</button></div>';
 }
 function viewBlock(){return '<div class="srow"><div class="grow"><b>🔤 Крупный текст</b><span class="ss">буквы и кнопки побольше</span></div><button type="button" class="btn sm ghost" style="flex:none" data-a="optBig">'+(bigOn()?'Включён':'Выключен')+'</button></div>'}
 function onbMaybe(){if(!S.demo||S.setup||document.querySelector('#ov .sheet'))return;

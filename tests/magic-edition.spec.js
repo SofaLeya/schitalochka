@@ -94,17 +94,23 @@ test('Вложенные настройки и все шесть раздело�
       expect(await pageOverflowX(page), `${title}, ${width} px`).toBe(false);
     }
   }
-  await page.setViewportSize({ width: 320, height: 740 });
+  await page.setViewportSize({ width: 320, height: 568 });
   await page.locator('.top [data-a=settings]').click();
   const menu = dialog.locator('.ux-settings-menu');
   await expect(menu.locator('.ux-set-group')).toHaveCount(5);
   await allImagesLoaded(menu);
+  const header = dialog.locator('.ux-sheet-head');
+  const beforeScroll = await header.boundingBox();
+  await menu.evaluate(list => { list.scrollTop = list.scrollHeight; });
+  expect(await menu.evaluate(list => list.scrollTop)).toBeGreaterThan(0);
+  expect(await header.boundingBox()).toEqual(beforeScroll);
   const sections = await menu.locator('[data-a=settingsPage]').evaluateAll(nodes => nodes.map(node => node.dataset.v));
   expect(sections).toHaveLength(10);
   for (const id of sections) {
     await menu.locator(`[data-v=${id}]`).click();
     await expect(dialog.locator('.ux-settings-list')).toBeVisible();
     expect(await sheetOverflowX(page), id).toBe(false);
+    expect(await dialog.locator('.ux-settings-scroll').evaluate(list => list.scrollWidth - list.clientWidth), id).toBeLessThanOrEqual(1);
     if (id === 'money') {
       await dialog.locator('[data-a=curOpen]').click();
       await expect(dialog.locator('#s_cur')).toBeVisible();
@@ -156,6 +162,7 @@ test('FX-копилка с длинным именем показывает ис
 });
 
 test('Сказочный фон совместим со сном, реакцией, нарядом и прогрессом', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.clock.setFixedTime(new Date('2026-12-01T03:00:00'));
   await seed(page, () => {
     S.seenVer = APP_VER;
@@ -165,6 +172,14 @@ test('Сказочный фон совместим со сном, реакцие
   });
   const pet = page.locator('.monster');
   const petButton = pet.locator('[data-a=petTap]');
+  const ambient = pet.locator('.magic-ambient');
+  await expect(ambient).toBeVisible();
+  expect(await ambient.evaluate(layer => layer.getAnimations({ subtree: true }).length)).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(ambient).toBeHidden();
+  expect(await ambient.evaluate(layer => layer.getAnimations({ subtree: true }).length)).toBe(0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(ambient).toBeVisible();
   await expect(petButton.locator('svg.lying')).toBeVisible();
   await petButton.click();
   await expect(pet.locator('.rxh')).toBeVisible();
@@ -194,6 +209,8 @@ test('Сказочный фон совместим со сном, реакцие
   await page.goBack();
   await page.goBack();
   await expect(dialog).toBeHidden();
+  await expect(ambient).toBeHidden();
+  expect(await ambient.evaluate(layer => layer.getAnimations({ subtree: true }).length)).toBe(0);
   await petButton.click();
   await expect(pet.locator('.rxh')).toHaveCount(0);
 });

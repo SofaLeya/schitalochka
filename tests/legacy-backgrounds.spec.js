@@ -118,21 +118,23 @@ for (const scene of scenes) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.clock.setFixedTime(new Date(2026, 11, 1, 12));
     await seed(page, () => { S.seenVer = APP_VER; S.pet.bgo = 100; });
-    // Retain the audit font and foreground freeze, but enable the legacy layers.
+    // The audit stylesheet is not guaranteed to survive document initialization.
+    // Replace it if present, then explicitly stabilize everything except the weather layers.
     await page.evaluate(() => {
-      const style = [...document.querySelectorAll('style')].find(el => el.textContent.includes('caret-color:transparent'));
-      style.textContent = style.textContent.replace('.bgs,.bgc,.bgr,.bgd,.bgf,', '').replace(',.bgm', '');
+      [...document.querySelectorAll('style')].find(el => el.textContent.includes('caret-color:transparent'))?.remove();
     });
-    await page.addStyleTag({ content: '.monster .mstage *, .monster .mt * { animation-play-state:paused!important; transition:none!important }' });
+    await page.addStyleTag({ content: 'html,body{font-family:Arial,Helvetica,sans-serif!important;caret-color:transparent!important}.monster .mstage,.monster .mstage *,.monster .mt,.monster .mt *{animation-play-state:paused!important;transition:none!important}' });
     const card = page.locator('.monster');
-    const setPhase = fraction => card.evaluate((el, fraction) => {
+    const setPhase = fraction => card.evaluate(async (el, fraction) => {
       const layers = [...el.querySelectorAll('.legacy-ambient,.legacy-foreground')];
       const animations = layers.flatMap(layer => layer.getAnimations({ subtree: true }));
-      animations.forEach((a,i) => {
+      await Promise.all(animations.map(async (a,i) => {
+        await a.ready;
         a.pause();
+        await a.ready;
         const { duration, delay } = a.effect.getTiming();
         a.currentTime = (1 + ((fraction+i*.173)%1))*duration + delay;
-      });
+      }));
       return animations.length;
     }, fraction);
     for (const width of [320, 393, 480]) {

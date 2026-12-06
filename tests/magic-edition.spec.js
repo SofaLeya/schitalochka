@@ -215,6 +215,139 @@ test('Сказочный фон совместим со сном, реакцие
   await expect(pet.locator('.rxh')).toHaveCount(0);
 });
 
+test('Прогресс не меняет фон, а перерисовка сохраняет ход анимации', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await seed(page, () => {
+    S.seenVer = APP_VER;
+    S.dayLimit = 200;
+    S.pet.bg = 'forest';
+  });
+
+  const background = page.locator('.monster .mbgl');
+  const progress = page.locator('.monster > .prog');
+  const toggle = progress.locator('[data-a=fold][data-v=prog]');
+  for (const size of ['s', 'm', 'l']) {
+    await page.evaluate(size => window.__uiGo('home', null, `S.pet.size='${size}'`), size);
+    const original = await background.elementHandle();
+    const imageBox = () => background.locator('img').evaluate(img => img.getBoundingClientRect().toJSON());
+    const before = await imageBox();
+    const timeline = await background.evaluate(async el => {
+      const animation = el.getAnimations({ subtree: true })[0];
+      await animation.ready;
+      return animation.startTime;
+    });
+
+    for (let i = 0; i < 2; i++) {
+      const wasExpanded = await progress.locator('[data-a=g2How]').count();
+      await toggle.click();
+      await expect(progress.locator('[data-a=g2How]')).toHaveCount(1 - wasExpanded);
+      expect(await imageBox()).toEqual(before);
+      const state = await background.evaluate((el, old) => ({
+        same: el === old,
+        start: el.getAnimations({ subtree: true })[0].startTime,
+      }), original);
+      expect(state).toEqual({ same: true, start: timeline });
+    }
+    await original.dispose();
+  }
+
+  const original = await background.elementHandle();
+  await page.evaluate(() => window.__uiGo('home', null));
+  expect(await background.evaluate((el, old) => el === old, original)).toBe(true);
+});
+
+async function changedPixels(page, first, second) {
+  return page.evaluate(async frames => {
+    async function pixels(frame) {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + frame;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    }
+    const [before, after] = await Promise.all(frames.map(pixels));
+    let changed = 0;
+    for (let i = 0; i < before.length; i += 4) {
+      if (Math.abs(before[i] - after[i]) >= 12 || Math.abs(before[i + 1] - after[i + 1]) >= 12 ||
+          Math.abs(before[i + 2] - after[i + 2]) >= 12) changed++;
+    }
+    return changed;
+  }, [first.toString('base64'), second.toString('base64')]);
+}
+
+test('Видимые пиксели каждого сказочного фона меняются во время сна', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 393, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.setFixedTime(new Date('2026-12-01T03:00:00'));
+  await seed(page, () => {
+    S.seenVer = APP_VER;
+    S.g2L = 9;
+    S.pet.bg = 'starvalley';
+  });
+  const pet = page.locator('.monster');
+  await expect(pet.locator('.mbox svg.lying')).toBeVisible();
+  await page.addStyleTag({ content: '.monster-scene > :not(.mbgl) { visibility: hidden }' });
+  const background = pet.locator('.mbgl');
+  for (const id of magicBackgrounds) {
+    await page.evaluate(id => window.__uiGo('home', null, `S.pet.bg='${id}'`), id);
+    await allImagesLoaded(background);
+    const moving = background.locator('.magic-firefly,.magic-cloud').first();
+    const origin = await moving.count() ? await moving.boundingBox() : null;
+    const before = await background.screenshot();
+    await expect.poll(async () => {
+      const changed = await changedPixels(page, before, await background.screenshot());
+      if (!origin) return changed > 24;
+      const position = await moving.boundingBox();
+      return changed > 24 && Math.hypot(position.x - origin.x, position.y - origin.y) > 0.5;
+    }, { message: id, intervals: [550, 850, 1100], timeout: 5000 }).toBe(true);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const staticFrame = await background.screenshot();
+  expect(await changedPixels(page, staticFrame, await background.screenshot())).toBe(0);
+});
+
+test('Сменить, навигация и кнопки окна используют акцент темы, клавиатура видит фокус', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await seed(page, () => { S.seenVer = APP_VER; S.pet.theme = 'frog'; S.pet.bg = 'forest'; });
+
+  const pick = page.getByRole('button', { name: 'Сменить', exact: true });
+  const nav = page.locator('#tabs [data-v=plan]');
+  const checkPress = async button => {
+    await expect(button).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
+    await button.scrollIntoViewIfNeeded();
+    await button.hover();
+    await page.mouse.down();
+    const press = await button.evaluate(el => {
+      const probe = document.createElement('i');
+      probe.style.color = 'color-mix(in srgb,var(--accent) 55%,var(--ink))';
+      el.appendChild(probe);
+      const accent = getComputedStyle(probe).color;
+      probe.remove();
+      const style = getComputedStyle(el);
+      return el.matches(':active') && style.outlineColor === accent && style.outlineOffset === '-2px';
+    });
+    expect(press).toBe(true);
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  };
+  await checkPress(pick);
+  await checkPress(nav);
+  await checkPress(page.locator('#tabs .plus'));
+  await pick.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(pick).toBeFocused();
+  await expect(pick).toHaveCSS('outline-style', 'solid');
+  await pick.click();
+  await checkPress(page.getByRole('button', { name: 'Сохранить', exact: true }));
+});
+
 test.describe('Офлайн', () => {
   test.use({ serviceWorkers: 'allow' });
 

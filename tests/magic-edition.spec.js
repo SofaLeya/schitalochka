@@ -339,6 +339,17 @@ test('Сменить, навигация и кнопки окна использ
   await checkPress(pick);
   await checkPress(nav);
   await checkPress(page.locator('#tabs .plus'));
+  await pick.scrollIntoViewIfNeeded();
+  const touchBox = await pick.boundingBox();
+  const touch = { x: touchBox.x + touchBox.width / 2, y: touchBox.y + touchBox.height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });
+  await expect(pick).toHaveClass(/touch-pressed/);
+  await expect(pick).toHaveCSS('outline-offset', '-2px');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await expect(pick).not.toHaveClass(/touch-pressed/);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await pick.focus();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');

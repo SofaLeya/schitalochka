@@ -231,7 +231,11 @@ test('Прогресс не меняет фон, а перерисовка со�
   for (const size of ['s', 'm', 'l']) {
     await page.evaluate(size => window.__uiGo('home', null, `S.pet.size='${size}'`), size);
     const original = await background.elementHandle();
-    const imageBox = () => background.locator('img').evaluate(img => img.getBoundingClientRect().toJSON());
+    const imageBox = () => background.locator('img').evaluate(img => {
+      const card = img.closest('.card.monster').getBoundingClientRect();
+      const r = img.getBoundingClientRect();
+      return { width: r.width, height: r.height, left: +(r.left - card.left).toFixed(2), top: +(r.top - card.top).toFixed(2) };
+    });
     const before = await imageBox();
     const timeline = await background.evaluate(async el => {
       const animation = el.getAnimations({ subtree: true })[0];
@@ -338,7 +342,14 @@ for (const id of magicBackgrounds) {
 
 test('Сменить отдаёт кадр индикатору, защищает от двойного нажатия и восстанавливается после ошибки', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await seed(page, () => { S.seenVer = APP_VER; S.pet.bg = 'wizard'; S.dayLimit = 200; });
+  await seed(page, () => {
+    S.seenVer = APP_VER;
+    S.pet.bg = 'wizard';
+    S.dayLimit = 200;
+    S.planHistRestored = 1;
+    S.planHistRestoreRev = PLAN_HIST_RESTORE_REV;
+    S.g2L = 99;
+  });
   const button = page.getByRole('button', { name: 'Сменить', exact: true });
   const dialog = page.getByRole('dialog');
   const box = await button.boundingBox();

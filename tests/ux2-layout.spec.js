@@ -332,7 +332,7 @@ test('свёрнутые карты и все размеры монстрика 
   await standardWallet(page);
   await go(page, 'home', null, 'window.uxThemes=Object.keys(PTHEME);window.uxSizes=PSIZES.map(x=>x.id)');
   const { uxThemes, uxSizes } = await page.evaluate(() => ({ uxThemes: window.uxThemes, uxSizes: window.uxSizes }));
-  expect(uxThemes).toHaveLength(12);
+  expect(uxThemes).toHaveLength(20);
   expect(uxSizes).toEqual(['s','m','l']);
   for (const viewport of [{ width: 320, height: 480 }, { width: 320, height: 568 }, { width: 480, height: 800 }]) {
     await page.setViewportSize(viewport);

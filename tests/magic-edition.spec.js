@@ -342,7 +342,14 @@ for (const id of magicBackgrounds) {
 
 test('Сменить отдаёт кадр индикатору, защищает от двойного нажатия и восстанавливается после ошибки', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await seed(page, () => { S.seenVer = APP_VER; S.pet.bg = 'wizard'; S.dayLimit = 200; });
+  await seed(page, () => {
+    S.seenVer = APP_VER;
+    S.pet.bg = 'wizard';
+    S.dayLimit = 200;
+    S.planHistRestored = 1;
+    S.planHistRestoreRev = PLAN_HIST_RESTORE_REV;
+    S.g2L = 99;
+  });
   const button = page.getByRole('button', { name: 'Сменить', exact: true });
   const dialog = page.getByRole('dialog');
   const box = await button.boundingBox();

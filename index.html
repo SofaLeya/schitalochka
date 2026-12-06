@@ -4351,12 +4351,12 @@ function hueName(kind,shift){var p=PTHEME[kind]||{h:260,s:60};if(!shift)return '
   return h<15||h>=345?'Красный':h<40?'Оранжевый':h<65?'Жёлтый':h<95?'Салатовый':h<150?'Зелёный':h<185?'Мятный':h<210?'Бирюзовый':h<250?'Синий':h<280?'Фиолетовый':h<300?'Сиреневый':'Розовый'}
 var PSIZES=[{id:'s',name:'Маленький',px:84},{id:'m',name:'Средний',px:104},{id:'l',name:'Большой',px:132}];
 /* макушка у каждого вида: x, y, масштаб, наклон по скату головы (подобрано по замерам на сетке) */
-var TOPP={fluff:[70,31,1,0],puff:[70,25,1,0],slime:[50,40,.95,-22],rat:[66,38,.95,-6],mouse:[70,56,1,0],frog:[70,40,.8,0],duck:[62,24,1,-10],cat:[70,31,1,0],skel:[70,21,.9,0],skelf:[70,16,.62,0],straw:[70,28,.85,0],cher:[44,62,.8,-8],};
+var TOPP={fluff:[70,28,1,0],puff:[70,25,1,0],slime:[50,40,.95,-22],rat:[66,30,.95,-4],mouse:[70,56,1,0],frog:[70,40,.8,0],duck:[62,24,1,-10],cat:[70,31,1,0],skel:[70,18,.9,0],skelf:[70,16,.62,0],straw:[70,28,.85,0],cher:[44,62,.8,-8],};
 var SMALLH={bow:1,flower:1,coin:1};
 var EARP={fluff:[41,30,.9,-15],puff:[40,24,.9,-18],slime:[67,17,.85,0],rat:[34,40,.85,-20],mouse:[34,26,.9,-15],frog:[36,28,.8,-12],duck:[60,20,.85,-8],cat:[36,24,.9,-18],straw:[50,31,.85,-12],cher:[44,62,.8,-8]};
 var TILT={bow:-12,flower:6,coin:8,party:-8,santa:-6,top:-4,witch:-6,crown:-6};
 /* глаза по видам: центры линз, высота, радиус глаза */
-var EYEG={puff:[[54,86],62,12],slime:[[70],64,19],rat:[[54,86],62,10],fluff:[[70],60,19],mouse:[[54,86],72,11],frog:[[46,94],44,12],duck:[[52,88],62,11],cat:[[52,88],72,11],straw:[[54,86],66,11],cher:[[44,96],90,12],skel:[[55.4,84.6],48.4,8.5],skelf:[[55.4,84.6],48.4,8.5]};
+var EYEG={puff:[[54,86],62,12],slime:[[70],64,19],rat:[[52,88],58,10],fluff:[[70],58,18],mouse:[[54,86],72,11],frog:[[46,94],44,12],duck:[[52,88],62,11],cat:[[52,88],72,11],straw:[[54,86],66,11],cher:[[44,96],90,12],skel:[[55.4,84.6],48.4,8.5],skelf:[[55.4,84.6],48.4,8.5]};
 function inSeason(){var d=new Date(),m=d.getMonth();return m===11||(m===0&&d.getDate()<=20)}
 function itemOpen(it,L){return it.season?inSeason():(it.lv==null||L>=it.lv)}
 function itemLock(it){return it.season?'Зимняя шапка доступна с декабря до 20 января':'Откроется на '+it.lv+' уровне'}
@@ -4604,18 +4604,31 @@ function skRose(x,y,r,c){
     '<path d="M'+X(-.85)+' '+Y(-.1)+' Q'+X(-.8)+' '+Y(-.6)+' '+X(-.35)+' '+Y(-.82)+'" stroke="#b5405a" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".55"/>'}
 function skelChar(g,mood,act){
   var C=g?{bone:'#fbf9ff',cav:'#4b2a7c',pup:'#ffffff',lc:'#ffffff',bc:INK,ring:'',sock:INK,mline:INK,mfill:INK,tc:'#ffffff',nose:INK,cheek:'#b57cff',stud:'#d3d8e3',sh:'#b57cff'}
-    :{bone:'#fbf8f3',cav:'#a3142b',pup:'#ffffff',lc:'#ffffff',bc:INK,ring:'',sock:INK,mline:INK,mfill:'#8f1024',tc:'#f5c542',nose:'#a3142b',cheek:'#d4263f',stud:'#f5c542',sh:''},
-    bn=C.bone,s='<g transform="translate(0 -16)">';
+    :{bone:'#f7f2e8',cav:'#2a1848',pup:'#c9b6ff',lc:'#ffffff',bc:INK,ring:'#6b4fd4',sock:INK,mline:INK,mfill:'#3a2458',tc:'#f5c542',nose:'#3a2458',cheek:'#9b7cff',stud:'#e6bd45',sh:'#7b5cff'},
+    bn=C.bone,gold='#e6bd45',hood='#2a1840',s='';
   /* тонкая обводка: белая 4px снаружи, тёмная 2.5px */
   function SKt(shapes){var b='',f='';shapes.forEach(function(x){b+='<'+x[0]+' '+x[1]+' fill="#fff" stroke="#fff" stroke-width="8" stroke-linejoin="round"/>';f+='<'+x[0]+' '+x[1]+' fill="'+x[2]+'" stroke="'+INK+'" stroke-width="2.5" stroke-linejoin="round"/>'});return b+f}
   function st(d,W,white){var ln=' fill="none" stroke-linecap="round" stroke-linejoin="round"';
     return (white?'<path d="'+d+'" stroke="#fff" stroke-width="'+(W+8)+'"'+ln+'/>':'')+'<path d="'+d+'" stroke="'+INK+'" stroke-width="'+(W+3.5)+'"'+ln+'/><path d="'+d+'" stroke="'+bn+'" stroke-width="'+W+'"'+ln+'/>'}
+  /* капюшон сзади (только Скелетон) — до черепа, чтобы лицо оставалось поверх */
+  if(!g){
+    var HB='M16 78 C12 36 38 2 70 0 C102 2 128 36 124 78 L112 70 C110 34 92 16 70 16 C48 16 30 34 28 70Z';
+    s+='<path d="'+HB+'" fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round"/><path d="'+HB+'" fill="'+hood+'" stroke="'+INK+'" stroke-width="2.6" stroke-linejoin="round"/>';
+  }
+  /* костяные ступни и голени (без звериных подушечек) */
+  if(!g&&act!=='sleep'){
+    function foot(x,mir){var m=mir?-1:1;return SKt([['ellipse','cx="'+x+'" cy="132" rx="12" ry="5.5"',bn]])+
+      [[-8,2],[-3,4.5],[3,4.5],[8,2]].map(function(t){return st('M'+x+' 130 L'+(x+m*t[0])+' '+(130+t[1]),3.4,1)}).join('')}
+    s+=st('M50 112 L50 124',4.4,1)+st('M90 112 L90 124',4.4,1)+SKt([['circle','cx="50" cy="112" r="4.2"',bn],['circle','cx="90" cy="112" r="4.2"',bn]]);
+    s+=foot(50,0)+foot(90,1);
+  }
+  s+='<g transform="translate(0 '+(g?-16:-22)+')">';
   /* грудная клетка: тёмная пустота, рёбра, позвоночник */
   s+=SKt([['circle','cx="70" cy="96" r="8"',bn]]);
   s+=st('M70 104 Q50 97 32 108',5.5,0)+st('M70 104 Q90 97 108 108',5.5,0);
-  [111,126,141].forEach(function(y){
+  (g?[111,126,141]:[108,120,132]).forEach(function(y){
     s+=st('M70 '+y+' C58 '+(y-7)+' 46 '+(y-4)+' 41 '+(y+9),5.5,0)+st('M70 '+y+' C82 '+(y-7)+' 94 '+(y-4)+' 99 '+(y+9),5.5,0)});
-  [111,126,141].forEach(function(y){s+='<circle cx="70" cy="'+y+'" r="5" fill="'+bn+'" stroke="'+INK+'" stroke-width="2"/>'});
+  (g?[111,126,141]:[108,120,132]).forEach(function(y){s+='<circle cx="70" cy="'+y+'" r="5" fill="'+bn+'" stroke="'+INK+'" stroke-width="2"/>'});
   s+='</g><g transform="translate(70 14) scale(.86) translate(-70 -14)"><g class="skhead">';
   /* череп */
   var SKB='M70 16 C98 16 110 34 109 54 C108 66 102 72 99 76 L99 85 C99 89 95 91 90 91 L50 91 C45 91 41 89 41 85 L41 76 C38 72 32 66 31 54 C30 34 42 16 70 16Z',
@@ -4626,8 +4639,15 @@ function skelChar(g,mood,act){
     s+='<path d="M37 44 C37 26 52 20 70 20 C88 20 103 26 103 44" stroke="'+INK+'" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M37 44 C37 26 52 20 70 20 C88 20 103 26 103 44" stroke="#6b4a2f" stroke-width="2.6" fill="none" stroke-linecap="round"/>';
     [[44,33,-35],[60,22,-10],[80,22,10],[96,33,35]].forEach(function(l){s+='<ellipse cx="'+l[0]+'" cy="'+l[1]+'" rx="6" ry="3" transform="rotate('+l[2]+' '+l[0]+' '+l[1]+')" fill="#6a5a34" stroke="'+INK+'" stroke-width="1.2"/>'});
     s+=skRose(40,39,9.5,'#6a1424')+skRose(100,39,9.5,'#7d1a2b')+skRose(51,24,12,'#7d1a2b')+skRose(89,24,12,'#6a1424')+skRose(70,17,13,'#93222f');
-  }else s+='<path d="M72 16 L68 25 L75 29 L70 36" stroke="#c8102e" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M70 37 q-2.6 4.6 0 7.4 q2.6 -2.8 0 -7.4z" fill="#c8102e" stroke="'+INK+'" stroke-width="1"/>';
+  }else{
+    /* золотая окантовка проймы капюшона + эмблема */
+    s+='<path d="M34 40 Q70 12 106 40" fill="none" stroke="'+gold+'" stroke-width="2.6" stroke-linecap="round"/><path d="M32 48 Q70 22 108 48" fill="none" stroke="'+gold+'" stroke-width="1.5" opacity=".75" stroke-linecap="round"/>';
+    s+='<circle cx="70" cy="18" r="7.5" fill="'+gold+'" stroke="'+INK+'" stroke-width="1.6"/><circle cx="70" cy="18" r="4.4" fill="'+hood+'"/><path d="M66.5 16.5 h7 M68.5 14.5 v5 M71.5 14.5 v5" stroke="'+gold+'" stroke-width="1.25" stroke-linecap="round"/>';
+  }
   s+=kEyes(mood,[53,87],54,9,C.pup,C.lc,C.ring,C.sock,C.bc,C.sh);
+  if(!g&&mood!=='hungry'&&mood!=='joy'){ /* фиолетовая радужка + тёмный зрачок */
+    [53,87].forEach(function(x,i){var dir=i?-1:1;s+='<circle cx="'+(x+dir*1.2)+'" cy="54" r="5.2" fill="#7b5cff"/><circle cx="'+(x+dir*1.2)+'" cy="54.8" r="2.6" fill="'+INK+'"/><circle cx="'+(x+dir*1.2+1.6)+'" cy="52.2" r="1.3" fill="#fff"/>'});
+  }
   if(g)s+='<path d="M41 49 L35 45 M40 54 L34 53 M99 49 L105 45 M100 54 L106 53" stroke="'+INK+'" stroke-width="2.5" stroke-linecap="round"/>';
   s+='<path d="M70 66 C66 66 63 72 65 75 C67 76 69 74 70 73 C71 74 73 76 75 75 C77 72 74 66 70 66Z" fill="'+C.nose+'"/>';
   s+=kMouth(mood,70,79,13,C.mline,C.mfill,C.tc);
@@ -4696,22 +4716,52 @@ function stkChar(kind,mood,act){
     s+=SK([['circle','cx="70" cy="10" r="7"','#ffd166',SWS],['ellipse','cx="15" cy="96" rx="8" ry="13" transform="'+armR(mood,'l',21,92)+'rotate(20 15 96)"',c],['ellipse','cx="125" cy="96" rx="8" ry="13" transform="'+armR(mood,'r',119,92)+'rotate(-20 125 96)"',c],['path','d="M18 114 C12 72 34 32 70 32 C106 32 128 72 122 114 C119 123 111 121 109 113 C107 126 96 128 94 115 C91 129 79 129 77 115 C73 128 61 128 59 115 C56 126 45 125 43 114 C39 123 22 124 18 114Z"',c]]);
     s+='<g '+SWS+'><circle cx="72" cy="8" r="2" fill="#fff"/></g><path d="M30 70 C34 50 50 40 66 38" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".45"/><circle cx="104" cy="60" r="5" fill="#fff" opacity=".35"/><circle cx="112" cy="74" r="3" fill="#fff" opacity=".35"/><circle cx="36" cy="98" r="4" fill="#fff" opacity=".3"/>';
     s+=mCheeks([44,96],86,'#1f9e78')+sEyes(mood,[70],64,19,c)+mMouth(mood,70,94,15,'down');
-  }else if(kind==='rat'){var c='#8b94a2',p='#f6b6c4',m='#dde1e7';
-    var tl='M102 114 C126 120 134 98 122 90 C113 85 107 96 115 99';
-    s+=tailG('<path d="'+tl+'" stroke="#fff" stroke-width="14" fill="none" stroke-linecap="round"/><path d="'+tl+'" stroke="'+INK+'" stroke-width="9" fill="none" stroke-linecap="round"/><path d="'+tl+'" stroke="#f2a7b5" stroke-width="4.5" fill="none" stroke-linecap="round"/>',102,114,mood);
-    s+=SK([['path','d="M20 62 C10 46 16 28 28 22 C42 26 56 36 60 48 C52 62 30 70 20 62Z"',c,EAR('l',40,56,1.2)],['path','d="M120 62 C130 46 124 28 112 22 C98 26 84 36 80 48 C88 62 110 70 120 62Z"',c,EAR('r',100,56,3.1)],['ellipse','cx="28" cy="94" rx="8" ry="13" transform="'+armR(mood,'l',35,88)+'rotate(20 28 94)"',c],['ellipse','cx="112" cy="94" rx="8" ry="13" transform="'+armR(mood,'r',105,88)+'rotate(-20 112 94)"',c],['ellipse','cx="54" cy="126" rx="10" ry="5"','#f2a7b5'],['ellipse','cx="86" cy="126" rx="10" ry="5"','#f2a7b5'],['path','d="M70 26 C94 26 108 50 107 80 C106 102 96 116 84 122 C78 125 74 128 70 128 C66 128 62 125 56 122 C44 116 34 102 33 80 C32 50 46 26 70 26Z"',c]]);
-    s+='<g '+EAR('l',40,56,1.2)+'><path d="M26 56 C20 46 24 36 31 32 C38 35 45 40 47 46 C42 54 33 59 26 56Z" fill="'+p+'"/></g><g '+EAR('r',100,56,3.1)+'><path d="M114 56 C120 46 116 36 109 32 C102 35 95 40 93 46 C98 54 107 59 114 56Z" fill="'+p+'"/></g><path d="M60 30 L66 16 L72 28 L78 16 L82 31" stroke="'+INK+'" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 58 C46 46 54 40 62 38" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".4"/><ellipse cx="70" cy="104" rx="21" ry="17" fill="'+m+'"/>';
-    s+=mCheeks([42,98],84,'#f6a5b8')+sEyes(mood,[54,86],62,10,c)+whisk(92)+'<ellipse cx="70" cy="95" rx="7" ry="5" fill="#ff8fab" stroke="'+INK+'" stroke-width="2"/>'+mMouth(mood,70,104,10,'down');
-  }else if(kind==='fluff'){var c='#8f6bff',d='#6f4be0',l='#b9a2ff';
+  }else if(kind==='rat'){var c='#8f84a8',p='#f4b6c6',m='#e8e0f0',sn='#cbbfd8';
+    /* Крыска: заострённые уши, удлинённая морда, резцы вперёд, сегментированный хвост */
+    var tl='M100 116 C118 122 136 118 138 102 C139 90 128 86 122 94 C128 96 132 104 126 110 C118 118 108 114 100 116';
+    s+=tailG('<path d="'+tl+'" stroke="#fff" stroke-width="13" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="'+tl+'" stroke="'+INK+'" stroke-width="8.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="'+tl+'" stroke="#f0a0b4" stroke-width="4.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="138" cy="100" r="3.2" fill="#f0a0b4" stroke="'+INK+'" stroke-width="1.6"/><circle cx="128" cy="108" r="2.4" fill="#f7c2d0" stroke="'+INK+'" stroke-width="1.2"/>',100,116,mood);
+    s+=SK([['path','d="M24 66 L14 28 L46 48Z"',c,EAR('l',36,52,1.2)],['path','d="M116 66 L126 28 L94 48Z"',c,EAR('r',104,52,3.1)],
+      ['ellipse','cx="30" cy="96" rx="6.5" ry="11" transform="'+armR(mood,'l',36,90)+'rotate(18 30 96)"',c],
+      ['ellipse','cx="110" cy="96" rx="6.5" ry="11" transform="'+armR(mood,'r',104,90)+'rotate(-18 110 96)"',c],
+      ['ellipse','cx="52" cy="127" rx="12" ry="6"',p],['ellipse','cx="88" cy="127" rx="12" ry="6"',p],
+      ['path','d="M70 24 C92 24 108 44 110 72 C111 96 100 116 86 124 C78 128 74 130 70 130 C66 130 62 128 54 124 C40 116 29 96 30 72 C32 44 48 24 70 24Z"',c],
+      ['ellipse','cx="70" cy="100" rx="18" ry="16"',sn]]);
+    s+='<g '+EAR('l',36,52,1.2)+'><path d="M26 58 L20 36 L42 50Z" fill="'+p+'"/></g><g '+EAR('r',104,52,3.1)+'><path d="M114 58 L120 36 L98 50Z" fill="'+p+'"/></g>';
+    s+='<path d="M44 54 C48 42 56 36 64 34" stroke="#fff" stroke-width="4.5" fill="none" stroke-linecap="round" opacity=".4"/>';
+    s+=mCheeks([44,96],88,'#f6a5b8')+sEyes(mood,[52,88],58,10,c)+whisk(86);
+    s+='<ellipse cx="70" cy="92" rx="6.5" ry="5" fill="#ff8fab" stroke="'+INK+'" stroke-width="2"/>';
+    /* резцы всегда видны — отличительный признак крыски */
+    s+=(mood==='hungry'?'':'<g><rect x="64.5" y="98" width="5" height="9" rx="1.4" fill="#fff" stroke="'+INK+'" stroke-width="1.6"/><rect x="70.5" y="98" width="5" height="9" rx="1.4" fill="#fff" stroke="'+INK+'" stroke-width="1.6"/></g>')+mMouth(mood,70,97,11,'down');
+  }else if(kind==='fluff'){var c='#7a68f2',d='#5b48d4',l='#a99bff',hn='#f0a42e',hp='#e88818',pw='#e8a8c4';
+    /* Мохнатик: сине-фиолетовый, один янтарный глаз, золотые рожки, 4 лапки */
     function fz(cx,cy,rx,ry,n,amp){var pts='',a0=-Math.PI/2;for(var i=0;i<=n;i++){var a=a0+i*2*Math.PI/n,am=a0+(i-0.5)*2*Math.PI/n;var x=cx+Math.cos(a)*rx,y=cy+Math.sin(a)*ry;if(!i){pts+='M'+x.toFixed(1)+' '+y.toFixed(1);continue}var qx=cx+Math.cos(am)*(rx+amp),qy=cy+Math.sin(am)*(ry+amp);pts+=' Q'+qx.toFixed(1)+' '+qy.toFixed(1)+' '+x.toFixed(1)+' '+y.toFixed(1)}return pts+'Z'}
-    function leg(x){return 'M'+(x-9)+' 100 L'+(x-9)+' 120 Q'+(x-11)+' 128 '+(x-5)+' 127 Q'+(x-3)+' 131 '+x+' 128 Q'+(x+3)+' 131 '+(x+5)+' 127 Q'+(x+11)+' 128 '+(x+9)+' 120 L'+(x+9)+' 100Z'}
+    function paw(cx,cy,sc){var parts=[[0,0,9,7],[ -5,5,3.2,3.6],[0,6.2,3.2,3.8],[5,5,3.2,3.6]],o='<g transform="translate('+cx+' '+cy+') scale('+(sc||1)+')">';
+      parts.forEach(function(p){o+='<ellipse cx="'+p[0]+'" cy="'+p[1]+'" rx="'+p[2]+'" ry="'+p[3]+'" fill="#fff" stroke="#fff" stroke-width="5"/>'});
+      parts.forEach(function(p){o+='<ellipse cx="'+p[0]+'" cy="'+p[1]+'" rx="'+p[2]+'" ry="'+p[3]+'" fill="'+pw+'" stroke="'+INK+'" stroke-width="2"/>'});
+      return o+'<ellipse cx="-2" cy="-2" rx="3" ry="2" fill="#fff" opacity=".35"/></g>'}
     var FP={happy:['','u'],joy:['u','u'],think:['','h'],worried:['h','h']}[mood]||['',''];
-    function fLeg(k,cx,s){return k==='u'?'translate('+(s*(cx<70?-31:31)).toString().replace('-0','0')+' -44) rotate('+(cx<70?150:-150)+' '+cx+' 117) ':k==='h'?'translate('+(cx<70?-26:26)+' -16) rotate('+(cx<70?60:-60)+' '+cx+' 117) ':''}
-    var FL=fLeg(FP[0],56,1),FR=fLeg(FP[1],84,1);
-    s+=SK([['path','d="'+fz(34,112,11,14,10,3.5)+'"',d,'class="ft" style="animation-delay:-0.3s"'],['path','d="'+fz(106,112,11,14,10,3.5)+'"',d,'class="ft" style="animation-delay:-2.1s"'],['path','d="'+fz(56,117,11,13,10,3.5)+'"'+(FL?' transform="'+FL+'"':''),c,FL?'class="arl" style="transform-origin:56px 117px"':'class="ft" style="animation-delay:-1.2s"'],['path','d="'+fz(84,117,11,13,10,3.5)+'"'+(FR?' transform="'+FR+'"':''),c,FR?'class="arr" style="transform-origin:84px 117px"':'class="ft" style="animation-delay:-3s"'],
-      ['path','d="M42 42 Q30 24 36 6 Q50 20 58 36Z"','#fff1c9'],['path','d="M98 42 Q110 24 104 6 Q90 20 82 36Z"','#fff1c9'],['path','d="'+fz(70,68,46,40,28,5)+'"',c]]);
-    s+='<path d="M40 26 l7 -3 M44 33 l7 -3 M100 26 l-7 -3 M96 33 l-7 -3" stroke="#e2c98a" stroke-width="2.5" stroke-linecap="round"/><path d="M34 66 C36 52 46 42 58 38" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".45"/><path d="M28 120 l2 6 M36 122 l0 6 M52 125 l1 5 M60 125 l-1 5 M80 125 l1 5 M88 125 l-1 5 M104 122 l0 6 M112 120 l-2 6" stroke="'+INK+'" stroke-width="2.5" stroke-linecap="round"/>';
-    s+=mCheeks([42,98],86,'#ff8fd0')+sEyes(mood,[70],60,19,c)+mMouth(mood,70,90,16,'down');
+    function fLeg(k,cx){return k==='u'?'translate('+(cx<70?-28:28)+' -42) rotate('+(cx<70?145:-145)+' '+cx+' 118) ':k==='h'?'translate('+(cx<70?-22:22)+' -14) rotate('+(cx<70?55:-55)+' '+cx+' 118) ':''}
+    var FL=fLeg(FP[0],52),FR=fLeg(FP[1],88);
+    s+=SK([['path','d="M44 44 Q32 22 38 4 Q52 18 60 38Z"',hn],['path','d="M96 44 Q108 22 102 4 Q88 18 80 38Z"',hn],
+      ['path','d="'+fz(70,66,48,42,30,6)+'"',c]]);
+    /* рожки с ребрышками */
+    s+='<path d="M40 24 l8 -2.5 M43 32 l8 -2.5 M100 24 l-8 -2.5 M97 32 l-8 -2.5" stroke="'+hp+'" stroke-width="2.6" stroke-linecap="round"/><path d="M42 14 Q46 20 48 30" stroke="#fff" stroke-width="2" fill="none" opacity=".45" stroke-linecap="round"/><path d="M98 14 Q94 20 92 30" stroke="#fff" stroke-width="2" fill="none" opacity=".45" stroke-linecap="round"/>';
+    s+='<path d="M32 64 C36 48 48 38 60 36" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".4"/><circle cx="108" cy="52" r="4" fill="#fff" opacity=".3"/>';
+    /* 4 лапки: передние поднимаются в joy/happy, боковые пушистые опоры */
+    s+='<g class="ft" style="animation-delay:-0.3s">'+paw(28,110,.9)+'</g><g class="ft" style="animation-delay:-2.1s">'+paw(112,110,.9)+'</g>';
+    s+='<g '+(FL?'transform="'+FL+'" ':'')+'class="'+(FL?'arl':'ft')+'" style="transform-origin:52px 118px'+(FL?'':';animation-delay:-1.2s')+'">'+paw(52,120,1)+'</g>';
+    s+='<g '+(FR?'transform="'+FR+'" ':'')+'class="'+(FR?'arr':'ft')+'" style="transform-origin:88px 118px'+(FR?'':';animation-delay:-3s')+'">'+paw(88,120,1)+'</g>';
+    s+=mCheeks([44,96],88,'#ff8fd0');
+    /* один янтарный глаз */
+    (function(){var x=70,y=58,r=18;
+      if(mood==='hungry'){s+='<path d="M'+(x-r)+' '+y+' Q'+x+' '+(y+r*0.85)+' '+(x+r)+' '+y+'" stroke="'+INK+'" stroke-width="4.2" fill="none" stroke-linecap="round"/>';return}
+      if(mood==='joy'){s+=peekG('<path d="M'+(x-r)+' '+(y+r*0.25)+' Q'+x+' '+(y-r*1.05)+' '+(x+r)+' '+(y+r*0.25)+'" stroke="'+INK+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>','<ellipse cx="'+x+'" cy="'+y+'" rx="'+r+'" ry="'+(r*1.12)+'" fill="#fff"/><circle cx="'+x+'" cy="'+(y+2)+'" r="'+(r*0.72)+'" fill="#f06a28"/><circle cx="'+x+'" cy="'+(y+3)+'" r="'+(r*0.34)+'" fill="'+INK+'"/><circle cx="'+(x+r*0.28)+'" cy="'+(y-r*0.22)+'" r="'+(r*0.18)+'" fill="#fff"/>');return}
+      var open='<ellipse cx="'+x+'" cy="'+y+'" rx="'+(r+2.2)+'" ry="'+(r*1.15+2)+'" fill="'+INK+'"/><ellipse cx="'+x+'" cy="'+y+'" rx="'+r+'" ry="'+(r*1.12)+'" fill="#fff"/><circle cx="'+x+'" cy="'+(y+1.5)+'" r="'+(r*0.72)+'" fill="#f06a28"/><circle cx="'+x+'" cy="'+(y+1.5)+'" r="'+(r*0.55)+'" fill="#ff8a3a"/><circle cx="'+x+'" cy="'+(y+2.5)+'" r="'+(r*0.32)+'" fill="'+INK+'"/><circle cx="'+(x+r*0.28)+'" cy="'+(y-r*0.28)+'" r="'+(r*0.2)+'" fill="#fff"/><circle cx="'+(x-r*0.35)+'" cy="'+(y+r*0.15)+'" r="'+(r*0.1)+'" fill="#fff" opacity=".7"/><path d="M'+(x-r*0.95)+' '+(y-r*0.15)+' L'+(x-r*1.15)+' '+(y-r*0.55)+' M'+(x+r*0.95)+' '+(y-r*0.15)+' L'+(x+r*1.15)+' '+(y-r*0.55)+'" stroke="'+INK+'" stroke-width="2.2" stroke-linecap="round"/>';
+      if(mood==='sad'||mood==='worried')open+='<path d="M'+(x-r)+' '+(y-r*1.35)+' Q'+x+' '+(y-r*1.85)+' '+(x+r)+' '+(y-r*1.35)+'" stroke="'+INK+'" stroke-width="3.2" fill="none" stroke-linecap="round"/>';
+      if(mood==='think')open+='<path d="M'+(x-r*0.9)+' '+(y-r*1.7)+' Q'+x+' '+(y-r*2.2)+' '+(x+r*0.9)+' '+(y-r*1.75)+'" stroke="'+INK+'" stroke-width="3.2" fill="none" stroke-linecap="round"/>';
+      s+=blinkG(open);
+    })();
+    s+=mMouth(mood,70,92,15,'down');
   }else if(kind==='mouse'){var c='#f5dcb6',p='#ff9fb6';
     s+=tailG('<path d="M104 116 C128 116 132 94 120 90" stroke="#fff" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M104 116 C128 116 132 94 120 90" stroke="'+INK+'" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M104 116 C128 116 132 94 120 90" stroke="#f0b4be" stroke-width="3" fill="none" stroke-linecap="round"/>',104,116,mood);
     s+=SK([['circle','cx="31" cy="42" r="24"',c,EAR('l',44,58,0.4)],['circle','cx="109" cy="42" r="24"',c,EAR('r',96,58,2.6)],['ellipse','cx="22" cy="98" rx="9" ry="14" transform="'+armR(mood,'l',30,92)+'rotate(20 22 98)"',c],['ellipse','cx="118" cy="98" rx="9" ry="14" transform="'+armR(mood,'r',110,92)+'rotate(-20 118 98)"',c],['ellipse','cx="54" cy="127" rx="10" ry="6"',p],['ellipse','cx="86" cy="127" rx="10" ry="6"',p],['path','d="M70 44 C96 44 112 64 112 90 C112 114 94 126 70 126 C46 126 28 114 28 90 C28 64 44 44 70 44Z"',c]]);
@@ -5684,7 +5734,7 @@ function tipsNow(){
 var PET_SND={fluff:'Мрр!',puff:'Пуф!',slime:'Блюп!',rat:'Пи-пи!',mouse:'Пи!',frog:'Ква!',duck:'Кря!',cat:'Мур!',skel:'Клац-клац!',skelf:'Клац!',straw:'Чмок!',cher:'Дзинь!'};
 /* объёмный монстрик для сальто: лицо спереди, спина без лица сзади, между ними слои-срезы потемнее,
    к краям чуть меньше - получается мягкая "подушка" со всех сторон */
-var PET_BODY={puff:'#ff6fae',slime:'#34d3a0',rat:'#8b94a2',fluff:'#8f6bff',mouse:'#f5dcb6',frog:'#7bd85a',duck:'#ffd84d',cat:'#ffa45c',straw:'#e3213a',cher:'#cc1632',skel:'#f3efe6',skelf:'#f1eef8'};
+var PET_BODY={puff:'#ff6fae',slime:'#34d3a0',rat:'#8f84a8',fluff:'#7a68f2',mouse:'#f5dcb6',frog:'#7bd85a',duck:'#ffd84d',cat:'#ffa45c',straw:'#e3213a',cher:'#cc1632',skel:'#f7f2e8',skelf:'#f1eef8'};
 /* сальто как в мультиках: монстрик сворачивается в пушистый шарик, шарик крутится назад
    (мордочка уезжает вверх за макушку и выныривает снизу), потом разворачивается обратно */
 /* рожки/ушки на мячике: сверху, за шариком; при кувырке уходят за спину и выглядывают снизу */
@@ -5692,31 +5742,69 @@ function ballTop(k){var W='#fff',I=INK;
   function sh(tag,a,fill){return '<'+tag+' '+a+' fill="'+W+'" stroke="'+W+'" stroke-width="9" stroke-linejoin="round"/><'+tag+' '+a+' fill="'+fill+'" stroke="'+I+'" stroke-width="3.5" stroke-linejoin="round"/>'}
   function pair(f){return f(1)+f(-1)}
   function mx(x){return function(sg){return 70+sg*(x-70)}}
-  if(k==='fluff')return pair(function(g){var X=mx(0);return sh('path','d="M'+(70-g*24)+' 44 Q'+(70-g*36)+' 20 '+(70-g*24)+' 4 Q'+(70-g*18)+' 24 '+(70-g*6)+' 38Z"','#f3e2b8')});
+  if(k==='fluff')return pair(function(g){var X=mx(0);return sh('path','d="M'+(70-g*24)+' 44 Q'+(70-g*36)+' 20 '+(70-g*24)+' 4 Q'+(70-g*18)+' 24 '+(70-g*6)+' 38Z"','#f0a42e')});
   if(k==='puff')return pair(function(g){return sh('path','d="M'+(70-g*24)+' 44 L'+(70-g*34)+' 16 L'+(70-g*8)+' 37Z"','#ffd166')});
   if(k==='cat')return pair(function(g){return sh('path','d="M'+(70-g*28)+' 48 L'+(70-g*32)+' 14 L'+(70-g*6)+' 38Z"','#ffa45c')+'<path d="M'+(70-g*25)+' 42 L'+(70-g*28)+' 22 L'+(70-g*13)+' 38Z" fill="#ffc2c8"/>'});
-  if(k==='rat')return pair(function(g){return sh('ellipse','cx="'+(70-g*30)+'" cy="34" rx="15" ry="16"','#8b94a2')+'<ellipse cx="'+(70-g*30)+'" cy="34" rx="8" ry="9" fill="#f6b6c4"/>'});
+  if(k==='rat')return pair(function(g){return sh('ellipse','cx="'+(70-g*30)+'" cy="34" rx="14" ry="17"','#8f84a8')+'<path d="M'+(70-g*30)+' 20 L'+(70-g*38)+' 8 L'+(70-g*22)+' 18Z" fill="#8f84a8" stroke="'+I+'" stroke-width="2"/><ellipse cx="'+(70-g*30)+'" cy="34" rx="7" ry="9" fill="#f4b6c6"/>'});
   if(k==='mouse')return pair(function(g){return sh('circle','cx="'+(70-g*32)+'" cy="34" r="17"','#f5dcb6')+'<circle cx="'+(70-g*32)+'" cy="34" r="9" fill="#ff9fb6"/>'});
   if(k==='frog')return pair(function(g){return sh('circle','cx="'+(70-g*22)+'" cy="38" r="13"','#7bd85a')});
   if(k==='duck')return sh('path','d="M66 38 Q60 22 70 16 Q74 26 80 22 Q80 32 74 38Z"','#ffd84d');
   if(k==='slime')return sh('path','d="M70 38 Q66 26 70 16"','none')+sh('circle','cx="70" cy="13" r="6"','#ffd166');
   if(k==='straw')return sh('path','d="M48 42 L56 26 L64 36 L70 20 L76 36 L84 26 L92 42Z"','#4cc46a');
   if(k==='cher')return sh('path','d="M70 38 Q72 22 84 14"','none')+sh('path','d="M80 18 Q92 8 100 18 Q90 24 80 18Z"','#4cc46a');
+  if(k==='skel')return sh('path','d="M32 52 C28 22 48 4 70 2 C92 4 112 22 108 52 L98 46 C96 24 84 16 70 16 C56 16 44 24 42 46Z"','#2a1840')+'<circle cx="70" cy="18" r="6" fill="#e6bd45" stroke="'+I+'" stroke-width="1.8"/><circle cx="70" cy="18" r="3.4" fill="#2a1840"/>';
   if(k==='skelf')return [44,56,70,84,96].map(function(x,i){return sh('circle','cx="'+x+'" cy="'+(i%4?32:38)+'" r="7"','#9b1b30')}).join('');
   return ''}
 function pet3d(px,lv){
   var k=petKind(),col=PET_BODY[k]||'#8f6bff',one=(k==='fluff'||k==='slime'),sk=(k==='skel'||k==='skelf');
-  var face=function(y){if(sk)return '<ellipse cx="56" cy="'+(y-4)+'" rx="9" ry="10" fill="'+INK+'"/><ellipse cx="84" cy="'+(y-4)+'" rx="9" ry="10" fill="'+INK+'"/><circle cx="58" cy="'+(y-6)+'" r="3" fill="#fff"/><circle cx="86" cy="'+(y-6)+'" r="3" fill="#fff"/><path d="M70 '+(y+6)+' l-4 6 h8z" fill="'+INK+'"/><path d="M58 '+(y+16)+' h24 M62 '+(y+13)+' v6 M68 '+(y+13)+' v6 M74 '+(y+13)+' v6 M80 '+(y+13)+' v6" stroke="'+INK+'" stroke-width="2.5" stroke-linecap="round"/>'+(k==='skel'?'<path d="M72 '+(y-24)+' l-4 8 l6 4 l-4 6" stroke="#c8102e" stroke-width="3" fill="none" stroke-linecap="round"/>':'')+paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60);var e=one?'<path d="M60 '+(y-4)+' Q70 '+(y-14)+' 80 '+(y-4)+'" stroke="'+INK+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>'
-      :'<path d="M50 '+(y-4)+' Q57 '+(y-12)+' 64 '+(y-4)+' M76 '+(y-4)+' Q83 '+(y-12)+' 90 '+(y-4)+'" stroke="'+INK+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>';
-    return e+'<ellipse cx="46" cy="'+(y+6)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><ellipse cx="94" cy="'+(y+6)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><path d="M62 '+(y+8)+' Q70 '+(y+17)+' 78 '+(y+8)+'Z" fill="'+INK+'"/>'+
-      (sk?'':'<ellipse cx="70" cy="'+(y+34)+'" rx="22" ry="12" fill="#fff" opacity=".2"/>')+paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60)};
   var bone=function(x,y){var a=Math.atan2(y-76,x-70),d='';for(var i=-1;i<=1;i++){var q=a+i*0.45,x2=x+Math.cos(q)*11,y2=y+Math.sin(q)*11;d+='M'+(x+Math.cos(q)*4).toFixed(1)+' '+(y+Math.sin(q)*4).toFixed(1)+'L'+x2.toFixed(1)+' '+y2.toFixed(1)}
     return '<path d="'+d+'" stroke="#fff" stroke-width="9" stroke-linecap="round"/><path d="'+d+'" stroke="'+INK+'" stroke-width="6" stroke-linecap="round"/><path d="'+d+'" stroke="'+col+'" stroke-width="2.6" stroke-linecap="round"/><circle cx="'+x+'" cy="'+y+'" r="6.5" fill="'+col+'" stroke="'+INK+'" stroke-width="3"/>'};
-  var paw=function(x,y,r){if(sk)return bone(x,y);return '<ellipse cx="'+x+'" cy="'+y+'" rx="10" ry="7.5" transform="rotate('+r+' '+x+' '+y+')" fill="'+col+'" stroke="'+INK+'" stroke-width="3.5"/><ellipse cx="'+(x-2)+'" cy="'+(y-2.5)+'" rx="4" ry="2" fill="#fff" opacity=".35"/>'};
+  var paw=function(x,y,r){
+    if(sk)return bone(x,y);
+    if(k==='fluff'){ /* розовые лапки Мохнатика на шарике сальтухи */
+      var pw='#e8a8c4';return '<g transform="translate('+x+' '+y+') rotate('+r+')"><ellipse cx="0" cy="0" rx="9" ry="7" fill="#fff" stroke="#fff" stroke-width="5"/><ellipse cx="0" cy="0" rx="9" ry="7" fill="'+pw+'" stroke="'+INK+'" stroke-width="2.2"/><ellipse cx="-5" cy="5" rx="3" ry="3.4" fill="'+pw+'" stroke="'+INK+'" stroke-width="1.5"/><ellipse cx="0" cy="6" rx="3" ry="3.5" fill="'+pw+'" stroke="'+INK+'" stroke-width="1.5"/><ellipse cx="5" cy="5" rx="3" ry="3.4" fill="'+pw+'" stroke="'+INK+'" stroke-width="1.5"/></g>'}
+    if(k==='rat')return '<ellipse cx="'+x+'" cy="'+y+'" rx="7" ry="10" transform="rotate('+r+' '+x+' '+y+')" fill="'+col+'" stroke="'+INK+'" stroke-width="3"/><ellipse cx="'+(x+(r>0?-1:1))+'" cy="'+(y+6)+'" rx="5" ry="3.5" fill="#f4b6c6" stroke="'+INK+'" stroke-width="1.8"/>';
+    return '<ellipse cx="'+x+'" cy="'+y+'" rx="10" ry="7.5" transform="rotate('+r+' '+x+' '+y+')" fill="'+col+'" stroke="'+INK+'" stroke-width="3.5"/><ellipse cx="'+(x-2)+'" cy="'+(y-2.5)+'" rx="4" ry="2" fill="#fff" opacity=".35"/>'};
+  var face=function(y){
+    if(k==='skel'){ /* узнаваемый Скелетон: фиолетовые глаза, золотые зубы, без капли крови */
+      return '<ellipse cx="56" cy="'+(y-4)+'" rx="10" ry="11" fill="'+INK+'"/><ellipse cx="84" cy="'+(y-4)+'" rx="10" ry="11" fill="'+INK+'"/>'+
+        '<circle cx="56" cy="'+(y-4)+'" r="5.5" fill="#7b5cff"/><circle cx="84" cy="'+(y-4)+'" r="5.5" fill="#7b5cff"/>'+
+        '<circle cx="56" cy="'+(y-3.2)+'" r="2.6" fill="'+INK+'"/><circle cx="84" cy="'+(y-3.2)+'" r="2.6" fill="'+INK+'"/>'+
+        '<circle cx="58" cy="'+(y-6)+'" r="1.4" fill="#fff"/><circle cx="86" cy="'+(y-6)+'" r="1.4" fill="#fff"/>'+
+        '<path d="M70 '+(y+4)+' C66 '+(y+4)+' 64 '+(y+8)+' 66 '+(y+10)+' C68 '+(y+11)+' 69 '+(y+9)+' 70 '+(y+8)+' C71 '+(y+9)+' 72 '+(y+11)+' 74 '+(y+10)+' C76 '+(y+8)+' 74 '+(y+4)+' 70 '+(y+4)+'Z" fill="#3a2458"/>'+
+        '<path d="M58 '+(y+14)+' h24" stroke="'+INK+'" stroke-width="2.5" stroke-linecap="round"/>'+
+        '<rect x="60" y="'+(y+12)+'" width="4.5" height="5" rx="1" fill="#f5c542"/><rect x="66" y="'+(y+12)+'" width="4.5" height="5" rx="1" fill="#f5c542"/><rect x="72" y="'+(y+12)+'" width="4.5" height="5" rx="1" fill="#f5c542"/><rect x="78" y="'+(y+12)+'" width="4.5" height="5" rx="1" fill="#f5c542"/>'+
+        paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60)}
+    if(k==='fluff'){ /* один янтарный глаз Мохнатика */
+      return '<ellipse cx="70" cy="'+(y-2)+'" rx="16" ry="17" fill="#fff" stroke="'+INK+'" stroke-width="3"/>'+
+        '<circle cx="70" cy="'+(y-1)+'" r="11" fill="#f06a28"/><circle cx="70" cy="'+(y-1)+'" r="8" fill="#ff8a3a"/><circle cx="70" cy="'+y+'" r="4.5" fill="'+INK+'"/>'+
+        '<circle cx="75" cy="'+(y-6)+'" r="3" fill="#fff"/><circle cx="64" cy="'+(y+2)+'" r="1.6" fill="#fff" opacity=".7"/>'+
+        '<ellipse cx="50" cy="'+(y+8)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><ellipse cx="90" cy="'+(y+8)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/>'+
+        '<path d="M60 '+(y+12)+' Q70 '+(y+22)+' 80 '+(y+12)+'Z" fill="'+INK+'"/><path d="M63 '+(y+13)+' l4 7 l4 -7z M73 '+(y+13)+' l4 7 l4 -7z" fill="#fff"/>'+
+        paw(28,y+10,-25)+paw(112,y+10,25)+paw(42,y+34,-50)+paw(98,y+34,50)}
+    if(k==='rat'){ /* открытые глаза и резцы Крыски */
+      return '<ellipse cx="54" cy="'+(y-4)+'" rx="9" ry="10" fill="#fff" stroke="'+INK+'" stroke-width="2.5"/><ellipse cx="86" cy="'+(y-4)+'" rx="9" ry="10" fill="#fff" stroke="'+INK+'" stroke-width="2.5"/>'+
+        '<circle cx="54" cy="'+(y-3)+'" r="4.2" fill="'+INK+'"/><circle cx="86" cy="'+(y-3)+'" r="4.2" fill="'+INK+'"/>'+
+        '<circle cx="56" cy="'+(y-6)+'" r="1.5" fill="#fff"/><circle cx="88" cy="'+(y-6)+'" r="1.5" fill="#fff"/>'+
+        '<ellipse cx="70" cy="'+(y+6)+'" rx="8" ry="6" fill="#cbbfd8" stroke="'+INK+'" stroke-width="1.5"/><ellipse cx="70" cy="'+(y+4)+'" rx="5" ry="3.5" fill="#ff8fab" stroke="'+INK+'" stroke-width="1.5"/>'+
+        '<rect x="65" y="'+(y+8)+'" width="4.2" height="7" rx="1.2" fill="#fff" stroke="'+INK+'" stroke-width="1.4"/><rect x="71" y="'+(y+8)+'" width="4.2" height="7" rx="1.2" fill="#fff" stroke="'+INK+'" stroke-width="1.4"/>'+
+        '<ellipse cx="48" cy="'+(y+8)+'" rx="6" ry="3.5" fill="#ff5c9a" opacity=".4"/><ellipse cx="92" cy="'+(y+8)+'" rx="6" ry="3.5" fill="#ff5c9a" opacity=".4"/>'+
+        paw(30,y+10,-20)+paw(110,y+10,20)+paw(44,y+34,-45)+paw(96,y+34,45)}
+    if(sk)return '<ellipse cx="56" cy="'+(y-4)+'" rx="9" ry="10" fill="'+INK+'"/><ellipse cx="84" cy="'+(y-4)+'" rx="9" ry="10" fill="'+INK+'"/><circle cx="58" cy="'+(y-6)+'" r="3" fill="#fff"/><circle cx="86" cy="'+(y-6)+'" r="3" fill="#fff"/><path d="M70 '+(y+6)+' l-4 6 h8z" fill="'+INK+'"/><path d="M58 '+(y+16)+' h24 M62 '+(y+13)+' v6 M68 '+(y+13)+' v6 M74 '+(y+13)+' v6 M80 '+(y+13)+' v6" stroke="'+INK+'" stroke-width="2.5" stroke-linecap="round"/>'+paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60);
+    var e=one?'<path d="M60 '+(y-4)+' Q70 '+(y-14)+' 80 '+(y-4)+'" stroke="'+INK+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>'
+      :'<path d="M50 '+(y-4)+' Q57 '+(y-12)+' 64 '+(y-4)+' M76 '+(y-4)+' Q83 '+(y-12)+' 90 '+(y-4)+'" stroke="'+INK+'" stroke-width="4.5" fill="none" stroke-linecap="round"/>';
+    return e+'<ellipse cx="46" cy="'+(y+6)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><ellipse cx="94" cy="'+(y+6)+'" rx="7" ry="4" fill="#ff5c9a" opacity=".45"/><path d="M62 '+(y+8)+' Q70 '+(y+17)+' 78 '+(y+8)+'Z" fill="'+INK+'"/>'+
+      '<ellipse cx="70" cy="'+(y+34)+'" rx="22" ry="12" fill="#fff" opacity=".2"/>'+paw(28,y+8,-30)+paw(112,y+8,30)+paw(40,y+32,-60)+paw(100,y+32,60)};
   var gid='flg'+Date.now();
+  /* силуэт шарика: у Мохнатика — пушистый край, у остальных — круг */
+  var bodyRing=(k==='fluff')
+    ? (function(){var pts='',a0=-Math.PI/2,n=26,rx=41,ry=41,amp=5,cx=70,cy=76;for(var i=0;i<=n;i++){var a=a0+i*2*Math.PI/n,am=a0+(i-.5)*2*Math.PI/n,x=cx+Math.cos(a)*rx,y=cy+Math.sin(a)*ry;if(!i){pts+='M'+x.toFixed(1)+' '+y.toFixed(1);continue}pts+=' Q'+(cx+Math.cos(am)*(rx+amp)).toFixed(1)+' '+(cy+Math.sin(am)*(ry+amp)).toFixed(1)+' '+x.toFixed(1)+' '+y.toFixed(1)}return pts+'Z'})()
+    : null;
   var ball='<svg viewBox="0 0 140 140" style="overflow:visible"><defs><radialGradient id="'+gid+'" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient><clipPath id="'+gid+'c"><ellipse cx="70" cy="76" rx="54" ry="40"/></clipPath></defs>'+
     '<g class="sw"><path d="M18 70 A54 54 0 0 1 70 22" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".7"/><path d="M122 82 A54 54 0 0 1 70 130" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".7"/></g>'+
-    '<g class="ears">'+ballTop(k)+'</g><circle cx="70" cy="76" r="46" fill="#fff"/><circle cx="70" cy="76" r="41" fill="'+col+'" stroke="'+INK+'" stroke-width="4"/>'+
+    '<g class="ears">'+ballTop(k)+'</g>'+(bodyRing
+      ? '<path d="'+bodyRing+'" fill="#fff"/><path d="'+bodyRing+'" fill="'+col+'" stroke="'+INK+'" stroke-width="4"/>'
+      : '<circle cx="70" cy="76" r="46" fill="#fff"/><circle cx="70" cy="76" r="41" fill="'+col+'" stroke="'+INK+'" stroke-width="4"/>')+
     '<circle cx="70" cy="76" r="40" fill="url(#'+gid+')"/>'+
     '<g clip-path="url(#'+gid+'c)"><g class="roll">'+face(80)+face(184)+'</g></g></svg>';
   return '<div class="fl2"><div class="fs">'+monster('joy',px,null,lv,'')+'</div><div class="fb">'+ball+'</div></div>'}

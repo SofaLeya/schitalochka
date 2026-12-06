@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="ru" class="cheer" data-theme="dark" data-pet="fluff">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>СчиталОчка — Magic Edition · этап 1 (превью)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="magic.css">
+</head>
+<body>
+<div id="huefilters" hidden></div>
+<div class="wrap">
+  <h1>Magic Edition — визуальное согласование</h1>
+  <p class="lead">Этап 1: превью с готовыми WebP-ресурсами из art/. Монстрики — реальный runtime из приложения (без правок внешности). Новые фоны без персонажей. Стиль ещё не перенесён в приложение.</p>
+
+  <div class="toolbar" role="group" aria-label="Экран">
+    <div class="seg" id="screenSeg">
+      <button type="button" class="on" data-screen="home">Кошелёк</button>
+      <button type="button" data-screen="history">История</button>
+      <button type="button" data-screen="analysis">Анализ</button>
+      <button type="button" data-screen="plan">План</button>
+      <button type="button" data-screen="piggy">Копилки</button>
+      <button type="button" data-screen="settings">Настройки</button>
+      <button type="button" data-screen="wardrobe">Гардероб / фоны</button>
+      <button type="button" data-screen="icons">Иконки</button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <div class="seg" id="themeSeg" aria-label="Тема"></div>
+  </div>
+  <div class="toolbar">
+    <div class="seg" id="kindSeg" aria-label="Монстрик"></div>
+  </div>
+  <div class="toolbar">
+    <div class="seg" id="moodSeg">
+      <button type="button" class="on" data-mood="happy">День</button>
+      <button type="button" data-mood="hungry">Сон</button>
+      <button type="button" data-mood="joy">Радость</button>
+    </div>
+    <div class="seg" id="schemeSeg">
+      <button type="button" class="on" data-scheme="dark">Тёмная</button>
+      <button type="button" data-scheme="light">Светлая</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="phone">
+      <div class="phone-label" id="phoneLabel">Кошелёк · magic frame</div>
+      <div class="screen" id="mainScreen"></div>
+    </div>
+    <div class="phone">
+      <div class="phone-label">Окно монстрика · фон и слои</div>
+      <div class="screen" id="monsterScreen"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Фон за монстриком</h3>
+    <div class="seg" id="bgSeg" style="margin-bottom:10px"></div>
+    <p class="fine" style="color:var(--muted);font-size:12.5px;margin:0">Старые фоны сохранены. Новые шесть — без встроенных персонажей. Условия получения новых — отдельно.</p>
+  </div>
+
+  <p class="note">Не вливать в main и не переносить стиль в <code>index.html</code> до согласования. Референсы: <a href="refs/01-home.png" style="color:var(--accent)">главная</a>,
+    <a href="refs/02-history.png" style="color:var(--accent)">история</a>,
+    <a href="refs/04-analysis.png" style="color:var(--accent)">анализ</a>,
+    <a href="refs/05-piggy.png" style="color:var(--accent)">копилки</a>,
+    <a href="refs/06-settings.png" style="color:var(--accent)">настройки</a>. Нижнее меню и компактная навигация PR #90 сохраняются по смыслу.</p>
+</div>
+
+<script src="monster-runtime.js"></script>
+<script src="magic-bgs.js"></script>
+<script src="icons.js"></script>
+<script>
+(function(){
+  var state={screen:'home',mood:'happy',bg:'kingdom',kind:'fluff',scheme:'dark'};
+  var OLD_BGS=[
+    {id:'sun',name:'Солнце'},{id:'cloud',name:'Облака'},{id:'rain',name:'Дождь'},
+    {id:'dusk',name:'Закат'},{id:'night',name:'Ночь'},{id:'snow',name:'Снег'},{id:'space',name:'Космос'}
+  ];
+  var THEMES=['fluff','puff','duck','frog','straw','skel','cher'];
+  var IC=MagicIcons, MM=MagicMonsters, MB=MagicBgs;
+
+  document.getElementById('huefilters').innerHTML=MM.HUE_FILTERS||'';
+
+  function money(n){return n.toLocaleString('ru-RU')+' ₽'}
+  function applyTheme(){
+    var root=document.documentElement;
+    root.setAttribute('data-pet',state.kind);
+    root.setAttribute('data-theme',state.scheme);
+    var p=MM.PTHEME[state.kind];
+    if(p){
+      var dark=state.scheme!=='light'||!!p.force;
+      var css=MM.petVars(p,dark,null);
+      css.split(';').forEach(function(pair){
+        var i=pair.indexOf(':');if(i<0)return;
+        var k=pair.slice(0,i).trim(),v=pair.slice(i+1).trim();
+        if(k.indexOf('--')===0)root.style.setProperty(k,v);
+      });
+    }
+    MM.setPet({kind:state.kind,bg:state.bg});
+  }
+
+  function bgLayer(){
+    if(MB.ids.indexOf(state.bg)>=0)return MB.svg(state.bg);
+    return MM.bgSvg(state.bg);
+  }
+
+  function monsterCard(){
+    var px=104,h=Math.round(px*1.2)+10;
+    var mood=state.mood;
+    var msg=mood==='hungry'
+      ?'Zzz… Сплю, но записи принимаю и во сне. Диктуй!'
+      :(mood==='joy'?'Сегодня мы стали ещё богаче! Так держать! ✦':'Ты отлично ведёшь учёт! Продолжай в том же духе.');
+    var mon=MM.monster(mood,px,state.kind,5,'');
+    return '<div class="card monster hasbg">'+
+      '<div class="mbgl" style="opacity:1">'+bgLayer()+'<i class="msc"></i></div>'+
+      '<div class="mstage" style="height:'+h+'px;width:'+(px+6)+'px"><button type="button" class="mbox" aria-label="Монстрик" style="width:'+px+'px;height:'+px+'px">'+mon+'</button></div>'+
+      '<div class="mt"><b class="pet-heading">Копейка<button type="button" class="fine">Сменить</button></b>'+
+      '<div class="bub">'+msg+'</div></div>'+
+      '<div class="prog"><div class="prow"><b style="font-size:13px">Уровень 12 · звёзды</b><span class="fine">★ 18 / 25</span></div>'+
+      '<div class="bar"><i style="width:72%"></i></div>'+
+      '<div class="fine" style="margin-top:5px">До 13 уровня ещё 7 ★</div></div></div>';
+  }
+
+  function tabs(active){
+    var items=[['wallet','Кошелёк','home'],['history','История','history'],['add','Добавить','home'],['analysis','Анализ','analysis'],['plan','План','plan']];
+    return '<nav class="tabs-bar" aria-label="Низ">'+items.map(function(it){
+      return '<button type="button" class="tab'+(it[0]==='add'?' plus':'')+(active===it[2]?' on':'')+'" data-screen="'+it[2]+'">'+IC.slot(it[0])+'<span>'+it[1]+'</span></button>';
+    }).join('')+'</nav>';
+  }
+
+  function homeScreen(){
+    return '<div class="top"><h2>Кошелёк<span class="spark">✦</span></h2>'+
+      '<span style="margin-left:auto"></span>'+
+      '<button type="button" class="ico-btn" aria-label="Помощь">'+IC.slot('help')+'</button>'+
+      '<button type="button" class="ico-btn" aria-label="Настройки" data-screen="settings">'+IC.slot('settings')+'</button></div>'+
+      '<div class="mcard">'+
+        '<div class="hero-row"><div class="grow"><div class="fine">Свободные деньги</div><div class="bal">'+money(58420)+'</div></div>'+
+        '<div class="hero-art">'+IC.slot('money')+'</div></div>'+
+        '<div class="stats" style="margin-top:10px">'+
+          '<div class="stat"><span class="lbl">На сегодня</span><b>'+money(2140)+'</b><div class="mini"><i></i></div></div>'+
+          '<div class="stat"><span class="lbl">В среднем</span><b>'+money(1980)+'</b><div class="mini"><i style="width:55%"></i></div></div>'+
+          '<div class="stat"><span class="lbl">За месяц</span><b>'+money(41200)+'</b><div class="mini"><i style="width:80%"></i></div></div>'+
+        '</div></div>'+
+      '<div class="mcard pred">'+IC.slot('prediction')+'<div class="grow"><div class="fine">26 янв</div><div class="t">Всё под контролем — удачный день для разумных покупок.</div></div><span class="chev">›</span></div>'+
+      monsterCard()+
+      '<div class="mode" role="group" aria-label="Режим"><button type="button">Учёт трат</button><button type="button" class="on">Планирование</button></div>'+
+      '<div class="mcard nav-list">'+
+        row('cards','Другие карты',money(84900))+
+        row('piggy','Копилки',money(156450))+
+        row('debts','Долги','−'+money(32300).replace(' ₽','')+' ₽')+
+      '</div>'+
+      '<p style="text-align:center;font-size:11px;color:var(--muted);margin:4px 0 0">✦ Считалочка · с заботой о твоих деньгах ✦</p>'+
+      tabs('home');
+  }
+  function row(ico,title,amt){
+    return '<button type="button" class="nav-row" data-screen="'+(ico==='piggy'?'piggy':'home')+'">'+IC.slot(ico)+'<span class="grow"><span class="t">'+title+'</span></span><span class="amt">'+amt+'</span><span class="chev">›</span></button>';
+  }
+
+  function historyScreen(){
+    return '<div class="top"><h2>История<span class="spark">✦</span></h2></div>'+
+      '<div class="search">'+IC.slot('search')+'<input readonly value="" placeholder="Поиск" aria-label="Поиск"><button type="button" class="chip on" style="flex:none">'+IC.slot('filters')+' Фильтры</button></div>'+
+      '<div class="chiprow">'+
+        '<button type="button" class="chip on">Все ✦</button><button type="button" class="chip">Доходы</button><button type="button" class="chip">Расходы</button><button type="button" class="chip">Переводы</button>'+
+      '</div>'+
+      '<div class="dayh"><span>Сегодня, 24 января</span><b>−3 240 ₽</b></div>'+
+      tx('food','Продукты','Питание','Основной счёт','−1 860 ₽','out')+
+      tx('cafe','Кофе','Кафе','Карта МИР','−320 ₽','out')+
+      '<div class="dayh"><span>Вчера, 23 января</span><b>+16 000 ₽</b></div>'+
+      tx('income','Зарплата','Доход','Основной счёт','+16 000 ₽','in')+
+      tx('beauty','Аптека','Красота и здоровье','Основной счёт','−1 060 ₽','out')+
+      tabs('history');
+  }
+  function tx(ico,t,s,acc,amt,cls){
+    return '<div class="tx">'+IC.slot(ico)+'<div class="grow"><div class="t">'+t+'</div><div class="s">'+s+'</div><span class="badge">'+acc+'</span></div><div style="text-align:right"><div class="amt '+cls+'">'+amt+'</div><div class="s">14:20 ›</div></div></div>';
+  }
+
+  function analysisScreen(){
+    return '<div class="top"><h2>Анализ<span class="spark">✦</span></h2></div>'+
+      '<div class="seg"><button type="button" class="on">Обзор ✦</button><button type="button" class="chip">Категории</button><button type="button" class="chip">Динамика</button></div>'+
+      '<div class="mcard"><div class="fine">Расходы за месяц</div><div class="bal" style="font-size:24px">'+money(112400)+'</div><span class="badge" style="color:var(--in)">−7,8% к прошлому</span></div>'+
+      '<div class="mcard" style="align-items:center"><div style="width:160px;height:160px;margin:0 auto">'+IC.slot('analysis')+'</div>'+
+      '<div class="fine" style="text-align:center;margin-top:6px">центр: '+money(45320)+'</div></div>'+
+      '<div class="mcard nav-list">'+
+        '<div class="nav-row">'+IC.slot('food')+'<span class="grow"><span class="t">Продукты</span><div class="s">30%</div></span><span class="amt">'+money(33720)+'</span><span class="chev">›</span></div>'+
+        '<div class="nav-row">'+IC.slot('cafe')+'<span class="grow"><span class="t">Кафе</span><div class="s">15%</div></span><span class="amt">'+money(16860)+'</span><span class="chev">›</span></div>'+
+        '<div class="nav-row">'+IC.slot('beauty')+'<span class="grow"><span class="t">Красота</span><div class="s">12%</div></span><span class="amt">'+money(13488)+'</span><span class="chev">›</span></div>'+
+      '</div>'+tabs('analysis');
+  }
+
+  function planScreen(){
+    return '<div class="top"><h2>План<span class="spark">✦</span></h2></div>'+
+      '<div class="plan-grid">'+
+        [['calendar','Календарь'],['income','Доходы'],['payments','Платежи'],['piggy','Копилки'],['vacation','Отпуска'],['budget','Бюджет']].map(function(x,i){
+          return '<button type="button" class="chip'+(i===0?' on':'')+'">'+IC.slot(x[0])+'<span>'+x[1]+'</span></button>';
+        }).join('')+
+      '</div>'+
+      '<div class="mcard"><div class="fine">Январь 2025</div>'+
+        '<div class="fine" style="margin-top:8px">Получено доходов</div><div class="bar" style="height:10px;margin:6px 0"><i style="width:75%;display:block;height:100%;background:linear-gradient(90deg,#ffe9a0,var(--accent));border-radius:99px"></i></div>'+
+        '<div class="fine">Оплачено платежей</div><div class="bar" style="height:10px;margin:6px 0"><i style="width:76%;display:block;height:100%;background:linear-gradient(90deg,#c9b6f2,var(--accent));border-radius:99px"></i></div>'+
+      '</div>'+
+      '<div class="mcard nav-list">'+
+        '<div class="nav-row">'+IC.slot('income')+'<span class="grow"><span class="t">Зарплата</span></span><span class="amt in">+160 000 ₽</span></div>'+
+        '<div class="nav-row">'+IC.slot('payments')+'<span class="grow"><span class="t">Аренда</span></span><span class="amt out">−40 000 ₽</span></div>'+
+        '<div class="nav-row">'+IC.slot('piggy')+'<span class="grow"><span class="t">В копилку</span></span><span class="amt out">−15 000 ₽</span></div>'+
+      '</div>'+tabs('plan');
+  }
+
+  function piggyScreen(){
+    return '<div class="top"><button type="button" class="ico-btn" aria-label="Назад">‹</button><h2>Копилки<span class="spark">✦</span></h2></div>'+
+      '<div class="mcard"><div class="hero-row"><div class="grow"><div class="fine">Всего накоплено</div><div class="bal">'+money(156450)+'</div></div>'+IC.slot('piggy')+'</div></div>'+
+      '<div class="actions">'+
+        '<button type="button">'+IC.slot('deposit')+'Отложить</button>'+
+        '<button type="button">'+IC.slot('withdraw')+'Достать</button>'+
+        '<button type="button">'+IC.slot('piggy')+'+ Копилка</button>'+
+      '</div>'+
+      pig('chestMoon','Психолог ♡',28000,40000)+
+      pig('chestHair','Окрашивание',12000,25000)+
+      pig('chestBeauty','Красота',8500,15000)+
+      pig('chestFund','Подушка',107950,200000)+
+      '<p style="text-align:center;font-size:11px;color:var(--muted)">✦ Считалочка · копи на свои мечты ✦</p>';
+  }
+  function pig(ico,name,cur,goal){
+    var pct=Math.round(cur/goal*100);
+    return '<div class="pig">'+IC.slot(ico)+'<div class="grow"><b>'+name+'</b><div class="s" style="font-size:12px;color:var(--muted);white-space:nowrap">'+money(cur)+' / '+money(goal)+'</div><div class="bar"><i style="width:'+pct+'%"></i></div></div><span class="fine">'+pct+'%</span><span class="chev">›</span></div>';
+  }
+
+  function settingsScreen(){
+    function rows(items){return items.map(function(it){
+      return '<button type="button" class="set-row">'+IC.slot(it[0])+'<span class="grow"><b>'+it[1]+'</b>'+(it[2]?'<span class="ss">'+it[2]+'</span>':'')+'</span><span class="chev">›</span></button>';
+    }).join('')}
+    return '<div class="set-head"><h2 style="margin:0">Настройки</h2><div class="tag">Считалочка — с заботой о твоих деньгах ♡</div></div>'+
+      monsterPeek()+
+      '<div class="set-list">'+
+      '<div class="set-group">Деньги</div>'+rows([['money','Деньги и бюджет','Валюта и режим'],['calendar','Планирование','Доходы, календарь и отпуска'],['tags','Категории и шаблоны','Свои категории']])+
+      '<div class="set-group">Приложение</div>'+rows([['bell','Напоминания','Вечерние push'],['appearance','Оформление','Темы и монстрик']])+
+      '<div class="set-group">Данные</div>'+rows([['sync','Синхронизация и копии','Облако и файлы'],['importExport','Импорт и экспорт','Выписки и таблицы']])+
+      '<div class="set-group">Справка</div>'+rows([['help','Помощь',''],['about','О приложении','']])+
+      '<div class="set-div">✦ · ✦ · ✦</div>'+
+      '<button type="button" class="set-row danger">'+IC.slot('erase')+'<span class="grow"><b>Удаление данных</b><span class="ss">Очистить всё на устройстве</span></span><span class="chev">›</span></button>'+
+      '</div>';
+  }
+  function monsterPeek(){
+    var px=72;
+    return '<div style="display:flex;justify-content:center;margin:4px 0 8px"><div style="position:relative;width:120px;height:56px;overflow:hidden">'+
+      '<div style="position:absolute;left:50%;transform:translateX(-50%);bottom:-18px">'+MM.monster('happy',px,state.kind,5,'')+'</div></div></div>';
+  }
+
+  function wardrobeScreen(){
+    var old=OLD_BGS.map(function(b){
+      return '<button type="button" class="bg-tile'+(state.bg===b.id?' on':'')+'" data-bg="'+b.id+'">'+MM.bgSvg(b.id)+'<span>'+b.name+'</span></button>';
+    }).join('');
+    var neu=MB.IDS.map(function(b){
+      return '<button type="button" class="bg-tile'+(state.bg===b.id?' on':'')+'" data-bg="'+b.id+'">'+MB.svg(b.id)+'<span>'+b.name+'</span></button>';
+    }).join('');
+    return '<div class="top"><h2>Фоны<span class="spark">✦</span></h2></div>'+
+      '<div class="fine" style="color:var(--muted)">Превью с текущим монстриком (слои независимы)</div>'+
+      monsterCard()+
+      '<div class="fine" style="margin-top:8px;font-weight:700">Старые</div><div class="bg-grid">'+old+'</div>'+
+      '<div class="fine" style="margin-top:10px;font-weight:700">Новые (magic)</div><div class="bg-grid">'+neu+'</div>';
+  }
+
+  function iconsScreen(){
+    return '<div class="top"><h2>Авторские иконки</h2></div>'+
+      '<div class="icon-gallery">'+IC.names.map(function(n){
+        return '<figure>'+IC.slot(n)+'<figcaption>'+n+'</figcaption></figure>';
+      }).join('')+'</div>';
+  }
+
+  function renderMain(){
+    var map={home:homeScreen,history:historyScreen,analysis:analysisScreen,plan:planScreen,piggy:piggyScreen,settings:settingsScreen,wardrobe:wardrobeScreen,icons:iconsScreen};
+    var labels={home:'Кошелёк',history:'История',analysis:'Анализ',plan:'План',piggy:'Копилки',settings:'Настройки',wardrobe:'Гардероб / фоны',icons:'Комплект иконок'};
+    document.getElementById('phoneLabel').textContent=(labels[state.screen]||'')+' · magic preview';
+    document.getElementById('mainScreen').innerHTML=(map[state.screen]||homeScreen)();
+  }
+  function renderMonsterSide(){
+    var kinds=['fluff','puff','duck','straw','frog'].map(function(k){
+      var px=84,h=Math.round(px*1.15)+6;
+      return '<div class="card monster hasbg" style="margin-bottom:10px">'+
+        '<div class="mbgl">'+bgLayer()+'<i class="msc"></i></div>'+
+        '<div class="mstage" style="height:'+h+'px;width:'+(px+6)+'px"><div class="mbox" style="width:'+px+'px;height:'+px+'px">'+MM.monster(state.mood,px,k,5,'')+'</div></div>'+
+        '<div class="mt"><b class="pet-heading">'+(MM.MONS.filter(function(m){return m.id===k})[0]||{}).name+'</b>'+
+        '<div class="bub" style="font-size:12px">'+(state.mood==='hungry'?'Zzz…':'Привет! Фон: '+state.bg)+'</div></div></div>';
+    }).join('');
+    document.getElementById('monsterScreen').innerHTML=
+      '<div class="fine" style="color:var(--muted)">Несколько существующих монстриков · один фон · день/сон</div>'+kinds;
+  }
+
+  function buildSegs(){
+    var theme=document.getElementById('themeSeg');
+    theme.innerHTML=THEMES.map(function(t){
+      return '<button type="button" data-theme-pet="'+t+'" class="'+(state.kind===t?'on':'')+'">'+(MM.THNAME[t]||t)+'</button>';
+    }).join('');
+    var kind=document.getElementById('kindSeg');
+    kind.innerHTML=MM.MONS.filter(function(m){return !m.hidden}).slice(0,8).map(function(m){
+      return '<button type="button" data-kind="'+m.id+'" class="'+(state.kind===m.id?'on':'')+'">'+m.name+'</button>';
+    }).join('');
+    var bg=document.getElementById('bgSeg');
+    bg.innerHTML=OLD_BGS.concat(MB.IDS).map(function(b){
+      return '<button type="button" data-bg="'+b.id+'" class="'+(state.bg===b.id?'on':'')+'">'+b.name+'</button>';
+    }).join('');
+  }
+
+  function render(){
+    applyTheme();
+    buildSegs();
+    renderMain();
+    renderMonsterSide();
+    document.querySelectorAll('#screenSeg [data-screen]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-screen')===state.screen)});
+    document.querySelectorAll('#moodSeg [data-mood]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-mood')===state.mood)});
+    document.querySelectorAll('#schemeSeg [data-scheme]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-scheme')===state.scheme)});
+  }
+
+  document.body.addEventListener('click',function(ev){
+    var t=ev.target.closest('[data-screen],[data-mood],[data-scheme],[data-theme-pet],[data-kind],[data-bg]');
+    if(!t)return;
+    if(t.hasAttribute('data-screen'))state.screen=t.getAttribute('data-screen');
+    if(t.hasAttribute('data-mood'))state.mood=t.getAttribute('data-mood');
+    if(t.hasAttribute('data-scheme'))state.scheme=t.getAttribute('data-scheme');
+    if(t.hasAttribute('data-theme-pet')){state.kind=t.getAttribute('data-theme-pet')}
+    if(t.hasAttribute('data-kind'))state.kind=t.getAttribute('data-kind');
+    if(t.hasAttribute('data-bg'))state.bg=t.getAttribute('data-bg');
+    render();
+  });
+
+  try{
+    var q=new URLSearchParams(location.search);
+    if(q.get('screen'))state.screen=q.get('screen');
+    if(q.get('mood'))state.mood=q.get('mood');
+    if(q.get('bg'))state.bg=q.get('bg');
+    if(q.get('kind'))state.kind=q.get('kind');
+    if(q.get('scheme'))state.scheme=q.get('scheme');
+    if(q.get('shot')==='1')document.documentElement.classList.add('shot');
+    if(q.get('focus')==='monster')document.documentElement.classList.add('shot-monster');
+  }catch(e){}
+  render();
+})();
+</script>
+</body>
+</html>

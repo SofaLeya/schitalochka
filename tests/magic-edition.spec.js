@@ -320,7 +320,6 @@ test('Сменить, навигация и кнопки окна использ
   const nav = page.locator('#tabs [data-v=plan]');
   const checkPress = async button => {
     await expect(button).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
-    await button.scrollIntoViewIfNeeded();
     await button.hover();
     await page.mouse.down();
     const press = await button.evaluate(el => {
@@ -339,9 +338,11 @@ test('Сменить, навигация и кнопки окна использ
   await checkPress(pick);
   await checkPress(nav);
   await checkPress(page.locator('#tabs .plus'));
-  await pick.scrollIntoViewIfNeeded();
-  const touchBox = await pick.boundingBox();
-  const touch = { x: touchBox.x + touchBox.width / 2, y: touchBox.y + touchBox.height / 2 };
+  const touch = await pick.evaluate(button => {
+    button.scrollIntoView({ block: 'center' });
+    const box = button.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });

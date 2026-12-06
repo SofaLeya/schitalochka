@@ -16,6 +16,7 @@ test.describe('Жесты уведомлений', () => {
     const notice = page.locator('#toast');
     const undo = notice.getByRole('button', { name: 'Отменить' });
     const touch = await context.newCDPSession(page);
+    const position = () => notice.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41);
     async function drag(from, dx, dy) {
       const { x, y, width, height } = await from.boundingBox();
       const start = { x: x + width / 2, y: y + height / 2 };
@@ -25,9 +26,8 @@ test.describe('Жесты уведомлений', () => {
           type: 'touchMove', touchPoints: [{ x: start.x + dx * step, y: start.y + dy * step }],
         });
       }
-      const during = await notice.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41);
+      await expect.poll(position).toBe(dx);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      return during;
     }
     async function addExpense(note) {
       await page.locator('#tabs .plus').click();
@@ -42,20 +42,20 @@ test.describe('Жесты уведомлений', () => {
     }
 
     await addExpense('Левый свайп');
-    expect(await drag(undo, -24, 0)).toBe(-24);
+    await drag(undo, -24, 0);
     await expect(notice).toBeVisible();
-    await expect.poll(() => notice.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41)).toBe(0);
-    expect(await drag(undo, -110, 0)).toBe(-110);
+    await expect.poll(position).toBe(0);
+    await drag(undo, -110, 0);
     await expect(notice).toHaveClass(/leaving/);
     await expect(notice).toBeHidden();
 
     await addExpense('Правый свайп');
-    expect(await drag(notice.locator('span'), 110, 0)).toBe(110);
+    await drag(notice.locator('span'), 110, 0);
     await expect(notice).toBeHidden();
     expect(await pageOverflowX(page)).toBe(false);
 
     await addExpense('Отмена касанием');
-    expect(await drag(undo, 0, -145)).toBe(0);
+    await drag(undo, 0, -145);
     await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
     await expect(undo).toBeVisible();
     await undo.tap();
@@ -154,10 +154,14 @@ for (const colorScheme of ['light', 'dark']) {
             const range = document.createRange();
             range.selectNodeContents(stars);
             const lines = [...range.getClientRects()];
+            const bounds = summary.getBoundingClientRect();
+            const lineHeight = parseFloat(getComputedStyle(summary).lineHeight);
             if (stars.textContent !== `${remaining} ★` || lines.length !== 1 ||
-                lines[0].right > summary.getBoundingClientRect().right + 1 ||
-                (level <= 6 && summary.offsetHeight > parseFloat(getComputedStyle(summary).lineHeight) + 1)) {
-              failures.push([palette, level, summary.textContent]);
+                lines[0].right > bounds.right + 1 || (level <= 6 && summary.offsetHeight > lineHeight + 1)) {
+              failures.push([palette, level, summary.textContent, {
+                height: summary.offsetHeight, lineHeight, width: bounds.width, starLines: lines.length,
+                starOverflow: lines.at(-1)?.right - bounds.right,
+              }]);
             }
           }
           const backgrounds = [];

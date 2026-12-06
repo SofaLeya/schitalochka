@@ -399,7 +399,14 @@ test('Сменить отдаёт кадр индикатору, защищае�
 
 test('Сменить, навигация и кнопки окна используют акцент темы, клавиатура видит фокус', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await seed(page, () => { S.seenVer = APP_VER; S.pet.theme = 'frog'; S.pet.bg = 'forest'; });
+  await seed(page, () => {
+    S.seenVer = APP_VER;
+    S.pet.theme = 'frog';
+    S.pet.bg = 'forest';
+    // Use restored data so startup does not replace the button during the focus check.
+    S.planHistRestored = 1;
+    S.planHistRestoreRev = PLAN_HIST_RESTORE_REV;
+  });
 
   const pick = page.getByRole('button', { name: 'Сменить', exact: true });
   const nav = page.locator('#tabs [data-v=plan]');

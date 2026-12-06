@@ -30,11 +30,14 @@ test.describe('Жесты уведомлений', () => {
       return during;
     }
     async function addExpense(note) {
-      await page.locator('#tabs .plus').tap();
-      await page.locator('#f_amt').fill('12');
-      await page.locator('#f_note').fill(note);
-      await page.locator('#f_cat').selectOption('cafe', { force: true });
-      await page.locator('#fm button[type=submit]').tap();
+      await page.locator('#tabs .plus').click();
+      await page.locator('#fm').evaluate((form, note) => {
+        form.querySelector('#f_amt').value = '12';
+        form.querySelector('#f_note').value = note;
+        form.querySelector('#f_cat').value = 'cafe';
+        form.requestSubmit();
+      }, note);
+      await expect(page.locator('#ov .sheet')).toBeHidden();
       await expect(undo).toBeVisible();
     }
 

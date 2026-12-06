@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Глянцевые монстрики — превью v2</title>
+<style>
+  :root{--bg:#1a1230;--card:#2a1b4a;--ink:#f6f0ff;--muted:#c9b6f2;--line:#4a3478;--sun:#87c8ff;--night:#0d0820}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:16px}
+  h1{font-size:18px;margin:0 0 6px}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 16px}
+  .row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;width:min(100%,360px)}
+  .card h2{font-size:14px;margin:0 0 8px}
+  .stage{width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;position:relative;display:grid;place-items:end center;background:
+    linear-gradient(180deg,var(--sun) 0%,#dfefff 45%,#b8e0a8 100%)}
+  .stage.dark{background:linear-gradient(180deg,var(--night) 0%,#1a1040 55%,#243018 100%)}
+  .stage img{width:100%;height:100%;object-fit:contain;object-position:center bottom;image-rendering:auto;display:block}
+  .meta{font-size:12px;color:var(--muted);margin-top:8px}
+  .w320{max-width:320px}
+  .w390{max-width:390px}
+  .label{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:4px}
+</style>
+</head>
+<body>
+  <h1>Глянцевые монстрики v2 — превью</h1>
+  <p class="sub">Отдельная страница от main (не PR #97). Idle + sleep без кроватки. Холст 320×320, опора idle y=286 / sleep y=258.</p>
+
+  <div class="label">320 px</div>
+  <div class="row w320" id="r320"></div>
+  <div class="label">390 px</div>
+  <div class="row w390" id="r390"></div>
+
+<script>
+const chars=[
+  {id:'fluff', name:'Мохнатик'},
+  {id:'skelf', name:'Скелетесса'}
+];
+const poses=[
+  {key:'idle', title:'Обычная поза', file:id=>'assets/idle/'+id+'.png', dark:false},
+  {key:'sleep', title:'Сон (без кроватки)', file:id=>'assets/sleep/'+id+'.png', dark:true}
+];
+function card(ch, pose, w){
+  const dark=pose.dark?' dark':'';
+  return '<div class="card" style="width:'+w+'px"><h2>'+ch.name+' · '+pose.title+'</h2>'+
+    '<div class="stage'+dark+'"><img alt="" src="'+pose.file(ch.id)+'" width="320" height="320"></div>'+
+    '<div class="meta">'+ch.id+' / '+pose.key+' · '+w+'px</div></div>';
+}
+function fill(id,w){
+  const el=document.getElementById(id);
+  el.innerHTML=chars.flatMap(ch=>poses.map(p=>card(ch,p,w))).join('');
+}
+fill('r320',320);
+fill('r390',390);
+</script>
+</body>
+</html>

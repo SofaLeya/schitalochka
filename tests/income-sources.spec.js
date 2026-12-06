@@ -568,7 +568,7 @@ test('star corners use the selected monster theme palette',async ({page})=>{
   if(old)root.setAttribute('data-pet',old);else root.removeAttribute('data-pet');
   return values;
  });
- expect(result).toHaveLength(12);
+ expect(result).toHaveLength(20);
  expect(result.every(x=>x.actual===x.expected&&/^#[0-9a-f]{6}$/i.test(x.actual))).toBe(true);
- expect(new Set(result.map(x=>x.actual)).size).toBe(12);
+ expect(new Set(result.map(x=>x.actual)).size).toBe(20);
 });

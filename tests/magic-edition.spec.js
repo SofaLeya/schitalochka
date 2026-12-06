@@ -231,7 +231,11 @@ test('Прогресс не меняет фон, а перерисовка со�
   for (const size of ['s', 'm', 'l']) {
     await page.evaluate(size => window.__uiGo('home', null, `S.pet.size='${size}'`), size);
     const original = await background.elementHandle();
-    const imageBox = () => background.locator('img').evaluate(img => img.getBoundingClientRect().toJSON());
+    const imageBox = () => background.locator('img').evaluate(img => {
+      const card = img.closest('.card.monster').getBoundingClientRect();
+      const r = img.getBoundingClientRect();
+      return { width: r.width, height: r.height, left: +(r.left - card.left).toFixed(2), top: +(r.top - card.top).toFixed(2) };
+    });
     const before = await imageBox();
     const timeline = await background.evaluate(async el => {
       const animation = el.getAnimations({ subtree: true })[0];

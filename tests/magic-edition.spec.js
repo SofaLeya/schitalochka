@@ -187,8 +187,9 @@ test('Сказочный фон совместим со сном, реакцие
   await page.clock.setFixedTime(new Date('2026-12-01T15:00:00'));
   await page.evaluate(() => window.__uiGo('home', null));
   await expect(petButton.locator('svg')).toHaveAttribute('data-mood', 'joy');
-  await pet.locator('[data-a=fold][data-v=prog]').click();
-  await expect(pet.locator('[data-a=g2How]')).toBeVisible();
+  const progress = page.locator('.monster-panel > .prog');
+  await progress.locator('[data-a=fold][data-v=prog]').click();
+  await expect(progress.locator('[data-a=g2How]')).toBeVisible();
 
   await pet.getByRole('button', { name: 'Сменить' }).click();
   const dialog = page.getByRole('dialog');
@@ -225,7 +226,7 @@ test('Прогресс не меняет фон, а перерисовка со�
   });
 
   const background = page.locator('.monster .mbgl');
-  const progress = page.locator('.monster > .prog');
+  const progress = page.locator('.monster-panel > .prog');
   const toggle = progress.locator('[data-a=fold][data-v=prog]');
   for (const size of ['s', 'm', 'l']) {
     await page.evaluate(size => window.__uiGo('home', null, `S.pet.size='${size}'`), size);
@@ -292,7 +293,7 @@ test('Видимые пиксели каждого сказочного фона
   });
   const pet = page.locator('.monster');
   await expect(pet.locator('.mbox svg.lying')).toBeVisible();
-  await page.addStyleTag({ content: '.monster-scene > :not(.mbgl) { visibility: hidden }' });
+  await page.addStyleTag({ content: '.monster > :not(.mbgl) { visibility: hidden }' });
   const background = pet.locator('.mbgl');
   for (const id of magicBackgrounds) {
     await page.evaluate(id => window.__uiGo('home', null, `S.pet.bg='${id}'`), id);

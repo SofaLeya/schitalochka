@@ -542,21 +542,28 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .legacy-bg.night{--bg-x:18%;--bg-y:17%}
 .legacy-bg.snow{--bg-x:25%}
 .legacy-bg.space{--bg-x:14%;--bg-y:18%}
-.legacy-ambient{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.legacy-ambient,.card.monster>.legacy-foreground{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.card.monster>.legacy-foreground{z-index:2}
+.card.monster>.legacy-foreground~.mt{z-index:3}
 @media (prefers-reduced-motion:no-preference){
-  :root:not(.ux-motion-off) .legacy-ambient{display:block}
-  .bgs{animation:bgtw 3s ease-in-out infinite}
-  .bgc{animation:bgdr 26s ease-in-out infinite alternate}
-  .bgr{animation:bgtw 6s ease-in-out infinite}
-  .bgd{animation:bgrn .9s linear infinite}
-  .bgf{animation:bgsn 8s linear infinite}
-  .bgm{animation:bgdr 8s ease-in-out infinite alternate,bgtw 4s ease-in-out infinite}
+  :root:not(.ux-motion-off) .legacy-ambient,:root:not(.ux-motion-off) .card.monster>.legacy-foreground{display:block}
+  .bgs{animation:bgtw var(--period,3s) ease-in-out infinite}
+  .bgc{animation:bgdr var(--period,20s) ease-in-out infinite alternate}
+  .bgr{animation:bgtw var(--period,5s) ease-in-out infinite}
+  .bgd{animation:bgrn var(--period,1.3s) linear infinite}
+  .bgf{animation:bgsn var(--period,8s) linear infinite}
+  .bgm{animation:bgfloat var(--period,6s) ease-in-out infinite}
+  .legacy-ripple{transform-box:fill-box;transform-origin:center;animation:bgripple var(--period,3s) ease-out infinite}
+  .legacy-comet{animation:bgcomet var(--period,11s) linear infinite}
 }
 .bobx{animation:bgbob 3.2s ease-in-out infinite}
-@keyframes bgtw{0%,100%{opacity:.15}50%{opacity:.85}}
-@keyframes bgdr{from{transform:translateX(-9px)}to{transform:translateX(9px)}}
-@keyframes bgrn{from{transform:translate(0,-12px)}to{transform:translate(-8px,164px)}}
-@keyframes bgsn{from{transform:translate(0,-6px)}50%{transform:translate(8px,80px)}to{transform:translate(-4px,166px)}}
+@keyframes bgtw{0%,100%{opacity:.22}48%{opacity:1}72%{opacity:.55}}
+@keyframes bgdr{from{transform:translateX(-22px);opacity:.45}to{transform:translateX(22px);opacity:.85}}
+@keyframes bgrn{from{transform:translate(0,-12px)}to{transform:translate(-12px,172px)}}
+@keyframes bgsn{0%{transform:translate(0,-8px);opacity:.7}45%{transform:translate(10px,76px);opacity:1}85%{opacity:.9}100%{transform:translate(-6px,172px);opacity:0}}
+@keyframes bgfloat{0%,100%{transform:translate(-7px,5px);opacity:.3}45%{transform:translate(5px,-9px);opacity:1}72%{transform:translate(12px,-3px);opacity:.7}}
+@keyframes bgripple{0%{transform:scale(.3);opacity:.9}85%,100%{transform:scale(1.7);opacity:0}}
+@keyframes bgcomet{0%,9%{transform:translate(0,0);opacity:0}13%{opacity:1}26%{transform:translate(-78px,32px);opacity:0}100%{transform:translate(-78px,32px);opacity:0}}
 @keyframes bgbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
 @media (prefers-reduced-motion:reduce){.bobx{animation:none}}
 .pstick{position:sticky;top:-18px;z-index:5;background:var(--bg);margin:-18px -16px 0;padding:18px 16px 8px;display:flex;flex-direction:column;gap:6px;box-shadow:0 6px 8px -6px rgba(0,0,0,.35)}
@@ -4471,25 +4478,64 @@ function bgScene(mood,hr){
   if(mood==='sad'||mood==='worried')return 'rain';
   if(hr>=19)return 'dusk';
   return (mood==='joy'||mood==='happy')?'sun':'cloud'}
-function legacyAmbient(sc){
-  var h='';
-  if(sc==='sun'){
-    h='<path class="bgr" d="M66 29l13-10M74 43l18 1M68 56l15 10M57 64l2 15M45 58l-9 13" fill="none" stroke="#fff1ae" stroke-width="2.4" stroke-linecap="round"/>'
+// Deterministic decorative layers: full-card weather behind the pet, a sparse
+// perimeter in front. The latter is clipped away from the face and text.
+function legacyAmbient(sc,front,opacity){
+  var h='',color=sc==='dusk'?'#ffbfaa':sc==='sun'?'#ffef9a':sc==='space'?'#d9b8ff':'#fff7dd';
+  var tag=front?'front':'back',glow='legacy-glow-'+tag;
+  function anim(i,period){return ' style="--period:'+period+'s;animation-delay:-'+((i*.618%1)*period).toFixed(2)+'s"'}
+  function dot(x,y,r,i,cls,c,period){
+    return '<circle class="'+cls+'" cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"'+anim(i+1,period)+'/>'}
+  function spark(x,y,r,i,c){
+    return '<g class="bgs"'+anim(i+1,2.8+i%4*.8)+'><path d="M'+x+' '+(y-r)+'q0 '+r+' '+r+' '+r+'q-'+r+' 0 -'+r+' '+r+'q0 -'+r+' -'+r+' -'+r+'q'+r+' 0 '+r+' -'+r+'Z" fill="'+c+'"/></g>'}
+  function halo(x,y,rx,ry,i,cls,period){
+    return '<ellipse class="'+cls+'" cx="'+x+'" cy="'+y+'" rx="'+rx+'" ry="'+ry+'" fill="url(#'+glow+')"'+anim(i+1,period)+'/>'}
+  var positions=[[14,13],[37,25],[65,11],[95,21],[128,12],[164,24],[203,12],[239,18],[275,13],[287,43],[15,66],[21,107],[48,144],[93,150],[141,146],[189,151],[237,143],[280,125],[286,83]];
+  if(sc==='snow'||sc==='rain'){
+    var count=sc==='snow'?(front?10:22):(front?7:18);
+    for(var i=0;i<count;i++){
+      var x=8+((i*73+(front?29:0))%283),duration;
+      if(sc==='snow'){
+        duration=(front?4.8:7)+i%5*.65;
+        h+='<circle class="bgf" cx="'+x+'" cy="0" r="'+(front?2.1+i%3*.55:1.35+i%4*.45)+'" fill="#fff" stroke="#9eacd9" stroke-width=".28"'+anim(i+1,duration)+'/>';
+      }else{
+        duration=(front?.85:1.2)+i%4*.14;
+        h+='<path class="bgd" d="M'+x+' 0l-'+(front?4:3)+' '+(front?15:11)+'" fill="none" stroke="#d6edff" stroke-width="'+(front?1.8:1.25)+'" stroke-linecap="round" opacity="'+(front?.85:.7)+'"'+anim(i+1,duration)+'/>';
+      }
+    }
+    if(!front&&sc==='rain'){
+      [26,87,154,224,276].forEach(function(x,i){
+        h+='<ellipse class="bgs legacy-ripple" cx="'+x+'" cy="'+(145+i%2*6)+'" rx="12" ry="3" fill="none" stroke="#d2edff" stroke-width="1.1"'+anim(i+1,2.8+i*.23)+'/>'});
+    }else if(!front){
+      [18,79,148,220,282].forEach(function(x,i){h+=spark(x,146+i%2*6,2.7,i,'#fff')});
+    }
   }else if(sc==='cloud'||sc==='dusk'){
-    h='<g fill="'+(sc==='dusk'?'#ffc9ca':'#fff')+'" opacity=".28">'+
-      '<path class="bgc" d="M207 38q3-8 12-6 7-11 17-5 8-2 14 7 11 0 15 7-35 3-58-3Z"/>'+
-      '<path class="bgc" style="animation-delay:-16s" d="M14 37q4-6 12-5 5-9 15-5 5 0 9 5 9 0 12 6-29 3-48-1Z"/></g>'
-  }else if(sc==='rain'||sc==='snow'){
-    [17,30,45,58,250,265,280,294].forEach(function(x,i){
-      if(sc==='rain')h+='<path class="bgd" d="M'+x+' 0l-2 9" stroke="#deedff" stroke-width="1.2" stroke-linecap="round" opacity=".55" style="animation-delay:-'+((i*.137)%.9).toFixed(2)+'s"/>';
-      else h+='<circle class="bgf" cx="'+x+'" cy="0" r="'+(1+i%3*.4)+'" fill="#fff" opacity=".8" style="animation-duration:'+(6+i%4)+'s;animation-delay:-'+(i*.9).toFixed(1)+'s"/>'
-    })
-  }else{
-    [[25,15],[61,22],[242,17],[277,35],[35,108],[268,117]].forEach(function(p,i){
-      h+='<circle class="'+(sc==='space'?'bgm':'bgs')+'" cx="'+p[0]+'" cy="'+p[1]+'" r="'+(i%2?1.5:1)+'" fill="'+(sc==='space'?'#dfcbff':'#fff')+'" style="animation-delay:-'+(i*.57).toFixed(2)+'s"/>'
-    })
+    if(!front){
+      h+=halo(29,20,60,21,0,'bgc',18)+halo(138,15,73,16,1,'bgc',23)+halo(272,38,61,24,2,'bgc',26)+halo(170,145,100,16,3,'bgc',28);
+      if(sc==='dusk')h+=halo(45,109,66,50,5,'bgr',6);
+    }
+    positions.slice(front?10:0,front?19:10).forEach(function(p,i){h+=dot(p[0],p[1],1.3+i%3*.45,i,'bgm',color,6+i%4)});
+  }else if(sc==='sun'){
+    if(!front){
+      h+=halo(35,18,71,57,0,'bgr',5)+halo(72,49,56,30,2,'bgr',7);
+      h+='<g class="bgr"'+anim(3,5.5)+' fill="none" stroke="#fff4b4" stroke-width="2.3" stroke-linecap="round"><path d="M15 20L5 35M38 31L45 56M55 16L84 26M61 3L87 3M27 29L22 48"/></g>';
+    }
+    positions.slice(front?10:0,front?19:10).forEach(function(p,i){h+=dot(p[0],p[1],1.6+i%3*.45,i,'bgm',color,4.5+i%4)});
+  }else if(sc==='night'||sc==='space'){
+    if(!front){
+      positions.forEach(function(p,i){h+=i%3===0?spark(p[0],p[1],3.1+i%2,i,color):dot(p[0],p[1],1.5+i%2*.6,i,'bgs',color,3+i%4)});
+      if(sc==='space'){
+        h+=halo(32,22,62,38,1,'bgr',7)+halo(268,30,72,48,3,'bgr',9);
+        [0,1].forEach(function(i){h+='<g class="bgs legacy-comet"'+anim(i+1,11+i*5)+'><path d="M'+(271-i*55)+' '+(7+i*14)+'l-30 12" stroke="#d9e8ff" stroke-width="1.8" stroke-linecap="round"/><circle cx="'+(241-i*55)+'" cy="'+(19+i*14)+'" r="2" fill="#fff"/></g>'});
+      }
+    }else{
+      positions.slice(10).forEach(function(p,i){h+=dot(p[0],p[1],1.8+i%3*.45,i,'bgm',sc==='night'?'#ffe194':color,4+i%4)});
+    }
   }
-  return '<svg class="legacy-ambient" viewBox="0 0 300 160" preserveAspectRatio="none" aria-hidden="true" focusable="false">'+h+'</svg>'
+  var defs='<defs><radialGradient id="'+glow+'"><stop stop-color="'+color+'" stop-opacity=".7"/><stop offset="1" stop-color="'+color+'" stop-opacity="0"/></radialGradient>'+
+    (front?'<clipPath id="legacy-perimeter"><path d="M0 0H300V160H0Z M12 14V138H288V14Z" clip-rule="evenodd"/></clipPath>':'')+'</defs>';
+  return '<svg class="'+(front?'legacy-foreground':'legacy-ambient')+'"'+(front?' style="opacity:'+opacity+'"':'')+' viewBox="0 0 300 160" preserveAspectRatio="none" aria-hidden="true" focusable="false">'+defs+
+    (front?'<g clip-path="url(#legacy-perimeter)">'+h+'</g>':h)+'</svg>'
 }
 function applyPetTheme(){
   try{var r=document.documentElement,k=petTheme(),pk=PTHEME[k]?k:'';
@@ -5128,7 +5174,7 @@ function dayNet(d){var l0=S.entries.filter(function(x){return x.date===d&&!x.dem
 var SCENE='cloud';
 function stage(mood,hr,lvl,act){
   var z=PSIZES.filter(function(x){return x.id===petSize()})[0],px=z.px,h=Math.round(px*1.2)+(z.id==='s'?4:10),on=petBgOn(),sc=bgScene(mood,hr),mode=petBgMode(),opacity=petBgOp(),img=bgImg();SCENE=sc;
-  return (on?'<div class="mbgl" style="opacity:'+opacity+'">'+bgHtml(mode,img,sc)+'<i class="msc"></i>'+(opacity>0?(MAGIC_BGS.indexOf(mode)>=0?magicAmbient(mode):mode===3?'':legacyAmbient(legacyScene(mode,sc))):'')+'</div>':'')+'<div class="mstage" style="height:'+h+'px;width:'+(px+6)+'px"><button class="mbox" data-a="petTap" data-m="'+mood+'" data-l="'+(lvl||0)+'" data-x="'+(act||'')+'" data-px="'+px+'" aria-label="Погладить монстрика" style="width:'+px+'px;height:'+px+'px">'+monster(mood,px,null,lvl,act)+'</button></div>'}
+  return (on?'<div class="mbgl" style="opacity:'+opacity+'">'+bgHtml(mode,img,sc)+'<i class="msc"></i>'+(opacity>0?(MAGIC_BGS.indexOf(mode)>=0?magicAmbient(mode):mode===3?'':legacyAmbient(legacyScene(mode,sc),false,opacity)):'')+'</div>':'')+(on&&opacity>0&&mode!==3&&MAGIC_BGS.indexOf(mode)<0?legacyAmbient(legacyScene(mode,sc),true,opacity):'')+'<div class="mstage" style="height:'+h+'px;width:'+(px+6)+'px"><button class="mbox" data-a="petTap" data-m="'+mood+'" data-l="'+(lvl||0)+'" data-x="'+(act||'')+'" data-px="'+px+'" aria-label="Погладить монстрика" style="width:'+px+'px;height:'+px+'px">'+monster(mood,px,null,lvl,act)+'</button></div>'}
 /* имя пользователя: монстрик зовёт по имени редко - только в приветствии и в крупной похвале, примерно через день */
 function uName(){var n=S&&S.uname;return n&&String(n).trim()?String(n).trim():''}
 function withName(msg,tag){var n=uName();if(!n||!msg||hsh(petDay()+tag)%2)return msg;
@@ -7699,11 +7745,15 @@ function renderApp(html){
   var next=draft.content,nextBackground=next.querySelector('.monster > .mbgl');
   if(!nextBackground||!background.isEqualNode(nextBackground)){app.replaceChildren(next);return}
 
-  // Keep the background and its ancestors mounted so CSS animations retain their timeline.
+  // Keep both decorative layers mounted so CSS animations retain their timeline.
   var scene=background.parentNode,monster=scene.parentNode,nextScene=nextBackground.parentNode,nextMonster=nextScene.parentNode;
+  var front=scene.querySelector(':scope > .legacy-foreground'),nextFront=nextScene.querySelector(':scope > .legacy-foreground');
+  if(!!front!==!!nextFront||(front&&!front.isEqualNode(nextFront))){app.replaceChildren(next);return}
   scene.className=nextScene.className;
-  while(background.nextSibling)background.nextSibling.remove();
+  var last=front||background;
+  while(last.nextSibling)last.nextSibling.remove();
   nextBackground.remove();
+  if(nextFront)nextFront.remove();
   scene.append(...nextScene.childNodes);
   while(scene.nextSibling)scene.nextSibling.remove();
   nextScene.remove();

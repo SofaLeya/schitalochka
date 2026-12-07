@@ -879,6 +879,8 @@ button.expense-control,.expense-share>label{display:flex;align-items:center;just
 .mopt.on{border-color:var(--accent);background:var(--surface2)}
 .mopt .mpic{width:84px;height:84px;display:block}
 .trk{transform-box:view-box;transform-origin:70px 126px}
+.trk.gl-flipping{transform-origin:70px 90px}
+.mbox svg .trk.gl-flipping .gl-breath{animation:none}
 .dc{transform-box:fill-box;transform-origin:center;pointer-events:none}
 @media (prefers-reduced-motion:no-preference){
 .trk.t-hop{animation:thop 1.1s ease-in-out}
@@ -5891,14 +5893,23 @@ function petReact(b,hug){
     chuckle:[['idle',0,1,1,0],['react',-3,1.04,.96,-9],['react',0,1.04,.96,8],['idle',0,1,1,0]],
     stretch:[['idle',0,1,1,0],['react',-3,.89,1.15,0],['idle',1,1.10,.88,0],['idle',0,1,1,0]],
     wobble:[['idle',0,1,1,0],['idle',-1,.98,1.02,-20],['blink',0,.99,1.01,16],['idle',0,1,1,-8],['idle',0,1,1,0]],
-    flip:[['idle',0,1,1,0],['react',3,1.10,.88,-8],['flip',-40,.99,1.04,-92],['flip',-45,.94,.98,-184],['flip',-33,1,1,-275],['react',1,1.14,.86,-355],['idle',0,1,1,-360]]
+    // Толчок, оборот вокруг середины тела на дуге прыжка, затем посадка на лапки.
+    flip:[['react',1,1.08,.90,0],['flip',-21,.96,.96,-36],['flip',-34,.94,.94,-105],
+      ['flip',-39,.94,.94,-180],['flip',-34,.94,.94,-255],['flip',-20,.96,.96,-322],
+      ['flip',-1,1,1,-360],['react',1,1.08,.90,-360],['idle',0,1,1,-360]]
   };
-  var durs={joy:[90,200,160],hug:[130,240,290],flip:[100,165,155,165,145,220],wobble:[90,160,140,160],dance:[90,150,150,160],jump:[80,160,140,160],giggle:[80,120,120,160],double:[80,140,120,160],chuckle:[90,160,180],stretch:[100,180,160]};
+  var durs={joy:[90,200,160],hug:[130,240,290],flip:[100,94,105,106,106,104,97,76,125],wobble:[90,160,140,160],dance:[90,150,150,160],jump:[80,160,140,160],giggle:[80,120,120,160],double:[80,140,120,160],chuckle:[90,160,180],stretch:[100,180,160]};
   var seq=moves[act]||moves.joy,durList=durs[act]||[90,160,140,180],trk=svg&&svg.querySelector('.trk'),ti=0;
   if(act==='joy'){spark('joy');petFloat(st0,'Йе!','w')}
   else if(act==='hug'){spark('hug');petFloat(st0,'Обнимашки!','w')}
   else if(act==='dance'){spark('dance');petFloat(st0,'♪','n')}
-  else if(act==='flip'){petFloat(st0,'Оп!','w');setTimeout(function(){petFloat(st0,'Та-да!','w')},900)}
+  else if(act==='flip'){
+    if(!trk||!trk.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      setFrame('react');setTimeout(restore,220);return;
+    }
+    trk.classList.add('gl-flipping');
+    petFloat(st0,'Оп!','w');
+  }
   else if(act==='wobble'){petFloat(st0,'Голова кружится!','w')}
   else if(act==='giggle'){petFloat(st0,'Щекотно!','w')}
   else if(act==='chuckle'){petFloat(st0,'Хи-хи!','w')}
@@ -5906,13 +5917,18 @@ function petReact(b,hug){
     if(ti>=seq.length){restore();return}
     var m=seq[ti],fr=m[0],y=m[1],sx=m[2],sy=m[3],r=m[4],ms=durList[Math.min(ti,durList.length-1)]||140;
     setFrame(fr);
+    if(act==='flip'&&ti===seq.length-2)petFloat(st0,'Та-да!','w');
     if(trk&&trk.animate){
       var prev=ti?seq[ti-1]:['idle',0,1,1,0];
       var a1=trk.animate([
         {transform:'translate(0,'+prev[1]+'px) rotate('+prev[4]+'deg) scale('+prev[2]+','+prev[3]+')'},
         {transform:'translate(0,'+y+'px) rotate('+r+'deg) scale('+sx+','+sy+')'}
-      ],{duration:ms,easing:act==='flip'?'linear':'cubic-bezier(.27,.58,.34,1)',fill:'forwards'});
-      a1.onfinish=function(){ti++;step()};
+      ],{duration:ms,easing:act==='flip'&&ti>0&&ti<seq.length-1?'linear':'cubic-bezier(.27,.58,.34,1)',fill:'forwards'});
+      a1.onfinish=function(){
+        var isFlip=act==='flip';
+        ti++;step();
+        if(isFlip)a1.cancel();
+      };
     }else{ti++;setTimeout(step,ms)}
   }
   step();

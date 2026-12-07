@@ -151,6 +151,7 @@ test.describe('UI layout critical', () => {
       await seed(page);
       await page.locator('.tabs .plus').click();
       const amount = page.locator('#f_amt');
+      const amountLabel = page.locator('label[for="f_amt"]');
       const strip = page.locator('#ov .seg.st4');
       const icons = strip.locator('.sti');
       await amount.fill('1200');
@@ -171,6 +172,9 @@ test.describe('UI layout critical', () => {
           await amount.focus();
           await expect(amount).toBeInViewport();
           const field = await amount.boundingBox();
+          await expect(amountLabel).toBeVisible();
+          await expect(amountLabel).toHaveText('Сумма');
+          await expect(amountLabel).toBeInViewport();
           expect(field.y + field.height).toBeLessThanOrEqual(height);
           await expect(icons).toHaveText(['−', '+', '↩︎', '⇄']);
 
@@ -181,6 +185,8 @@ test.describe('UI layout critical', () => {
             };
             return {
               strip: rect(element),
+              amountLabel: rect(document.querySelector('label[for="f_amt"]')).slice(0, 2),
+              amountRow: rect(document.querySelector('#f_amt').parentElement).slice(0, 2),
               icons: [...element.querySelectorAll('.sti')].map(rect),
             };
           });

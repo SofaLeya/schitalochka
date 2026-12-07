@@ -711,6 +711,8 @@ button.expense-control,.expense-share>label{display:flex;align-items:center;just
 .expense-sheet .entry-actions>.btn{flex:1 1 125px;min-height:44px;padding:5px;font-size:13px}
 .expense-footer{flex:none;border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px))}
 .expense-footer .btn{width:100%;min-height:44px;font-size:16px}
+.entry-tabs-sheet .expense-footer{display:flex;gap:8px}
+.entry-tabs-sheet .expense-footer .btn.ghost{flex:none;width:auto}
 .pkb.expense-picker{position:relative;padding:14px 12px calc(14px + env(safe-area-inset-bottom,0px));background:var(--bg)}
 .pkb.expense-picker::before{top:6px}
 .expense-picker-head{display:flex;align-items:center;justify-content:space-between;padding-left:4px}
@@ -8168,7 +8170,9 @@ function entrySheet(switchingTab){
   var amount='<div class="f entry-amount"><label for="f_amt">Сумма</label><div class="amtrow"><input id="f_amt" class="amount" aria-label="Сумма, '+sym(cc)+'" inputmode="decimal" placeholder="0 '+sym(cc)+'" value="'+esc(d.amt||'')+'">'+(isT?'':curPick(d))+(!isT&&!isE?addSum:'')+'</div>'+(!isT&&!isE?qrBefore:'')+(!isT&&d.amtMore&&!(d.parts&&d.parts.length)?'<div class="amtmore" style="margin-top:8px"><span class="fine">Ещё одна сумма - куда?</span><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px"><button type="button" class="btn ghost sm" data-a="amtPlus" data-v="f_amt">➕ В ту же категорию</button><button type="button" class="btn ghost sm" data-a="partsOn">🧩 В другую</button></div></div>':'')+'<span class="fine" id="f_amtsum" hidden></span><span class="fine" id="f_fx" hidden></span>'+(!isT&&cc!==entAccCur(d)?'<div class="f" style="margin-top:6px"><label for="f_chg">'+(isE?'Списали с карты':'Пришло на карту')+', '+sym(entAccCur(d))+'</label><input id="f_chg" inputmode="decimal" value="'+esc(d.chg||'')+'" placeholder="по курсу"><span class="fine">Если знаешь точную сумму по банку - впиши, иначе посчитаю по курсу.</span></div>':'')+''+(d.payLeft?'<span class="fine">По плану можно отложить до '+money(d.payLeft)+'. Здесь можно указать меньшую сумму.</span>':'')+'</div>';
   var imported=(sh.id&&(S.entries.filter(function(e){return e.id===sh.id})[0]||{}).hist?'<p class="note info fine" style="margin:0">Эта запись загружена из выписки. Она входит в траты и анализ, но остатки на счетах не меняет: при загрузке остатки выставлялись по банку. Если остаток в копилке неверный, нажми на копилку на главной и поправь сумму.</p>':'');
   var error='<p class="fine" id="f_err" style="color:var(--out)" hidden></p>';
-  var entryFooter='<div class="expense-footer"><button type="submit" class="btn">Сохранить</button></div>';
+  var entryFooter='<div class="expense-footer">'+
+    (tabs?'<button type="button" class="btn ghost" data-a="close">Отмена</button>':'')+
+    '<button type="submit" class="btn">Сохранить</button></div>';
   if(tabs||isE){
     var fields=isE?expenseFields(d,cc,note,category,qk,cls,fundingH)+imported+
       '<div class="expense-tools"><button type="button" data-a="amtMore">+ Ещё сумма</button>'+

@@ -369,7 +369,6 @@ test('валюта: счёт в другой валюте, трата с нег�
   await page.click('.tabs .plus');
   await page.fill('#f_amt', '10');
   await page.fill('#f_note', 'Пятёрочка Тбилиси');
-  await page.locator('#f_more summary').click();
   await page.selectOption('#f_acc', await optVal(page, '#f_acc', 'Карта в лари'));
   await expect(page.locator('#f_fx')).toContainText('≈ 300 ₽');
   await page.locator('#fm button[type=submit]').click();
@@ -1258,6 +1257,9 @@ test('как вчера и ярлык «Сегодня без трат»', async
   await page.reload();
   await page.click('.tabs .plus');
   const chip = page.locator('#ov [data-a=quick][title="Как вчера"]');
+  await expect(chip).toBeHidden();
+  await page.locator('#f_note').focus();
+  await expect(chip).toBeVisible();
   await expect(chip).toContainText('Ужин');
   await chip.click();
   await expect(page.locator('#f_amt')).toHaveValue('430');
@@ -1365,7 +1367,6 @@ test('карта вне свободных денег: метро входит �
   await page.click('.tabs .plus');
   await page.fill('#f_amt', '65');
   await page.fill('#f_note', 'Метро');
-  await page.locator('#f_more summary').click();
   await page.selectOption('#f_acc', await page.locator('#f_acc option', { hasText: 'ВТБ транспорт' }).first().getAttribute('value'));
   await page.locator('#fm button[type=submit]').click();
   expect(await heroNumber(page)).toBe(before);

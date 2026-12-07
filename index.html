@@ -242,7 +242,7 @@ svg text{fill:var(--muted);font-family:var(--font)}
 .btn.qc{background:transparent;color:var(--ink);border:1.5px solid var(--line);display:inline-flex;align-items:center;gap:7px;font-weight:600}
 .btn.qc .dot{width:9px;height:9px}
 .btn.qc.on{border-color:var(--accent);color:var(--accent)}
-.cbx input{padding-right:34px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a59cc0' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center}
+.cbx input,.expense-note-row #f_catq{padding-right:34px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a59cc0' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center}
 .catl{max-height:236px;overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:1.5px solid var(--line);border-radius:12px}
 .catl button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 14px;font-size:15px;color:var(--ink);border-bottom:1px solid var(--line)}
 .catl button:last-child{border-bottom:0}
@@ -653,21 +653,73 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .expense-plan{font-size:13px;font-weight:650;color:var(--ink);line-height:1.3}
 .multi-expense .expense-plan{margin-top:3px}
 .funding-summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:3px 8px}
-.expense-sheet{gap:8px;padding:12px 12px calc(10px + env(safe-area-inset-bottom,0px));scroll-padding-bottom:calc(58px + env(safe-area-inset-bottom,0px))}
-.expense-sheet>.seg.st4 button{flex-direction:row;gap:3px;white-space:normal;min-height:44px;padding:4px 2px}
-.expense-sheet .sti{width:18px;height:18px;flex-shrink:0;font-size:12px}
-.expense-sheet .ent{gap:6px}
-.expense-sheet .ent .f{gap:3px;min-width:0}
-.expense-sheet .hs{margin-inline:-12px;padding-inline:12px;scroll-padding-inline:12px}
-.expense-sheet .entry-date{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:8px}
-.expense-sheet #f_dseg button{min-height:40px;padding-inline:3px}
-.expense-sheet .emore{padding:0 10px}
-.expense-sheet .emore>summary{min-height:40px}
-.expense-sheet .emore[open]{padding-bottom:8px}
+.ov:has(.expense-sheet){top:var(--expense-top,0px);bottom:auto;height:var(--expense-height,100%)}
+.sheet.expense-sheet{max-height:min(100%,calc(100% - 24px));padding:0;gap:0;overflow:hidden}
+.expense-headbar{flex:none;padding:17px 14px 0}
+.expense-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative}
+.expense-sheet-head::before,.pkb.expense-picker::before{content:'';position:absolute;top:-9px;left:50%;width:36px;height:4px;transform:translateX(-50%);border-radius:8px;background:var(--muted);opacity:.55}
+.expense-sheet-head h3{margin:0;font-size:21px;touch-action:none;cursor:grab}
+.expense-close{width:44px;height:44px;flex:none;color:var(--muted);font-size:23px}
+.expense-sheet form{min-height:0;display:flex;flex-direction:column}
+.expense-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:8px;padding:0 14px 12px}
+.expense-sheet .seg.st4{flex:none;margin-bottom:10px}
+.expense-sheet .seg.st4 button{min-height:44px}
+.expense-sheet .seg.st4 button.on{background:color-mix(in srgb,var(--surface2) 70%,var(--accent));color:var(--ink)}
+.expense-sheet .sti{display:none}
+.expense-sheet .ent{gap:9px}
+.expense-sheet .ent .f{gap:4px;min-width:0}
+.expense-sheet .amtrow{border:1.5px solid var(--line);border-radius:12px;background:var(--surface);gap:0}
+.expense-sheet .amtrow input.amount{height:54px;font-size:32px;border:0;background:transparent}
+.expense-sheet .amtrow .curbtn{height:54px;border:0;color:var(--accent);background:transparent}
+.expense-sheet .amtrow .curbtn::after{content:'⌄';font-size:13px;margin-left:4px}
+.expense-note-row{display:grid;grid-template-columns:minmax(0,55fr) minmax(0,45fr);gap:4px 8px;align-items:end}
+.expense-note-row>label,.expense-note-row>.catl,.expense-note-row>.fine,.expense-quick{grid-column:1/-1}
+.expense-note-row #f_catq{grid-area:2/2}
+.expense-note-row input,.expense-sheet .expense-choices>*{min-height:44px}
+.expense-note-row #f_catq{padding-inline:8px 26px!important;background-position:right 8px center;color:var(--accent);font-weight:700;text-overflow:ellipsis}
+.expense-note-row:has(#f_note:focus) .expense-quick,.expense-quick:focus-within{display:block}
+.expense-quick{display:none;padding-top:4px}
+.expense-quick .hs{margin:0;padding:3px 0;scroll-padding:0}
+.expense-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.expense-choices select{font-size:inherit;text-overflow:ellipsis;padding:8px 8px 8px 11px}
+.expense-control{border:1.5px solid var(--line);border-radius:12px;background:var(--surface);padding:8px 11px;text-align:left;min-width:0}
+button.expense-control,.expense-share>label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}
+.expense-control .expense-chevron{color:var(--accent);flex:none}
+.expense-share{padding-block:0}
+.expense-share:has(:checked){border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:color-mix(in srgb,var(--surface) 92%,var(--accent))}
+.expense-share>label{font-size:15px;color:var(--ink);font-weight:750;cursor:pointer}
+.expense-share input[type=checkbox]{appearance:none;flex:none;width:38px;height:22px;padding:0;border:0;border-radius:20px;background:var(--line);position:relative;cursor:pointer}
+.expense-share input[type=checkbox]::before{content:'';position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--ink)}
+.expense-share input[type=checkbox]:checked{background:var(--accent)}
+.expense-share input[type=checkbox]:checked::before{left:19px;background:var(--accent-ink)}
+.expense-share #f_splitbox{padding-bottom:10px}
+.expense-split-amount{display:flex;gap:8px}
+.expense-split-field{position:relative;flex:1;min-width:0}
+.expense-share .expense-split-field input{padding-right:36px;font-weight:750}
+.expense-split-field>span{position:absolute;inset:0 10px 0 auto;display:grid;align-items:center;color:var(--muted);pointer-events:none}
+.expense-split-amount .btn{flex:none;min-height:44px}
+.expense-mode{width:100%;font-size:14px;font-weight:750}
+.expense-mode>span:first-child{flex:none}
+.expense-mode .expense-mode-value{margin-left:auto;text-align:right;color:var(--accent)}
+.expense-tools{display:flex;flex-wrap:wrap;gap:0 12px}
+.expense-tools button{min-height:44px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .expense-sheet .entry-actions{display:flex;flex-wrap:wrap;gap:4px}
 .expense-sheet .entry-actions>.btn{flex:1 1 125px;min-height:44px;padding:5px;font-size:13px}
-.expense-sheet .stickb{bottom:calc(-10px - env(safe-area-inset-bottom,0px));margin-inline:-12px;padding:5px 12px calc(8px + env(safe-area-inset-bottom,0px))}
-.expense-sheet .stickb>.btn{min-height:44px}
+.expense-footer{flex:none;border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px))}
+.expense-footer .btn{width:100%;min-height:44px;font-size:16px}
+.pkb.expense-picker{position:relative;padding:14px 12px calc(14px + env(safe-area-inset-bottom,0px));background:var(--bg)}
+.pkb.expense-picker::before{top:6px}
+.expense-picker-head{display:flex;align-items:center;justify-content:space-between;padding-left:4px}
+.expense-picker-head h3{margin:0;font-size:19px}
+.expense-picker .expense-picker-head button{width:44px;padding:0;justify-content:center;border:0}
+.expense-picker button[role=option],.expense-picker .expense-picker-extra{margin-top:5px;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:10px 11px}
+.expense-picker button.on{border-color:var(--accent);background:color-mix(in srgb,var(--surface) 85%,var(--accent))}
+.expense-picker button small{display:block;margin-top:3px;color:var(--muted);font-size:12px;font-weight:400}
+@media (max-height:460px){
+  .expense-headbar{padding-top:8px}
+  .expense-sheet .seg.st4{margin-bottom:5px}
+  .expense-footer{padding-block:5px}
+}
 .vac-page{display:grid;gap:8px;min-width:0}
 .vac-page .card,.vac-sheet{gap:8px;padding:12px}
 .vac-page .vac-empty{display:grid;gap:6px;padding:2px 0 4px}
@@ -1218,8 +1270,6 @@ button[data-a=petPick][aria-busy=true]::before{
 button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-start}
 .amtrow .addsum{box-sizing:border-box;height:48px;min-height:48px;display:inline-flex;align-items:center;justify-content:center;padding:4px 8px;line-height:1.15}
 @media (max-width:360px){
-  .expense-sheet>.seg.st4 button{flex-direction:column;gap:2px;font-size:11.5px;padding:6px 1px;white-space:nowrap}
-  .expense-sheet .sti{width:16px;height:16px;font-size:11px}
 }
 .ibtn::after{inset:-11px}
 
@@ -7857,6 +7907,7 @@ function navPush(k){try{history.pushState({sch:k},'')}catch(e){}}
 function navBack(steps){NAV.skip++;try{history.go(-(steps||1))}catch(e){NAV.skip--}}
 window.addEventListener('popstate',function(){
   if(NAV.skip>0){NAV.skip--;return}
+  if(document.querySelector('#pk[data-entry-picker]')){pkClose(true);return}
   if(NAV.fcPlans){fcPlansClose(true);return}
   if(NAV.settingsPage){
     if(incomeUnsaved()){navPush('settings-child');sheetBack();return}
@@ -7880,14 +7931,14 @@ function openSheet(html,sheetClass){
   }
   if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}
   var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),wy=window.scrollY,key=String(sh&&sh.id||'');
-  var oldTitle=old&&old.querySelector('h3'),st=old?(old.querySelector('.ux-settings-scroll')||old).scrollTop:0;
+  var oldTitle=old&&old.querySelector('h3'),st=old?(old.querySelector('.ux-settings-scroll,.expense-body')||old).scrollTop:0;
   if(o.dataset.k!==key)oldTitle=null;
   o.dataset.k=key;
   o.innerHTML='<div class="sheet'+(sheetClass?' '+sheetClass:'')+'" role="dialog" aria-modal="true">'+html+'</div>';o.hidden=false;
   if(oldTitle&&st>0){
     var nw=o.querySelector('.sheet'),nh=nw.querySelector('h3');
     if(nh&&nh.textContent===oldTitle.textContent){
-      var scroller=nw.querySelector('.ux-settings-scroll')||nw;
+      var scroller=nw.querySelector('.ux-settings-scroll,.expense-body')||nw;
       scroller.scrollTop=st;
       requestAnimationFrame(function(){scroller.scrollTop=st});
     }
@@ -7916,8 +7967,8 @@ document.addEventListener('touchstart',function(e){
   if(e.touches.length!==1||!e.target.closest)return;
   if(e.target.closest('input[type=range],textarea,.drag,[data-nosw]'))return;
   var pk=e.target.closest('#pk .pkb'),el=pk||e.target.closest('#ov .sheet');if(!el)return;
-  var title=!pk&&!!e.target.closest('#ov .sheet > h3:first-child,#ov .wallet-detail-head h3,#ov .ux-sheet-head h3');
-  var scroller=e.target.closest('.wallet-detail-body,.income-editor-body')||el;
+  var title=!pk&&!!e.target.closest('#ov .sheet > h3:first-child,#ov .wallet-detail-head h3,#ov .ux-sheet-head h3,#ov .expense-sheet-head h3');
+  var scroller=e.target.closest('.wallet-detail-body,.income-editor-body,.expense-body')||el;
   if(!title&&scroller.scrollTop>0)return;
   g={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),dy:0,drag:false,el:el,pk:!!pk,ov:pk?document.getElementById('pk'):document.getElementById('ov'),py:window.scrollY||0}},{passive:true});
 document.addEventListener('touchmove',function(e){
@@ -7936,6 +7987,21 @@ function endDrag(){
   else{el.style.transition='transform .18s ease-out';el.style.transform='';done(q);setTimeout(function(){el.style.transition=''},200)}}
 document.addEventListener('touchend',endDrag);document.addEventListener('touchcancel',endDrag);
 })();
+function expenseViewport(){
+  var o=document.getElementById('ov'),vp=window.visualViewport;
+  if(!vp||!o.querySelector('.expense-sheet'))return;
+  o.style.setProperty('--expense-top',vp.offsetTop+'px');
+  o.style.setProperty('--expense-height',vp.height+'px');
+  var field=document.activeElement,body=field&&field.closest('.expense-body');
+  if(body&&field.matches('input:not([type=checkbox]),textarea')){
+    var bounds=body.getBoundingClientRect(),rect=field.getBoundingClientRect();
+    if(rect.top<bounds.top||rect.bottom>bounds.bottom)field.scrollIntoView({block:'nearest'});
+  }
+}
+if(window.visualViewport){
+  visualViewport.addEventListener('resize',expenseViewport);
+  visualViewport.addEventListener('scroll',expenseViewport);
+}
 function sortCats(list){return list.slice().sort(function(a,b){var ao=a.name==='Прочее'?1:0,bo=b.name==='Прочее'?1:0;if(ao!==bo)return ao-bo;return a.name.localeCompare(b.name,'ru')})}
 function opts(list,sel){return (sel?'':'<option value="" selected disabled>Выбери категорию…</option>')+sortCats(list).map(function(c){return '<option value="'+c.id+'"'+(c.id===sel?' selected':'')+'>'+esc(c.name)+'</option>'}).join('')}
 
@@ -7994,6 +8060,38 @@ function forOpts(d){
 function forSelect(d){
   return '<div class="f"><label for="f_for" style="display:flex;align-items:center;gap:8px">К какой трате относится '+tipBtn('ref')+'</label>'+tipBox('ref','Возврат уменьшает траты за месяц: половина за общие покупки, возврат за заказ, кэшбэк. Если вернули за одну трату, выбери её, и возврат покажется прямо под ней. Если за много сразу, оставь «Ни к какой».')+'<select id="f_for" data-pg="8">'+forOpts(d)+'</select></div>';
 }
+var EXPENSE_MODES=[
+  ['own','В бюджете','Меняет остаток и учитывается в плане и итогах.'],
+  ['proxy','Только изменить остаток','Например, за друга. Не влияет на план и итоги.'],
+  ['other','Только в истории','Не меняет остаток, план и итоги.']
+];
+function expenseDateLabel(date){
+  return date===T?'Сегодня':date===iso(addDays(parse(T),-1))?'Вчера':dlabel(date);
+}
+function expenseAccountOptions(d){
+  var accounts=srcOpts(d.acc),saved=accById(d.acc);
+  if(saved&&fundingAccounts().indexOf(saved)<0){
+    accounts='<option value="'+esc(saved.id)+'" selected>'+esc(accName(saved))+'</option>'+accounts;
+  }
+  return accounts;
+}
+function expenseFields(d,cc,note,category,quick,cls,funding){
+  var mode=entryMode(d),modeOptions=EXPENSE_MODES.map(function(m){
+    return '<option value="'+m[0]+'" data-description="'+esc(m[2])+'"'+(mode===m[0]?' selected':'')+'>'+m[1]+'</option>';
+  }).join('');
+  return '<div class="expense-note-row"><label for="f_note">На что</label>'+note+quick+category+'</div>'+
+    '<div class="expense-choices"><select id="f_acc" aria-label="Счёт">'+expenseAccountOptions(d)+'</select>'+
+    (d.rid?'<span class="expense-control">Дата платежа · '+dlabel(d.date)+'</span>':
+      '<button type="button" class="expense-control" data-a="expenseDate" aria-haspopup="dialog"><span id="f_date_label">'+expenseDateLabel(d.date)+'</span><span class="expense-chevron" aria-hidden="true">⌄</span></button><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden>')+'</div>'+
+    '<span class="fine" id="f_fh"'+(d.fund?'':' hidden')+'>Копилка найдена по заметке. Можно поменять.</span>'+funding+
+    '<div class="expense-control expense-share"><label for="f_split">Делю с кем-то<input type="checkbox" role="switch" id="f_split"'+(d.split?' checked':'')+'></label>'+
+    '<div class="f" id="f_splitbox"'+(d.split?'':' hidden')+'><label for="f_splitamt">Сколько вернут</label><div class="expense-split-amount">'+
+    '<div class="expense-split-field"><input id="f_splitamt" inputmode="decimal" value="'+esc(d.splitAmt||'')+'"><span aria-hidden="true">'+esc(sym(cc))+'</span></div>'+
+    '<button type="button" class="btn ghost sm" data-a="expenseHalf">Половина</button></div></div></div>'+
+    '<button type="button" class="expense-control expense-mode" data-a="expenseMode" aria-haspopup="dialog"><span>Как учесть</span>'+
+    '<span class="expense-mode-value" id="f_mode_label">'+EXPENSE_MODES.find(function(m){return m[0]===mode})[1]+'</span><span class="expense-chevron" aria-hidden="true">⌄</span></button>'+
+    '<select id="f_mode" hidden>'+modeOptions+'</select>'+cls+partsH(d);
+}
 function entrySheet(){
   var d=sh.d,isE=d.type==='e',isT=d.type==='t',body,accH='';
   var cc=entCur(d),tc=isT?accCur(accById(d.to)):cc;
@@ -8007,11 +8105,13 @@ function entrySheet(){
      '<p class="fine">Перевод между своими счетами - не расход и не доход.</p><div class="f"><input id="f_note" aria-label="Заметка" value="'+esc(d.note||'')+'" placeholder="Заметка: например, отложено с аванса"></div>'+
      (activeAccounts().length<2?'<p class="fine">Для этого нужна хотя бы одна копилка. Заведи её на главном экране.</p>':'');
   }else{
-    body='<div class="f"><input id="f_note" aria-label="'+(isE?'На что потратили':(d.cat==='refund'?'Что вернули или кто перевёл':'Откуда доход'))+'" value="'+esc(d.note||'')+'" placeholder="'+(isE?'На что: Пятёрочка, такси домой':(d.cat==='refund'?'Что вернули: половина за продукты':'Откуда: аванс, подработка, подарок'))+'"></div>'+
-     (d.type==='i'&&d.cat==='refund'?forSelect(d):'<div class="f cbx"><label for="f_catq">Категория</label><input id="f_catq" type="text" autocomplete="off" enterkeyhint="done" placeholder="Выбери или начни вводить" value="'+esc(d.cat&&CMAP[d.cat]?CMAP[d.cat].name:'')+'"><div id="f_catl" class="catl" data-nosw="1" hidden></div><select id="f_cat" hidden tabindex="-1">'+opts(isE?CATS:ICATS.filter(function(c){return c.id!=='refund'}),d.cat)+NEWCAT+'</select><span class="fine" id="f_hint"'+(d.auto||d.unk?'':' hidden')+'>'+(d.auto?'Подобрана по заметке. Можно поменять.':'Не удалось определить по заметке. Выбери категорию, в следующий раз запомню.')+'</span></div>')+
-     (isE&&!S.simple?'<div class="f"><label>Какая это трата?'+(d.clsSet?'':' <span class="fine" style="font-weight:400">· не отмечено</span>')+'</label><div class="seg cls-chips" role="group" aria-label="Какая это трата">'+['need','mind','imp'].map(function(k){return '<button type="button" data-a="scls" data-v="'+k+'" class="'+(d.clsSet&&d.cls===k?'on':'')+'" aria-pressed="'+(d.clsSet&&d.cls===k)+'">'+CLSI[k]+' '+CLS[k][0]+'</button>'}).join('')+'</div></div>':'');
-    if(isE)body+=partsH(d);
-    accH=((isE&&activeAccounts().some(function(a){return a.type==='save'||a.type==='other'}))||(d.type==='i'&&activeAccounts().some(function(a){return a.type!=='main'}))?'<div class="f"><label for="f_acc">'+(d.type==='i'?'Куда пришли':S.simple&&!cardsOn()?'Со счёта':'Чем оплачено')+'</label><select id="f_acc">'+(d.type==='i'?accOpts(d.acc||defAcc()):srcOpts(d.acc))+'</select><span class="fine" id="f_fh"'+(d.fund?'':' hidden')+'>'+(d.fund?'Копилка найдена по заметке. Можно поменять.':'')+'</span>'+fundingH+'</div>':'');
+    var note='<input id="f_note" aria-label="'+(isE?'На что':(d.cat==='refund'?'Что вернули или кто перевёл':'Откуда доход'))+'" value="'+esc(d.note||'')+'" placeholder="'+(isE?'Например, такси':(d.cat==='refund'?'Что вернули: половина за продукты':'Откуда: аванс, подработка, подарок'))+'">';
+    var category=(isE?'':'<label for="f_catq">Категория</label>')+'<input id="f_catq" type="text" autocomplete="off" enterkeyhint="done"'+(isE?' aria-label="Категория"':'')+' placeholder="'+(isE?'Категория':'Выбери или начни вводить')+'" value="'+esc(d.cat&&CMAP[d.cat]?CMAP[d.cat].name:'')+'"><div id="f_catl" class="catl" data-nosw="1" hidden></div><select id="f_cat" hidden tabindex="-1">'+opts(isE?CATS:ICATS.filter(function(c){return c.id!=='refund'}),d.cat)+NEWCAT+'</select><span class="fine" id="f_hint"'+(d.auto||d.unk?'':' hidden')+'>'+(d.auto?'Подобрана по заметке. Можно поменять.':'Не удалось определить по заметке. Выбери категорию, в следующий раз запомню.')+'</span>';
+    var cls=isE&&!S.simple?'<div class="f"><label>Какая это трата?'+(d.clsSet?'':' <span class="fine" style="font-weight:400">· не отмечено</span>')+'</label><div class="seg cls-chips" role="group" aria-label="Какая это трата">'+['need','mind','imp'].map(function(k){return '<button type="button" data-a="scls" data-v="'+k+'" class="'+(d.clsSet&&d.cls===k?'on':'')+'" aria-pressed="'+(d.clsSet&&d.cls===k)+'">'+CLSI[k]+' '+CLS[k][0]+'</button>'}).join('')+'</div></div>':'';
+    if(!isE){
+      body='<div class="f">'+note+'</div>'+(d.cat==='refund'?forSelect(d):'<div class="f cbx">'+category+'</div>');
+      if(activeAccounts().some(function(a){return a.type!=='main'}))accH='<div class="f"><label for="f_acc">Куда пришли</label><select id="f_acc">'+accOpts(d.acc||defAcc())+'</select><span class="fine" id="f_fh"'+(d.fund?'':' hidden')+'>'+(d.fund?'Копилка найдена по заметке. Можно поменять.':'')+'</span></div>';
+    }
   }
   var qk='';
   if(!sh.id&&!isT){
@@ -8020,29 +8120,38 @@ function entrySheet(){
       sh.q=yl.map(function(x){return {note:x.note,cat:x.cat,amt:x.amt,cls:x.cls,acc:x.acc,y:1}}).concat(sh.q)}
     var qb=sh.q.map(function(q,i){return '<button type="button" class="btn ghost sm" style="flex:none" data-a="quick" data-i="'+i+'"'+(q.y?' title="Как вчера"':'')+'>'+(q.y?'↺ ':'')+esc(q.note.length>16?q.note.slice(0,15)+'…':q.note)+(q.y?' '+money(q.amt):'')+'</button>'}).join('')+
       ql.cats.map(function(c){return '<button type="button" class="btn sm qc'+(d.cat===c?' on':'')+'" style="flex:none" data-a="qcat" data-v="'+c+'">'+cdot(CMAP[c]||CMAP.other)+''+esc((CMAP[c]||CMAP.other).name)+'</button>'}).join('');
-    if(qb)qk='<div class="f"><label>Часто</label><div class="btns hs" data-nosw="1">'+qb+'</div></div>';
+    if(qb)qk=(isE?'<div class="expense-quick"><span class="fine">Часто</span>':'<div class="f"><label>Часто</label>')+'<div class="btns hs" data-nosw="1">'+qb+'</div></div>';
   }
   var dSeg=dateSeg(d.date);
   var modeH=isT?'':'<div class="f"><label for="f_mode">Как учесть</label><select id="f_mode">'+MODES.map(function(m){return '<option value="'+m[0]+'"'+(entryMode(d)===m[0]?' selected':'')+'>'+m[1]+'</option>'}).join('')+'</select><span class="fine" id="f_modeh">'+MODEH[entryMode(d)]+'</span></div>';
-  var splitH=isE?'<label class="chk"><input type="checkbox" id="f_split"'+(d.split?' checked':'')+'> Делю с кем-то, жду, что вернут часть</label><div class="f" id="f_splitbox"'+(d.split?'':' hidden')+'><label for="f_splitamt">Сколько должны вернуть, '+sym()+'</label><input id="f_splitamt" inputmode="decimal" value="'+esc(d.splitAmt||'')+'" placeholder="половина"><span class="fine">Монстрик на главной будет напоминать о возврате вместо своей фразы. Когда деньги придут, отметишь одним нажатием.</span></div>':'';
-  var moreOpen=sh.more!==undefined?sh.more:(entryMode(d)!=='own'||!!(sh.id&&d.split));
-  var moreH=isT?'':'<details class="emore" id="f_more"'+(moreOpen?' open':'')+'><summary><span>Дополнительно</span><span class="fine" id="f_moresum">'+esc(moreSum(d))+'</span></summary><div class="f" style="gap:10px;margin-top:10px">'+(cardsOn()||isE?'':accH)+modeH+splitH+'</div></details>';
+  var moreOpen=sh.more!==undefined?sh.more:entryMode(d)!=='own';
+  var moreH=isT?'':'<details class="emore" id="f_more"'+(moreOpen?' open':'')+'><summary><span>Дополнительно</span><span class="fine" id="f_moresum">'+esc(moreSum(d))+'</span></summary><div class="f" style="gap:10px;margin-top:10px">'+(cardsOn()?'':accH)+modeH+'</div></details>';
   var actions=(sh.id&&!sh.confirm?'<button type="button" class="btn ghost" data-a="repeatEntry">Повторить сегодня</button>'+(isE?'<button type="button" class="btn ghost" data-a="tplFrom">Сделать регулярной</button>':''):'')+
     (sh.id?(sh.confirm?delEntryConfirmHtml():'<button type="button" class="btn danger" data-a="askDel">Удалить запись</button>'):'');
   var footer='<div class="btns stickb"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn">Сохранить</button></div>';
-  openSheet('<h3>'+(sh.id?'Запись':'Новая запись')+'</h3>'+
-   (d.rid?'':'<div class="seg st4">'+segs+'</div>')+
-   '<form id="fm" class="f ent"'+(isE?'':' style="gap:10px"')+' autocomplete="off">'+
-   '<div class="f"><div class="amtrow"><input id="f_amt" class="amount" aria-label="Сумма, '+sym(cc)+'" inputmode="decimal" placeholder="0 '+sym(cc)+'" value="'+esc(d.amt||'')+'">'+(isT?'':curPick(d))+''+(isT?'':'<button type="button" class="btn ghost addsum" data-a="amtMore" aria-label="Ещё сумма">+ ещё<br>сумма</button>')+'</div>'+(!isT&&!sh.id&&qrCan()?'<button type="button" class="fine" data-a="qrScan" style="align-self:flex-start;text-decoration:underline;background:none;border:0;cursor:pointer;margin-top:4px">📷 Сумма и дата из QR-кода на чеке</button>':'')+(!isT&&d.amtMore&&!(d.parts&&d.parts.length)?'<div class="amtmore" style="margin-top:8px"><span class="fine">Ещё одна сумма - куда?</span><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px"><button type="button" class="btn ghost sm" data-a="amtPlus" data-v="f_amt">➕ В ту же категорию</button><button type="button" class="btn ghost sm" data-a="partsOn">🧩 В другую</button></div></div>':'')+'<span class="fine" id="f_amtsum" hidden></span><span class="fine" id="f_fx" hidden></span>'+(!isT&&cc!==entAccCur(d)?'<div class="f" style="margin-top:6px"><label for="f_chg">'+(isE?'Списали с карты':'Пришло на карту')+', '+sym(entAccCur(d))+'</label><input id="f_chg" inputmode="decimal" value="'+esc(d.chg||'')+'" placeholder="по курсу"><span class="fine">Если знаешь точную сумму по банку - впиши, иначе посчитаю по курсу.</span></div>':'')+''+(d.payLeft?'<span class="fine">По плану можно отложить до '+money(d.payLeft)+'. Здесь можно указать меньшую сумму.</span>':'')+'</div>'+
-   (!accH?fundingH:'')+
-   qk+body+(isE||cardsOn()||d.type==='i'?accH:'')+(d.type==='i'&&d.cat!=='refund'&&S.irreg&&!sh.id?'<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="f_owed"> Ещё не пришло - в «Мне должны»</label>':'')+
-   (sh.id&&(S.entries.filter(function(e){return e.id===sh.id})[0]||{}).hist?'<p class="note info fine" style="margin:0">Эта запись загружена из выписки. Она входит в траты и анализ, но остатки на счетах не меняет: при загрузке остатки выставлялись по банку. Если остаток в копилке неверный, нажми на копилку на главной и поправь сумму.</p>':'')+
-   (d.rid?'<p class="fine" style="margin:0">Дата платежа · '+dlabel(d.date)+'</p>':
-     '<div class="f entry-date"><label>Дата</label><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden><div class="seg" id="f_dseg">'+dSeg+'</div></div>')+
-   moreH+
-   '<p class="fine" id="f_err" style="color:var(--out)" hidden></p>'+
-   (isE?(actions&&!sh.confirm?'<div class="entry-actions">'+actions+'</div>':actions)+footer:footer+actions)+
-   '</form>',isE?'expense-sheet':'');
+  var title=sh.id?'Запись':'Новая запись',tabs=d.rid?'':'<div class="seg st4">'+segs+'</div>';
+  var addSum='<button type="button" class="btn ghost addsum" data-a="amtMore" aria-label="Ещё сумма">+ ещё<br>сумма</button>';
+  var qrBefore=!sh.id&&qrCan()?'<button type="button" class="fine" data-a="qrScan" style="align-self:flex-start;text-decoration:underline;background:none;border:0;cursor:pointer;margin-top:4px">📷 Сумма и дата из QR-кода на чеке</button>':'';
+  var amount='<div class="f">'+(isE?'<label for="f_amt">Сумма</label>':'')+'<div class="amtrow"><input id="f_amt" class="amount" aria-label="Сумма, '+sym(cc)+'" inputmode="decimal" placeholder="0 '+sym(cc)+'" value="'+esc(d.amt||'')+'">'+(isT?'':curPick(d))+(!isT&&!isE?addSum:'')+'</div>'+(!isT&&!isE?qrBefore:'')+(!isT&&d.amtMore&&!(d.parts&&d.parts.length)?'<div class="amtmore" style="margin-top:8px"><span class="fine">Ещё одна сумма - куда?</span><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px"><button type="button" class="btn ghost sm" data-a="amtPlus" data-v="f_amt">➕ В ту же категорию</button><button type="button" class="btn ghost sm" data-a="partsOn">🧩 В другую</button></div></div>':'')+'<span class="fine" id="f_amtsum" hidden></span><span class="fine" id="f_fx" hidden></span>'+(!isT&&cc!==entAccCur(d)?'<div class="f" style="margin-top:6px"><label for="f_chg">'+(isE?'Списали с карты':'Пришло на карту')+', '+sym(entAccCur(d))+'</label><input id="f_chg" inputmode="decimal" value="'+esc(d.chg||'')+'" placeholder="по курсу"><span class="fine">Если знаешь точную сумму по банку - впиши, иначе посчитаю по курсу.</span></div>':'')+''+(d.payLeft?'<span class="fine">По плану можно отложить до '+money(d.payLeft)+'. Здесь можно указать меньшую сумму.</span>':'')+'</div>';
+  var imported=(sh.id&&(S.entries.filter(function(e){return e.id===sh.id})[0]||{}).hist?'<p class="note info fine" style="margin:0">Эта запись загружена из выписки. Она входит в траты и анализ, но остатки на счетах не меняет: при загрузке остатки выставлялись по банку. Если остаток в копилке неверный, нажми на копилку на главной и поправь сумму.</p>':'');
+  var error='<p class="fine" id="f_err" style="color:var(--out)" hidden></p>';
+  if(isE){
+    openSheet('<div class="expense-headbar"><div class="expense-sheet-head"><h3>'+title+'</h3>'+
+      '<button type="button" class="expense-close" aria-label="Закрыть" data-a="close">×</button></div>'+tabs+'</div>'+
+      '<form id="fm" autocomplete="off"><div class="expense-body f ent">'+amount+
+      expenseFields(d,cc,note,category,qk,cls,fundingH)+imported+
+      '<div class="expense-tools"><button type="button" data-a="amtMore">+ Ещё сумма</button>'+
+      (qrBefore?'<button type="button" data-a="qrScan">Сканировать QR чека</button>':'')+'</div>'+
+      error+(actions&&!sh.confirm?'<div class="entry-actions">'+actions+'</div>':actions)+'</div>'+
+      '<div class="expense-footer"><button type="submit" class="btn">Сохранить</button></div></form>','expense-sheet');
+    expenseViewport();
+  }else{
+    openSheet('<h3>'+title+'</h3>'+tabs+'<form id="fm" class="f ent" style="gap:10px" autocomplete="off">'+amount+
+      qk+body+accH+(d.type==='i'&&d.cat!=='refund'&&S.irreg&&!sh.id?'<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="f_owed"> Ещё не пришло - в «Мне должны»</label>':'')+
+      imported+(d.rid?'<p class="fine" style="margin:0">Дата платежа · '+dlabel(d.date)+'</p>':
+      '<div class="f entry-date"><label>Дата</label><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden><div class="seg" id="f_dseg">'+dSeg+'</div></div>')+
+      moreH+error+footer+actions+'</form>');
+  }
   if(!sh.id&&!d.amt){var initialAmt=document.getElementById('f_amt');setTimeout(function(){
     // Не перехватываем ввод в другом поле и не фокусируем уже заменённую форму.
     if(!initialAmt||!initialAmt.isConnected||document.getElementById('f_amt')!==initialAmt||initialAmt.value)return;
@@ -8285,7 +8394,7 @@ function fundingForm(d,old){
   var saved=old&&old.funding&&plan&&plan.parts===old.funding;
   var manual=!!result.amounts,editable=manual||saved;
   var primary=accById(d.acc||defAcc()),short=plan&&plan.missing>0;
-  var show=primary&&!d.nobal&&!(old&&old.hist)&&(options.length||ids.length||short);
+  var show=primary&&!d.nobal&&!(old&&old.hist)&&(d.fundingOpen||d.fundingAutoOpen||ids.length||short);
   el.hidden=!show;if(!show){el.innerHTML='';return}
   var allowAuto=!amounts&&short;
   var canFree=allowAuto&&options.some(function(o){return o.available>0&&isLive(o.account)});
@@ -10191,7 +10300,7 @@ function delEntryUndo(id,alsoIds){
   var msg=alsoIds&&alsoIds.length?'Удалены покупка и возвраты':'Запись удалена';
   toast(msg,false,function(){var at=Math.min(ix,S.entries.length);removed.forEach(function(e,i){S.entries.splice(at+i,0,e)});save();render();toast('Записи возвращены')});
 }
-function showErr(m){var e=document.getElementById('f_err');if(e){e.textContent=m;e.hidden=false;if(e.closest('.income-editor-body'))e.scrollIntoView({block:'nearest'})}}
+function showErr(m){var e=document.getElementById('f_err');if(e){e.textContent=m;e.hidden=false;if(e.closest('.income-editor-body,.expense-body'))e.scrollIntoView({block:'nearest'})}}
 
 function newDraft(type){return {type:type||'e',amt:'',cat:'',acc:defAcc(),from:'',to:'',date:T,note:'',cls:'need',manual:false,auto:false,clsManual:false}}
 
@@ -10308,6 +10417,12 @@ document.addEventListener('click',function(ev){
   else if(a==='fundingOpen'||a==='fundingAutoOpen'||a==='fundingAdd'||a==='fundingFree'||a==='fundingReset'||a==='fundingRemove')fundingAction(a,+b.dataset.i,v==='auto');
   else if(a==='stype'){var d=readEntry(),ref=v==='r',tv=ref?'i':v,curR=d.type==='i'&&d.cat==='refund';if(d.type!==tv||ref!==curR){d.type=tv;d.cat='';fundingClear(d);if(tv==='i')d.acc=defAcc();d.manual=false;d.auto=false;if(ref){d.cat='refund';d.manual=true}else if(tv==='t')tDefaults(d);else{var g=guess(d.note,tv);if(g&&!(tv==='i'&&g==='refund')){d.cat=g;d.auto=true}}}entrySheet()}
   else if(a==='quick'){var dq=readEntry(),qq=(sh.q||[])[+b.dataset.i];if(qq){dq.note=qq.note;dq.cat=qq.cat;dq.manual=true;dq.auto=false;if(qq.y||!(num(dq.amt)>0))dq.amt=qq.amt;if(dq.type==='e'){dq.cls=qq.cls||dq.cls;dq.clsManual=true}if(qq.acc&&qq.acc!==dq.acc&&accById(qq.acc)&&!archivedAcc(qq.acc)){dq.acc=qq.acc;fundingClear(dq)}entrySheet()}}
+  else if(a==='expenseDate'){dpOpen(document.getElementById('f_date'),b)}
+  else if(a==='expenseMode'){pkOpen(document.getElementById('f_mode'),b)}
+  else if(a==='expenseHalf'){
+    var halfTotal=sumAmt(document.getElementById('f_amt').value),halfField=document.getElementById('f_splitamt');
+    if(halfTotal>0){halfField.value=String(Math.round(halfTotal/2*100)/100);fundingLive()}
+  }
   else if(a==='sdate'){var fi=document.getElementById('f_date');if(fi){if(v==='o')dpOpen(fi);else{fi.value=v==='t'?T:iso(addDays(parse(T),-1));fi.dispatchEvent(new Event('change',{bubbles:true}))}}}
   else if(a==='partsOn'){var dp=readEntry();dp.amtMore=false;dp.parts=[{cat:dp.cat==='home'?'':'home',amt:''}];entrySheet();setTimeout(function(){var e=document.getElementById('pa0');if(e)e.focus();partsLive()},60)}
   else if(a==='partsOff'){var dq=readEntry();dq.parts=null;entrySheet()}
@@ -10351,7 +10466,13 @@ document.addEventListener('click',function(ev){
   else if(a==='incMonthDetail'){incMonthDetailSheet(b.dataset.ym||v)}
   else if(a==='calLoad'){sh.cal=1;toast('Загружаю…');calLoad(+v)}
   else if(a==='tileAdd'){try{AndroidApp.tileRequestAdd()}catch(e){toast('Нужна новая версия приложения',true)}}
-  else if(a==='amtMore'){var dm=readEntry();dm.amtMore=!dm.amtMore;entrySheet()}
+  else if(a==='amtMore'){
+    var dm=readEntry();dm.amtMore=!dm.amtMore;entrySheet();
+    if(dm.type==='e'&&dm.amtMore){
+      var sumOptions=document.querySelector('.expense-body .amtmore');
+      if(sumOptions)sumOptions.scrollIntoView({block:'nearest'});
+    }
+  }
   else if(a==='amtPlus'){var dmx=sh&&sh.d;if(dmx&&v==='f_amt')dmx.amtMore=false;var amb=document.querySelector('.amtmore');if(amb&&v==='f_amt')amb.remove();var ai=document.getElementById(v);if(ai){var av=ai.value.trim();if(av&&!/\+$/.test(av))ai.value=av+'+';ai.focus();try{ai.setSelectionRange(ai.value.length,ai.value.length)}catch(e){}partsLive();fundingLive()}}
   else if(a==='qcat'){var dc=readEntry();dc.cat=v;dc.manual=true;dc.auto=false;if(dc.type==='e'){dc.cls=NEEDC[v]?'need':'mind'}entrySheet()}
   else if(a==='scls'){var d2=readEntry();d2.cls=v;d2.clsManual=true;d2.clsSet=true;entrySheet()}
@@ -10769,11 +10890,36 @@ document.addEventListener('click',function(ev){
   else if(a==='wipe'){snapTake('pre',true);var ydWas=false;try{if(ydOn()){ydWas=true;var yd0=ydGet().dev;localStorage.removeItem(YD.key);ydSet({dev:yd0});YD.st='off'}}catch(e){}S={v:1,start:0,demo:false,entries:[],recur:[],incomes:[],accounts:[{id:'a1',name:'Основная карта',type:'main',start:0}],rules:[],skips:[],onb:1,seenVer:APP_VER};save();closeSheet();render();toast('Всё очищено'+(ydWas?'. Яндекс Диск отключён, копия там осталась':''))}
 });
 /* тёмный выбор из списка вместо системного (системный на Android всегда светлый) */
-function pkClose(){var o=document.getElementById('pk');if(o)o.remove()}
-function pkOpen(sel){
+function pkClose(fromBack){
+  var o=document.getElementById('pk');if(!o)return;
+  o.remove();
+  if(o.hasAttribute('data-entry-picker')){
+    if(o.entrySheet)o.entrySheet.inert=false;
+    if(fromBack!==true)navBack(1);
+    if(o.returnFocus&&o.returnFocus.isConnected)o.returnFocus.focus({preventScroll:true});
+  }
+}
+function expensePickerStart(o,trigger){
+  o.dataset.entryPicker='';
+  o.returnFocus=trigger;
+  var active=document.activeElement;
+  if(active&&active.matches('input:not([type=checkbox])'))active.blur();
+  o.entrySheet=trigger.closest('.expense-sheet');
+  if(o.entrySheet)o.entrySheet.inert=true;
+  navPush('entry-picker');
+  o.querySelector('.pkb').focus({preventScroll:true});
+}
+function pkOpen(sel,trigger){
+  var expense=(sel.id==='f_mode'&&!!trigger)||(sel.id==='f_acc'&&!!sel.closest('.expense-body'));
+  var mode=expense&&sel.id==='f_mode';
   pkClose();
   var o=document.createElement('div');o.id='pk';o.className='pk';
   var b=document.createElement('div');b.className='pkb';b.setAttribute('role','listbox');
+  if(expense){
+    b.classList.add('expense-picker');b.tabIndex=-1;
+    b.setAttribute('role','dialog');b.setAttribute('aria-modal','true');
+    b.setAttribute('aria-label',mode?'Как учесть':'Счёт');
+  }
   var items=[],pin=[];
   function addOpt(op,grp){if(op.hidden||op.disabled&&!op.value)return;var it={op:op,g:grp||''};if(sel.dataset.pg&&op.value==='')pin.push(it);else items.push(it)}
   Array.prototype.forEach.call(sel.children,function(ch){
@@ -10787,15 +10933,45 @@ function pkOpen(sel){
     var op=it.op,bt=document.createElement('button');bt.type='button';bt.setAttribute('role','option');
     var on=op.value===sel.value;if(on)bt.className='on';
     var sp=document.createElement('span');sp.textContent=op.textContent;bt.appendChild(sp);
+    if(expense){
+      bt.setAttribute('aria-selected',String(on));
+      if(op.dataset.description){
+        var description=document.createElement('small');description.textContent=op.dataset.description;sp.appendChild(description);
+      }
+    }
     if(on){var ck=document.createElement('span');ck.className='ck';ck.textContent='✓';bt.appendChild(ck)}
     bt.addEventListener('click',function(ev){ev.stopPropagation();pick(op)});return bt}
   function draw(){
     b.innerHTML='';
-    pin.forEach(function(it){b.appendChild(btn(it))});
+    if(expense){
+      b.innerHTML='<div class="expense-picker-head"><h3>'+(mode?'Как учесть':'Счёт')+'</h3>'+
+        '<button type="button" class="expense-close" aria-label="Закрыть выбор">×</button></div>';
+      b.querySelector('.expense-close').onclick=function(){pkClose()};
+    }
+    var list=b;
+    if(expense){
+      list=document.createElement('div');list.setAttribute('role','listbox');
+      list.setAttribute('aria-label',mode?'Режим учёта':'Счёт');b.appendChild(list);
+    }
+    pin.forEach(function(it){list.appendChild(btn(it))});
     var from=size?pg*size:0,to=size?from+size:items.length,last=null;
     items.slice(from,to).forEach(function(it){
       if(it.g&&it.g!==last){var g=document.createElement('div');g.className='pkg';g.textContent=it.g;b.appendChild(g)}
-      last=it.g;b.appendChild(btn(it))});
+      last=it.g;list.appendChild(btn(it))});
+    if(expense&&!mode){
+      var draft=readEntry(),old=fundingOldEntry();
+      if(!draft.nobal&&!(old&&old.hist)&&!archivedAcc(draft.acc)&&fundingOptions(draft,old).length){
+        var extra=document.createElement('button');extra.type='button';extra.className='expense-picker-extra';
+        extra.textContent='Оплатить с нескольких счетов';
+        extra.onclick=function(){
+          pkClose();
+          if(!draft.fundingOpen)fundingAction('fundingOpen');
+          var choices=document.getElementById('f_funding_choices');
+          if(choices)choices.scrollIntoView({block:'nearest'});
+        };
+        b.appendChild(extra);
+      }
+    }
     if(size&&pages>1){
       var pr=document.createElement('div');pr.className='pkp';
       var bp=document.createElement('button');bp.type='button';bp.textContent='‹ Назад';bp.disabled=pg===0;
@@ -10811,15 +10987,17 @@ function pkOpen(sel){
   b.addEventListener('touchend',function(ev){if(tx===null||!size)return;var dx=ev.changedTouches[0].clientX-tx;tx=null;if(Math.abs(dx)>60)go(dx<0?1:-1)},{passive:true});
   o.appendChild(b);o.addEventListener('click',function(ev){if(ev.target===o)pkClose()});
   document.body.appendChild(o);
-  if(!size){var cur=b.querySelector('button.on');if(cur)try{cur.scrollIntoView({block:'center'})}catch(e){}}
+  if(expense)expensePickerStart(o,trigger||sel);
+  else if(!size){var cur=b.querySelector('button.on');if(cur)try{cur.scrollIntoView({block:'center'})}catch(e){}}
 }
 /* тёмный календарь вместо системного (системный на Android светлый и неудобный) */
-function dpOpen(inp){
+function dpOpen(inp,trigger){
   pkClose();
   var cur=/^\d{4}-\d\d-\d\d$/.test(inp.value)?inp.value:'',base=cur||T,
       vy=+base.slice(0,4),vm=+base.slice(5,7)-1,mode='d',mn=inp.min||'',mx=inp.max||'';
   var o=document.createElement('div');o.id='pk';o.className='pk';
   var b=document.createElement('div');b.className='pkb dp';b.setAttribute('role','dialog');
+  if(trigger){b.tabIndex=-1;b.setAttribute('aria-label','Дата');b.setAttribute('aria-modal','true')}
   function set(v){pkClose();inp.value=v;inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}))}
   function draw(){
     var h='<div class="dph"><button type="button" data-k="p" aria-label="Назад">‹</button><button type="button" class="dpt" data-k="t">'+(mode==='d'?MONTHS[vm]+' '+vy:vy)+(mode==='d'?' ▾':'')+'</button><button type="button" data-k="n" aria-label="Вперёд">›</button></div>';
@@ -10847,7 +11025,7 @@ function dpOpen(inp){
     else if(k==='clear')set('');
     else if(k==='x')pkClose()});
   draw();o.appendChild(b);o.addEventListener('click',function(ev){if(ev.target===o)pkClose()});
-  document.body.appendChild(o);
+  document.body.appendChild(o);if(trigger)expensePickerStart(o,trigger);
 }
 document.addEventListener('mousedown',function(ev){var t=ev.target;if(t&&t.tagName==='INPUT'&&t.type==='date'&&!t.disabled&&!t.readOnly)ev.preventDefault()});
 document.addEventListener('click',function(ev){var t=ev.target;if(t&&t.tagName==='INPUT'&&t.type==='date'&&!t.disabled&&!t.readOnly){ev.preventDefault();try{t.blur()}catch(e){}dpOpen(t)}},true);
@@ -11100,7 +11278,7 @@ function autoFund(note){
 }
 document.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target&&ev.target.id==='un_in'){ev.preventDefault();var ub=document.querySelector('[data-a=unameOk]');if(ub)ub.click();return}});
 document.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target&&ev.target.id==='f_catq'){ev.preventDefault();var l=document.getElementById('f_catl'),f=l&&!l.hidden&&ev.target.value.trim()?l.querySelector('button[data-cv]:not(.add)'):null;if(f)catPick(f.dataset.cv);else ev.target.blur()}});
-document.addEventListener('focusin',function(ev){var t=ev.target;if(!t||t.id!=='f_catq')return;try{t.select()}catch(e){}catList('');setTimeout(function(){try{t.scrollIntoView({block:'start',behavior:'smooth'})}catch(e){}},300)});
+document.addEventListener('focusin',function(ev){var t=ev.target;if(!t||t.id!=='f_catq')return;try{t.select()}catch(e){}catList('');if(t.closest('.expense-body'))return;setTimeout(function(){try{t.scrollIntoView({block:'start',behavior:'smooth'})}catch(e){}},300)});
 document.addEventListener('focusout',function(ev){var t=ev.target;if(!t||t.id!=='f_catq')return;setTimeout(function(){var l=document.getElementById('f_catl');if(document.activeElement===t)return;if(l)l.hidden=true;catShow()},180)});
 document.addEventListener('pointerdown',function(ev){if(ev.target.closest&&ev.target.closest('#f_catl'))ev.preventDefault()});
 document.addEventListener('click',function(ev){var b=ev.target.closest&&ev.target.closest('#f_catl [data-cv]');if(b){ev.preventDefault();catPick(b.dataset.cv)}});
@@ -11124,8 +11302,18 @@ document.addEventListener('input',function(ev){
 });
 document.addEventListener('change',function(ev){
   if(/^is_/.test(ev.target.id)||ev.target.name==='is_wd'){if(ev.target.id==='is_ratePreset'&&ev.target.value!=='custom')incomeGet('rateShare').value=ev.target.value;if(ev.target.id==='is_link'&&ev.target.value){var linked=S.incomes.find(function(r){return r.id===ev.target.value});if(linked)document.getElementById('is_second').value=linked.day}sourceFormLive();return}
-  if(ev.target.id==='f_mode'){var mh=document.getElementById('f_modeh');if(mh)mh.textContent=MODEH[ev.target.value]||'';moreUpd();fundingLive();return}
-  if(ev.target.id==='f_date'&&sh&&sh.d){var ds=document.getElementById('f_dseg');if(ds)ds.innerHTML=dateSeg(ev.target.value);fundingLive()}
+  if(ev.target.id==='f_mode'){
+    var mh=document.getElementById('f_modeh'),ml=document.getElementById('f_mode_label');
+    if(mh)mh.textContent=MODEH[ev.target.value]||'';
+    if(ml)ml.textContent=ev.target.selectedOptions[0].textContent;
+    moreUpd();fundingLive();return;
+  }
+  if(ev.target.id==='f_date'&&sh&&sh.d){
+    var ds=document.getElementById('f_dseg'),dl=document.getElementById('f_date_label');
+    if(ds)ds.innerHTML=dateSeg(ev.target.value);
+    if(dl)dl.textContent=expenseDateLabel(ev.target.value);
+    fundingLive();
+  }
   if(ev.target.id==='f_split'){var bx=document.getElementById('f_splitbox'),sa=document.getElementById('f_splitamt'),fa=document.getElementById('f_amt');if(bx)bx.hidden=!ev.target.checked;if(ev.target.checked&&sa&&!sa.value&&fa&&num(fa.value)>0)sa.value=String(Math.round(num(fa.value)/2*100)/100);moreUpd();fundingLive();return}
   if(ev.target.id==='h_a'){if(hd)hd.a=ev.target.value;hdSync();return}
   if(ev.target.id==='t_rep'&&sh&&sh.tp){tplRead();tplSheet();return}
@@ -11148,7 +11336,7 @@ document.addEventListener('change',function(ev){
   if(ev.target.id==='s_cur'&&CUR[ev.target.value]&&ev.target.value!==baseCur()){var oldB=baseCur(),neu=ev.target.value,reb=rebaseMrates(oldB,neu);(S.recur||[]).forEach(function(r){if(!r.cur||!CUR[r.cur])r.cur=oldB});(S.incomes||[]).forEach(function(r){if(!r||r.sourceParent)return;if(r.source){if(!r.source.cur||!CUR[r.source.cur])r.source.cur=oldB;r.cur=r.source.cur}else if(!r.cur||!CUR[r.cur])r.cur=oldB});S.cur=neu;S.mrate=reb;save();try{TCOIN=TCOIN.replace(/>[^<]*<\/text>/,'>'+coinS()+'</text>')}catch(e){}render();curSheet();rtFetch(true);toast('Основная валюта: '+CUR[S.cur][1]);return}
   if(ev.target.id==='ob_cur'&&CUR[ev.target.value]){S.cur=ev.target.value;save();onbRead();onbSheet();return}
   if((ev.target.id==='f_from'||ev.target.id==='f_to')&&sh&&sh.d&&sh.d.type==='t'){readEntry();entrySheet();return}
-  if(ev.target.id==='f_acc'&&sh&&sh.d){sh.d.accManual=true;sh.d.acc=ev.target.value;sh.d.fund=false;fundingClear(sh.d);var fh=document.getElementById('f_fh');if(fh)fh.hidden=true;moreUpd();if(document.getElementById('f_cur')){readEntry();sh.d.chg='';entrySheet();return}fundingLive()}
+  if(ev.target.id==='f_acc'&&sh&&sh.d){sh.d.accManual=true;sh.d.acc=ev.target.value;sh.d.fund=false;fundingClear(sh.d);var fh=document.getElementById('f_fh');if(fh)fh.hidden=true;moreUpd();if(document.getElementById('f_cur')){readEntry();sh.d.chg='';entrySheet();if(ev.target.closest('.expense-body'))document.getElementById('f_acc').focus({preventScroll:true});return}fundingLive()}
   if(ev.target.id==='f_cat'&&sh&&sh.d&&ev.target.value==='__newq'){var q0=document.getElementById('f_catq'),t0=q0?q0.value.trim():'';t0=t0.charAt(0).toUpperCase()+t0.slice(1);var el0=ev.target;el0.value=sh.d.cat||'';uiPrompt('Название новой категории',t0).then(function(nm0){if(!sh||!sh.d)return;var nid0=nm0?newCat(nm0,sh.d.type==='i'):null;if(q0)q0.value='';el0.innerHTML=opts(catPool(),nid0||sh.d.cat)+NEWCAT;if(nid0){el0.value=nid0;sh.d.manual=true;sh.d.auto=false;sh.d.cat=nid0;toast('Категория «'+CMAP[nid0].name+'» добавлена')}else{el0.value=sh.d.cat||''}var h1=document.getElementById('f_hint');if(h1)h1.hidden=true;catShow()});return}
   if(ev.target.id==='f_cat'&&sh&&sh.d&&ev.target.value==='__new'){var el1=ev.target;el1.value=sh.d.cat||'';uiPrompt('Название новой категории').then(function(nm){if(!sh||!sh.d)return;var nid=nm?newCat(nm,sh.d.type==='i'):null;el1.innerHTML=opts(catPool(),nid||sh.d.cat)+NEWCAT;if(nid){el1.value=nid;sh.d.manual=true;sh.d.auto=false;sh.d.cat=nid;toast('Категория «'+CMAP[nid].name+'» добавлена')}else{el1.value=sh.d.cat||''}var h0=document.getElementById('f_hint');if(h0)h0.hidden=true;catShow()});return}
   if(ev.target.id==='f_cat'&&sh&&sh.d){sh.d.manual=true;sh.d.auto=false;sh.d.cat=ev.target.value;var h=document.getElementById('f_hint');if(h)h.hidden=true}

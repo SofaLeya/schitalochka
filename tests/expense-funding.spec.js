@@ -70,7 +70,6 @@ const funding = page => page.locator('#f_funding');
 const submit = page => page.locator('#fm button[type=submit]').click();
 
 async function chooseAccount(page, id) {
-  if (!(await page.locator('#f_acc').isVisible())) await page.locator('#f_more summary').click();
   await page.selectOption('#f_acc', id);
 }
 
@@ -174,7 +173,10 @@ test('покупка ровно на остаток сохраняется в п
   await chooseAccount(page, 'trip');
   await page.fill('#f_note', 'Пятёрочка');
   await page.fill('#f_amt', '61');
-  await expect(funding(page).getByRole('button', { name: '+ Ещё счёт', exact: true })).toBeVisible();
+  await page.locator('#f_acc').click();
+  await expect(page.getByRole('button', { name: 'Оплатить с нескольких счетов' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#f_acc')).toBeFocused();
   await expect(funding(page)).not.toContainText('С основного счёта');
   await expect(funding(page)).not.toContainText('Распределение по источникам');
   await submit(page);
@@ -319,8 +321,8 @@ test('ручные суммы с копилкой и валютным счёто
   await page.fill('#f_note', 'Пятёрочка');
   await page.fill('#f_amt', '5000');
   await expect(funding(page)).not.toContainText('С основного счёта');
-  const add = funding(page).getByRole('button', { name: '+ Ещё счёт', exact: true });
-  await add.click();
+  await page.locator('#f_acc').click();
+  await page.getByRole('button', { name: 'Оплатить с нескольких счетов' }).click();
   await funding(page).getByRole('button', { name: /Бьюти.*4\s200 ₽/ }).click();
   const beauty = funding(page).locator('.funding-source').filter({ hasText: 'Бьюти' });
   await beauty.locator('input').fill('4300');
@@ -337,14 +339,14 @@ test('ручные суммы с копилкой и валютным счёто
   await beauty.locator('input').fill('3000');
   await expect(funding(page)).toContainText(/С основного счёта\s*2\s000 ₽/);
 
-  await add.click();
+  await funding(page).getByRole('button', { name: '+ Ещё счёт', exact: true }).click();
   await funding(page).getByRole('button', { name: /Резервная карта.*30 \$/ }).click();
   const other = funding(page).locator('.funding-source').filter({ hasText: 'Резервная карта' });
   await other.locator('input').fill('800');
   await expect(funding(page)).toContainText(/С основного счёта\s*1\s200 ₽/);
   await other.getByRole('button', { name: 'Убрать Резервная карта' }).click();
   await expect(funding(page)).toContainText(/С основного счёта\s*2\s000 ₽/);
-  await add.click();
+  await funding(page).getByRole('button', { name: '+ Ещё счёт', exact: true }).click();
   await funding(page).getByRole('button', { name: /Резервная карта.*30 \$/ }).click();
   await other.locator('input').fill('800');
   await submit(page);
@@ -367,7 +369,10 @@ test('ручные суммы с копилкой и валютным счёто
   await expect(beauty.locator('input')).toHaveValue('3000');
   await expect(other.locator('input')).toHaveValue('800');
   await page.fill('#f_note', 'Пятёрочка, уточнение');
-  await page.locator('#fm [data-a=sdate][data-v=y]').click();
+  const date = new Date(entry.date + 'T12:00:00Z');
+  date.setUTCDate(date.getUTCDate() - 1);
+  await page.getByRole('button', { name: 'Сегодня', exact: true }).click();
+  await page.locator('#pk [data-d="' + date.toISOString().slice(0, 10) + '"]').first().click();
   await submit(page);
   await expect(page.locator('#ov')).toBeHidden();
   const edited = (await snapshot(page)).entries[0];
@@ -487,7 +492,8 @@ test('В план дня: возврат, редкое, обязательный
   await expect(history.locator('[data-id=fxBuy]')).toContainText('Всего 1 800 ₽');
 });
 
-test('форма траты: sticky Сохранить/Отмена и поле доступно при узком viewport', async ({ page }) => {
+test('форма траты: Сохранить, закрытие и поле доступны при укороченной видимой области', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 360, height: 560 });
   await openApp(page, {
     accounts: [
@@ -506,44 +512,92 @@ test('форма траты: sticky Сохранить/Отмена и поле 
   await page.locator('.tabs [data-v=hist]').click();
   await page.locator('#hlist [data-id=salon]').click();
   const sheet = page.locator('#ov .expense-sheet');
-  await expect(sheet).toBeVisible();
-  const stick = sheet.locator('.stickb');
-  await expect(stick.getByRole('button', { name: 'Отмена' })).toBeVisible();
-  await expect(stick.getByRole('button', { name: 'Сохранить' })).toBeVisible();
-
-  const css = await sheet.evaluate(el => {
-    const s = getComputedStyle(el);
-    const b = getComputedStyle(el.querySelector('.stickb'));
-    return { scrollPad: s.scrollPaddingBottom, position: b.position, z: b.zIndex, overflowY: s.overflowY };
-  });
-  expect(css.position).toBe('sticky');
-  expect(Number.parseFloat(css.z)).toBeGreaterThanOrEqual(2);
-  expect(Number.parseFloat(css.scrollPad)).toBeGreaterThanOrEqual(58);
-  expect(['auto', 'scroll', 'overlay']).toContain(css.overflowY);
-
-  const more = page.locator('#f_more');
-  if (!(await more.evaluate(el => el.open))) await more.locator('summary').click();
+  const save = sheet.getByRole('button', { name: 'Сохранить' });
+  const close = sheet.getByRole('button', { name: 'Закрыть' });
   const amount = page.locator('#f_fa_0');
   await amount.focus();
-  await amount.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
-  /* имитация занятого низа экрана клавиатурой: видимая область листа укорочена */
-  await sheet.evaluate(el => { el.style.maxHeight = '320px'; });
-  await amount.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
-  const layout = await page.evaluate(() => {
-    const field = document.getElementById('f_fa_0').getBoundingClientRect();
-    const stick = document.querySelector('#ov .expense-sheet .stickb').getBoundingClientRect();
-    const sheet = document.querySelector('#ov .expense-sheet');
+
+  // Layout viewport stays full height when the Android browser resizes only the visual viewport.
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 320 });
+    visualViewport.dispatchEvent(new Event('resize'));
+  });
+  const layout = await sheet.evaluate(el => {
+    const body = el.querySelector('.expense-body');
+    const field = el.querySelector('#f_fa_0').getBoundingClientRect();
+    const footer = el.querySelector('.expense-footer').getBoundingClientRect();
     return {
       fieldTop: field.top,
       fieldBottom: field.bottom,
-      stickTop: stick.top,
-      canScroll: sheet.scrollHeight > sheet.clientHeight + 1,
-      stickVisible: stick.bottom <= sheet.getBoundingClientRect().bottom + 1,
+      bodyTop: body.getBoundingClientRect().top,
+      footerTop: footer.top,
+      footerBottom: footer.bottom,
+      canScroll: body.scrollHeight > body.clientHeight + 1,
     };
   });
   expect(layout.canScroll).toBe(true);
-  expect(layout.stickVisible).toBe(true);
-  expect(layout.fieldBottom).toBeLessThanOrEqual(layout.stickTop + 2);
-  expect(layout.fieldTop).toBeGreaterThan(0);
+  expect(layout.footerBottom).toBeLessThanOrEqual(320);
+  expect(layout.fieldBottom).toBeLessThanOrEqual(layout.footerTop);
+  expect(layout.fieldTop).toBeGreaterThanOrEqual(layout.bodyTop);
   await expect(amount).toBeFocused();
+  await expect(save).toBeInViewport();
+  await expect(close).toBeInViewport();
+});
+
+test('ожидаемый возврат и режим учёта сохраняются при выборе даты и счёта и при редактировании', async ({ page }) => {
+  const accounts = initialAccounts.map(a => ({ ...a, start: 2000 }));
+  await openApp(page, { accounts });
+  await page.locator('.tabs .plus').click();
+  const share = page.getByRole('switch', { name: 'Делю с кем-то' });
+  const refund = page.getByLabel('Сколько вернут');
+  const mode = page.locator('[data-a=expenseMode]');
+  await expect(share).toBeVisible();
+  await expect(refund).toBeHidden();
+  await page.fill('#f_amt', '1200');
+  await page.getByLabel('На что', { exact: true }).fill('Пятёрочка');
+  await expect(page.locator('#f_cat')).toHaveValue('prod');
+  await share.check();
+  await refund.fill('325,50');
+  const today = await page.evaluate(() => window.fundingTest.getToday());
+  const yesterday = new Date(today + 'T12:00:00Z');
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const date = yesterday.toISOString().slice(0, 10);
+  await page.getByRole('button', { name: 'Сегодня', exact: true }).click();
+  await page.locator('#pk [data-d="' + date + '"]').first().click();
+  await expect(page.locator('#f_date_label')).toHaveText('Вчера');
+  await page.locator('#f_acc').click();
+  await page.getByRole('dialog', { name: 'Счёт' }).getByRole('option', { name: /Резервная карта/ }).click();
+
+  for (const [current, next] of [
+    ['В бюджете', 'Только изменить остаток'],
+    ['Только изменить остаток', 'Только в истории'],
+    ['Только в истории', 'В бюджете'],
+    ['В бюджете', 'Только изменить остаток'],
+  ]) {
+    await mode.click();
+    const menu = page.getByRole('dialog', { name: 'Как учесть' });
+    await expect(menu.locator('[aria-selected=true]')).toContainText(current);
+    await expect(menu.locator('[aria-selected=true] .ck')).toHaveText('✓');
+    await menu.getByRole('option', { name: new RegExp(next) }).click();
+    await expect(menu).toBeHidden();
+    await expect(mode).toContainText(next);
+    await expect(refund).toHaveValue('325,50');
+  }
+  await submit(page);
+  const [entry] = (await snapshot(page)).entries;
+  expect(entry).toMatchObject({ amt: 1200, acc: 'other', date, split: 325.5, skip: true, nobal: false });
+  await page.locator('.tabs [data-v=hist]').click();
+  await page.locator('#hlist [data-id="' + entry.id + '"]').click();
+  await expect(page.locator('#f_amt')).toHaveValue('1200');
+  await expect(page.locator('#f_acc')).toHaveValue('other');
+  await expect(page.locator('#f_date_label')).toHaveText('Вчера');
+  await expect(share).toBeChecked();
+  await expect(refund).toHaveValue('325.5');
+  await expect(mode).toContainText('Только изменить остаток');
+  await page.getByRole('button', { name: 'Половина' }).click();
+  await expect(refund).toHaveValue('600');
+  await mode.click();
+  await page.getByRole('option', { name: /Только в истории/ }).click();
+  await submit(page);
+  expect((await snapshot(page)).entries[0]).toMatchObject({ id: entry.id, split: 600, skip: true, nobal: true });
 });

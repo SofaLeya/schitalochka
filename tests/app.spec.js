@@ -274,12 +274,15 @@ test('окно не прыгает наверх, когда добавляешь
   await page.fill('#f_amt', '5201');
   await page.click('[data-a=amtMore]'); await page.click('[data-a=partsOn]');
   await page.fill('#pa0', '892');
-  const sh = page.locator('#ov .sheet');
-  await sh.evaluate(e => { e.scrollTop = e.scrollHeight; });
-  const before = await sh.evaluate(e => e.scrollTop);
+  const bodyBefore = page.locator('#ov .expense-body');
+  await bodyBefore.evaluate(e => { e.scrollTop = e.scrollHeight; });
+  const before = await bodyBefore.evaluate(e => e.scrollTop);
   expect(before).toBeGreaterThan(50);
   await page.click('[data-a=partAdd]');
-  const after = await page.locator('#ov .sheet').evaluate(e => e.scrollTop);
+  await expect(page.locator('#pa1')).toBeFocused();
+  const bodyAfter = page.locator('#ov .expense-body');
+  const after = await bodyAfter.evaluate(e => e.scrollTop);
+  expect(after).toBeGreaterThan(50);
   expect(Math.abs(after - before)).toBeLessThan(120);
   await expect(page.locator('[data-pc="1"]')).toHaveValue('home'); // новая строка - в ту же категорию
 });
@@ -369,7 +372,6 @@ test('валюта: счёт в другой валюте, трата с нег�
   await page.click('.tabs .plus');
   await page.fill('#f_amt', '10');
   await page.fill('#f_note', 'Пятёрочка Тбилиси');
-  await page.locator('#f_more summary').click();
   await page.selectOption('#f_acc', await optVal(page, '#f_acc', 'Карта в лари'));
   await expect(page.locator('#f_fx')).toContainText('≈ 300 ₽');
   await page.locator('#fm button[type=submit]').click();
@@ -1258,6 +1260,9 @@ test('как вчера и ярлык «Сегодня без трат»', async
   await page.reload();
   await page.click('.tabs .plus');
   const chip = page.locator('#ov [data-a=quick][title="Как вчера"]');
+  await expect(chip).toBeHidden();
+  await page.locator('#f_note').focus();
+  await expect(chip).toBeVisible();
   await expect(chip).toContainText('Ужин');
   await chip.click();
   await expect(page.locator('#f_amt')).toHaveValue('430');
@@ -1365,7 +1370,6 @@ test('карта вне свободных денег: метро входит �
   await page.click('.tabs .plus');
   await page.fill('#f_amt', '65');
   await page.fill('#f_note', 'Метро');
-  await page.locator('#f_more summary').click();
   await page.selectOption('#f_acc', await page.locator('#f_acc option', { hasText: 'ВТБ транспорт' }).first().getAttribute('value'));
   await page.locator('#fm button[type=submit]').click();
   expect(await heroNumber(page)).toBe(before);

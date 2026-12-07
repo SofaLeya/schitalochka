@@ -11280,7 +11280,12 @@ document.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target&
 document.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target&&ev.target.id==='f_catq'){ev.preventDefault();var l=document.getElementById('f_catl'),f=l&&!l.hidden&&ev.target.value.trim()?l.querySelector('button[data-cv]:not(.add)'):null;if(f)catPick(f.dataset.cv);else ev.target.blur()}});
 document.addEventListener('focusin',function(ev){var t=ev.target;if(!t||t.id!=='f_catq')return;try{t.select()}catch(e){}catList('');if(t.closest('.expense-body'))return;setTimeout(function(){try{t.scrollIntoView({block:'start',behavior:'smooth'})}catch(e){}},300)});
 document.addEventListener('focusout',function(ev){var t=ev.target;if(!t||t.id!=='f_catq')return;setTimeout(function(){var l=document.getElementById('f_catl');if(document.activeElement===t)return;if(l)l.hidden=true;catShow()},180)});
-document.addEventListener('pointerdown',function(ev){if(ev.target.closest&&ev.target.closest('#f_catl'))ev.preventDefault()});
+document.addEventListener('pointerdown',function(ev){
+  if(!ev.target.closest)return;
+  // Не снимаем фокус с заметки до выбора подсказки, иначе список исчезнет до click.
+  if(ev.target.closest('#f_catl')||
+     (document.activeElement.id==='f_note'&&ev.target.closest('.expense-quick button')))ev.preventDefault();
+});
 document.addEventListener('click',function(ev){var b=ev.target.closest&&ev.target.closest('#f_catl [data-cv]');if(b){ev.preventDefault();catPick(b.dataset.cv)}});
 document.addEventListener('toggle',function(ev){if(ev.target&&ev.target.id==='f_more'&&sh)sh.more=ev.target.open},true);
 document.addEventListener('input',function(ev){

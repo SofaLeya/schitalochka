@@ -401,3 +401,55 @@ test.describe('установка PWA', () => {
     }
   });
 });
+
+for (const width of [320, 390]) {
+  test(`при загрузке вместо кнопки крутится монстрик из Android-плитки на ${width} px`, async ({ page }) => {
+    await prepare(page);
+    await mockWeb(page);
+    await page.setViewportSize({ width, height: 740 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.addInitScript(() => {
+      delete Navigator.prototype.serviceWorker;
+    });
+    let failDownload;
+    await page.route('**/index.html?sch-refresh=*', async route => {
+      await new Promise(resolve => { failDownload = resolve; });
+      await route.fulfill({ status: 503 });
+    });
+    await page.route('**/version.txt?*', route => route.fulfill({ body: NEXT }));
+    await page.goto('/index.html');
+    const banner = notice(page);
+    const button = banner.getByRole('button', { name: 'Обновить', exact: true });
+    const loader = banner.locator('.update-loader');
+    await expect(button).toBeVisible();
+    await expect(loader).toBeHidden();
+    const slot = banner.locator('.btns');
+    const before = await slot.boundingBox();
+    await button.click();
+
+    await expect(banner.getByRole('status')).toHaveText('Загружаю обновление…');
+    await expect(button).toHaveCount(0);
+    await expect(loader).toBeVisible();
+    await expect(loader).toHaveCSS('animation-name', 'update-monster-spin');
+    await expect(loader).toHaveAttribute('aria-hidden', 'true');
+    const tile = await fs.readFile(path.join(root, 'android/app/src/main/res/drawable/ic_qs_fluff.xml'), 'utf8');
+    const paths = [...tile.matchAll(/android:pathData="([^"]+)"/g)].map(match => match[1]);
+    expect(await loader.locator('path').evaluateAll(nodes => nodes.map(node => node.getAttribute('d')))).toEqual(paths);
+    const after = await slot.boundingBox();
+    expect(after.x).toBeCloseTo(before.x, 1);
+    expect(after.width).toBeCloseTo(before.width, 1);
+    expect(await banner.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(loader).toHaveCSS('animation-name', 'none');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.locator('html').evaluate(node => node.classList.add('ux-motion-off'));
+    await expect(loader).toHaveCSS('animation-name', 'none');
+
+    await expect.poll(() => !!failDownload).toBe(true);
+    failDownload();
+    await expect(banner.getByRole('status')).toContainText('Не удалось установить обновление');
+    await expect(loader).toBeHidden();
+    await expect(button).toBeVisible();
+    await expect(button).toBeEnabled();
+  });
+}

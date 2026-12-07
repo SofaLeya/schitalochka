@@ -89,7 +89,9 @@ const AppUpdate = (() => {
     if (state.installing) message = 'Загружаю обновление…';
     else if (!native && state.web.error) message = state.web.message;
     notice.querySelector('[role="status"]').textContent = message;
-    notice.querySelector('.btns').innerHTML = native ? androidUpdateLink('Скачать обновление') :
+    notice.classList.toggle('is-installing', state.installing);
+    notice.querySelector('.update-loader').toggleAttribute('hidden', !state.installing);
+    notice.querySelector('.update-notice-action').innerHTML = native ? androidUpdateLink('Скачать обновление') :
       '<button class="btn sm" type="button" data-a="installWebUpdate"' + (busy() ? ' disabled' : '') + '>Обновить</button>';
   }
 

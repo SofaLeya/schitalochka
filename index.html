@@ -654,7 +654,12 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .expense-plan{font-size:13px;font-weight:650;color:var(--ink);line-height:1.3}
 .multi-expense .expense-plan{margin-top:3px}
 .funding-summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:3px 8px}
-.ov:has(.expense-sheet){top:var(--expense-top,0px);bottom:auto;height:var(--expense-height,100%)}
+.ov:has(.expense-sheet,.entry-tabs-sheet){top:var(--entry-top,0px);bottom:auto;height:var(--entry-height,100%)}
+.sheet.entry-tabs-sheet{height:min(640px,calc(100% - 24px - env(safe-area-inset-top,0px)));max-height:none;padding:0;gap:0;overflow:hidden}
+.entry-tabs-sheet>h3:first-child{flex:none;display:flex;align-items:center;height:44px;margin:17px 0 0;padding:0 14px}
+.entry-tabs-sheet>.seg.st4{flex:none;margin:0 14px 10px}
+.entry-tabs-sheet>.ent{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 16px calc(18px + env(safe-area-inset-bottom,0px))}
+.entry-tabs-sheet.expense-sheet form,.entry-tabs-sheet .expense-body{flex:1}
 .sheet.expense-sheet{max-height:min(100%,calc(100% - 24px));padding:0;gap:0;overflow:hidden}
 .expense-headbar{flex:none;padding:17px 14px 0}
 .expense-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative}
@@ -664,9 +669,7 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .expense-sheet form{min-height:0;display:flex;flex-direction:column}
 .expense-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:8px;padding:0 14px 12px}
 .expense-sheet .seg.st4{flex:none;margin-bottom:10px}
-.expense-sheet .seg.st4 button{min-height:44px}
 .expense-sheet .seg.st4 button.on{background:color-mix(in srgb,var(--surface2) 70%,var(--accent));color:var(--ink)}
-.expense-sheet .sti{display:none}
 .expense-sheet .ent{gap:9px}
 .expense-sheet .ent .f{gap:4px;min-width:0}
 .expense-sheet .amtrow{border:1.5px solid var(--line);border-radius:12px;background:var(--surface);gap:0}
@@ -718,7 +721,8 @@ button.expense-control,.expense-share>label{display:flex;align-items:center;just
 .expense-picker button small{display:block;margin-top:3px;color:var(--muted);font-size:12px;font-weight:400}
 @media (max-height:460px){
   .expense-headbar{padding-top:8px}
-  .expense-sheet .seg.st4{margin-bottom:5px}
+  .entry-tabs-sheet>h3:first-child{margin-top:8px}
+  .entry-tabs-sheet>.seg.st4,.expense-sheet .seg.st4{margin-bottom:5px}
   .expense-footer{padding-block:5px}
 }
 .vac-page{display:grid;gap:8px;min-width:0}
@@ -7933,14 +7937,14 @@ function openSheet(html,sheetClass){
   }
   if(!NAV.sheet){NAV.sheet=true;navPush('sheet')}
   var o=document.getElementById('ov'),old=o.hidden?null:o.querySelector('.sheet'),wy=window.scrollY,key=String(sh&&sh.id||'');
-  var oldTitle=old&&old.querySelector('h3'),st=old?(old.querySelector('.ux-settings-scroll,.expense-body')||old).scrollTop:0;
+  var oldTitle=old&&old.querySelector('h3'),st=old?(old.querySelector('.ux-settings-scroll,.expense-body,.entry-tabs-sheet > .ent')||old).scrollTop:0;
   if(o.dataset.k!==key)oldTitle=null;
   o.dataset.k=key;
   o.innerHTML='<div class="sheet'+(sheetClass?' '+sheetClass:'')+'" role="dialog" aria-modal="true">'+html+'</div>';o.hidden=false;
   if(oldTitle&&st>0){
     var nw=o.querySelector('.sheet'),nh=nw.querySelector('h3');
     if(nh&&nh.textContent===oldTitle.textContent){
-      var scroller=nw.querySelector('.ux-settings-scroll,.expense-body')||nw;
+      var scroller=nw.querySelector('.ux-settings-scroll,.expense-body,.entry-tabs-sheet > .ent')||nw;
       scroller.scrollTop=st;
       requestAnimationFrame(function(){scroller.scrollTop=st});
     }
@@ -7970,7 +7974,7 @@ document.addEventListener('touchstart',function(e){
   if(e.target.closest('input[type=range],textarea,.drag,[data-nosw]'))return;
   var pk=e.target.closest('#pk .pkb'),el=pk||e.target.closest('#ov .sheet');if(!el)return;
   var title=!pk&&!!e.target.closest('#ov .sheet > h3:first-child,#ov .wallet-detail-head h3,#ov .ux-sheet-head h3,#ov .expense-sheet-head h3');
-  var scroller=e.target.closest('.wallet-detail-body,.income-editor-body,.expense-body')||el;
+  var scroller=e.target.closest('.wallet-detail-body,.income-editor-body,.expense-body,.entry-tabs-sheet > .ent')||el;
   if(!title&&scroller.scrollTop>0)return;
   g={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),dy:0,drag:false,el:el,pk:!!pk,ov:pk?document.getElementById('pk'):document.getElementById('ov'),py:window.scrollY||0}},{passive:true});
 document.addEventListener('touchmove',function(e){
@@ -7989,20 +7993,20 @@ function endDrag(){
   else{el.style.transition='transform .18s ease-out';el.style.transform='';done(q);setTimeout(function(){el.style.transition=''},200)}}
 document.addEventListener('touchend',endDrag);document.addEventListener('touchcancel',endDrag);
 })();
-function expenseViewport(){
+function entryViewport(){
   var o=document.getElementById('ov'),vp=window.visualViewport;
-  if(!vp||!o.querySelector('.expense-sheet'))return;
-  o.style.setProperty('--expense-top',vp.offsetTop+'px');
-  o.style.setProperty('--expense-height',vp.height+'px');
-  var field=document.activeElement,body=field&&field.closest('.expense-body');
+  if(!vp||!o.querySelector('.expense-sheet,.entry-tabs-sheet'))return;
+  o.style.setProperty('--entry-top',vp.offsetTop+'px');
+  o.style.setProperty('--entry-height',vp.height+'px');
+  var field=document.activeElement,body=field&&field.closest('.expense-body,.entry-tabs-sheet > .ent');
   if(body&&field.matches('input:not([type=checkbox]),textarea')){
     var bounds=body.getBoundingClientRect(),rect=field.getBoundingClientRect();
     if(rect.top<bounds.top||rect.bottom>bounds.bottom)field.scrollIntoView({block:'nearest'});
   }
 }
 if(window.visualViewport){
-  visualViewport.addEventListener('resize',expenseViewport);
-  visualViewport.addEventListener('scroll',expenseViewport);
+  visualViewport.addEventListener('resize',entryViewport);
+  visualViewport.addEventListener('scroll',entryViewport);
 }
 function sortCats(list){return list.slice().sort(function(a,b){var ao=a.name==='Прочее'?1:0,bo=b.name==='Прочее'?1:0;if(ao!==bo)return ao-bo;return a.name.localeCompare(b.name,'ru')})}
 function opts(list,sel){return (sel?'':'<option value="" selected disabled>Выбери категорию…</option>')+sortCats(list).map(function(c){return '<option value="'+c.id+'"'+(c.id===sel?' selected':'')+'>'+esc(c.name)+'</option>'}).join('')}
@@ -8145,14 +8149,15 @@ function entrySheet(){
       '<div class="expense-tools"><button type="button" data-a="amtMore">+ Ещё сумма</button>'+
       (qrBefore?'<button type="button" data-a="qrScan">Сканировать QR чека</button>':'')+'</div>'+
       error+(actions&&!sh.confirm?'<div class="entry-actions">'+actions+'</div>':actions)+'</div>'+
-      '<div class="expense-footer"><button type="submit" class="btn">Сохранить</button></div></form>','expense-sheet');
-    expenseViewport();
+      '<div class="expense-footer"><button type="submit" class="btn">Сохранить</button></div></form>',tabs?'expense-sheet entry-tabs-sheet':'expense-sheet');
+    entryViewport();
   }else{
     openSheet('<h3>'+title+'</h3>'+tabs+'<form id="fm" class="f ent" style="gap:10px" autocomplete="off">'+amount+
       qk+body+accH+(d.type==='i'&&d.cat!=='refund'&&S.irreg&&!sh.id?'<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="f_owed"> Ещё не пришло - в «Мне должны»</label>':'')+
       imported+(d.rid?'<p class="fine" style="margin:0">Дата платежа · '+dlabel(d.date)+'</p>':
       '<div class="f entry-date"><label>Дата</label><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden><div class="seg" id="f_dseg">'+dSeg+'</div></div>')+
-      moreH+error+footer+actions+'</form>');
+      moreH+error+footer+actions+'</form>',tabs?'entry-tabs-sheet':'');
+    if(tabs)entryViewport();
   }
   if(!sh.id&&!d.amt){var initialAmt=document.getElementById('f_amt');setTimeout(function(){
     // Не перехватываем ввод в другом поле и не фокусируем уже заменённую форму.

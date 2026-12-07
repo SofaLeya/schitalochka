@@ -155,6 +155,11 @@ test.describe('UI layout critical', () => {
       const strip = page.locator('#ov .seg.st4');
       const icons = strip.locator('.sti');
       await amount.fill('1200');
+      await amount.focus();
+      const mounted = await page.evaluateHandle(() =>
+        [...document.querySelectorAll('#ov .sheet, #ov .expense-headbar, #ov .entry-body, #ov .expense-footer, #f_amt')]
+      );
+      await amount.evaluate(field => field.setSelectionRange(2, 2));
 
       for (const height of [740, 330, 740]) {
         await amount.focus();
@@ -168,8 +173,12 @@ test.describe('UI layout critical', () => {
           const tab = strip.getByRole('button', { name: label, exact: true });
           if (!(await tab.evaluate(button => button.classList.contains('on')))) await tab.click();
           await expect(tab).toHaveClass('on');
+          await expect(tab).toHaveAttribute('aria-pressed', 'true');
           await expect(amount).toHaveValue('1200');
-          await amount.focus();
+          await expect(amount).toBeFocused();
+          expect(await amount.evaluate(field => field.selectionStart)).toBe(2);
+          expect(await mounted.evaluate(nodes => nodes.length === 5 && nodes.every(node => node.isConnected))).toBe(true);
+          expect(await page.locator('#ov .entry-content').evaluate(panel => panel.getAnimations().length)).toBe(0);
           await expect(amount).toBeInViewport();
           const field = await amount.boundingBox();
           await expect(amountLabel).toBeVisible();
@@ -184,9 +193,11 @@ test.describe('UI layout critical', () => {
               return [x, y, width, height].map(value => Math.round(value * 10) / 10);
             };
             return {
+              sheet: rect(element.closest('.sheet')),
               strip: rect(element),
+              footer: rect(document.querySelector('#ov .expense-footer')),
               amountLabel: rect(document.querySelector('label[for="f_amt"]')).slice(0, 2),
-              amountRow: rect(document.querySelector('#f_amt').parentElement).slice(0, 2),
+              amountRow: rect(document.querySelector('#f_amt').parentElement),
               icons: [...element.querySelectorAll('.sti')].map(rect),
             };
           });
@@ -218,5 +229,37 @@ test.describe('UI layout critical', () => {
     await openIncome(page);
     await page.fill('#is_amount', '50.5');
     await assertCurOverlay(page, '#is_amount', '[data-a=isCurShow]', '#is_curlist');
+  });
+});
+
+test.describe('Переключение записи касанием', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 740 } });
+
+  test('сумма не теряет фокус, а поля обновляются', async ({ page }) => {
+    await seed(page);
+    await page.locator('.tabs .plus').tap();
+    const sheet = page.locator('#ov .entry-tabs-sheet');
+    const amount = sheet.locator('#f_amt');
+    await amount.fill('1200');
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 330 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+    let focusLost = false;
+    await page.exposeFunction('recordAmountBlur', () => { focusLost = true; });
+    await amount.evaluate(el => el.addEventListener('blur', () => window.recordAmountBlur()));
+    const tabs = sheet.locator('.seg.st4');
+    const expected = [
+      ['Доход', '#f_catq'], ['Возврат', '#f_for'],
+      ['Перевод', '#f_from'], ['Трата', '#f_split'],
+    ];
+    for (const [label, field] of expected) {
+      await tabs.getByRole('button', { name: label, exact: true }).tap();
+      await expect(sheet.locator(field)).toBeAttached();
+      await expect(amount).toBeFocused();
+      await expect(amount).toHaveValue('1200');
+    }
+    await expect(sheet.getByRole('button', { name: 'Сохранить', exact: true })).toBeInViewport();
+    expect(focusLost).toBe(false);
   });
 });

@@ -274,12 +274,15 @@ test('окно не прыгает наверх, когда добавляешь
   await page.fill('#f_amt', '5201');
   await page.click('[data-a=amtMore]'); await page.click('[data-a=partsOn]');
   await page.fill('#pa0', '892');
-  const sh = page.locator('#ov .sheet');
-  await sh.evaluate(e => { e.scrollTop = e.scrollHeight; });
-  const before = await sh.evaluate(e => e.scrollTop);
+  const bodyBefore = page.locator('#ov .expense-body');
+  await bodyBefore.evaluate(e => { e.scrollTop = e.scrollHeight; });
+  const before = await bodyBefore.evaluate(e => e.scrollTop);
   expect(before).toBeGreaterThan(50);
   await page.click('[data-a=partAdd]');
-  const after = await page.locator('#ov .sheet').evaluate(e => e.scrollTop);
+  await expect(page.locator('#pa1')).toBeFocused();
+  const bodyAfter = page.locator('#ov .expense-body');
+  const after = await bodyAfter.evaluate(e => e.scrollTop);
+  expect(after).toBeGreaterThan(50);
   expect(Math.abs(after - before)).toBeLessThan(120);
   await expect(page.locator('[data-pc="1"]')).toHaveValue('home'); // новая строка - в ту же категорию
 });

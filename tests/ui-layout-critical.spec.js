@@ -144,6 +144,64 @@ test.describe('UI layout critical', () => {
     expect(after.w).toBeGreaterThanOrEqual(MIN_AMOUNT_W);
   });
 
+  for (const width of [320, 390]) {
+    test(`полоса типов записи сохраняет значки и положение на ${width} px`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.setViewportSize({ width, height: 740 });
+      await seed(page);
+      await page.locator('.tabs .plus').click();
+      const amount = page.locator('#f_amt');
+      const strip = page.locator('#ov .seg.st4');
+      const icons = strip.locator('.sti');
+      await amount.fill('1200');
+
+      for (const height of [740, 330, 740]) {
+        await amount.focus();
+        // Клавиатура Chromium на Android может сжимать только видимую область.
+        await page.evaluate(height => {
+          Object.defineProperty(visualViewport, 'height', { configurable: true, value: height });
+          visualViewport.dispatchEvent(new Event('resize'));
+        }, height);
+        let reference;
+        for (const label of ['Трата', 'Доход', 'Возврат', 'Перевод', 'Трата']) {
+          const tab = strip.getByRole('button', { name: label, exact: true });
+          if (!(await tab.evaluate(button => button.classList.contains('on')))) await tab.click();
+          await expect(tab).toHaveClass('on');
+          await expect(amount).toHaveValue('1200');
+          await amount.focus();
+          await expect(amount).toBeInViewport();
+          const field = await amount.boundingBox();
+          expect(field.y + field.height).toBeLessThanOrEqual(height);
+          await expect(icons).toHaveText(['−', '+', '↩︎', '⇄']);
+
+          const layout = await strip.evaluate(element => {
+            const rect = node => {
+              const { x, y, width, height } = node.getBoundingClientRect();
+              return [x, y, width, height].map(value => Math.round(value * 10) / 10);
+            };
+            return {
+              strip: rect(element),
+              icons: [...element.querySelectorAll('.sti')].map(rect),
+            };
+          });
+          expect(layout.strip[1]).toBeGreaterThanOrEqual(0);
+          expect(layout.strip[1] + layout.strip[3]).toBeLessThan(height);
+          for (const [, , iconWidth, iconHeight] of layout.icons) {
+            expect(iconWidth).toBeGreaterThan(0);
+            expect(iconHeight).toBe(iconWidth);
+          }
+          const colors = await icons.evaluateAll(elements =>
+            elements.map(element => getComputedStyle(element).backgroundColor)
+          );
+          expect(new Set(colors).size).toBe(4);
+          if (reference) expect(layout, label).toEqual(reference);
+          reference ??= layout;
+          expect(await sheetOverflowX(page)).toBe(false);
+        }
+      }
+    });
+  }
+
   test('узкий экран 320: платёж и доход без схлопывания', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await openBill(page);

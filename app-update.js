@@ -168,7 +168,7 @@ const AppUpdate = (() => {
   let lastCheck = -Infinity;
   async function check() {
     if (busy() || android?.source === 'acceptance') return;
-    lastCheck = Date.now();
+    if (navigator.onLine !== false) lastCheck = Date.now();
     state.checking = true;
     render();
     async function checkChannel(load) {
@@ -202,7 +202,7 @@ const AppUpdate = (() => {
     if (canUseWorker()) window.addEventListener('load', () => registerWorker().catch(() => {}), { once: true });
     if (!isBuild(build) || android?.source === 'acceptance') return;
     function checkOnReturn() {
-      if (!document.hidden && Date.now() - lastCheck >= checkInterval) check();
+      if (!document.hidden && navigator.onLine !== false && Date.now() - lastCheck >= checkInterval) check();
     }
     document.getElementById('app-update-notice')?.addEventListener('click', event => {
       if (event.target.closest('a') && draftOpen()) event.preventDefault();

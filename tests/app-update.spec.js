@@ -208,6 +208,38 @@ test('раздел и кнопки обновления используют ц�
   }
 });
 
+test('после офлайн-старта проверяет обновление сразу при возврате сети через 10 секунд', async ({ page }) => {
+  await prepare(page);
+  await mockWeb(page);
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.testOnline = false;
+    Object.defineProperty(navigator, 'onLine', { get: () => window.testOnline });
+  });
+  let requests = 0;
+  await page.route('**/version.txt?*', route => {
+    requests++;
+    return route.fulfill({ body: NEXT });
+  });
+  await page.goto('/index.html');
+  await expect(notice(page)).toBeHidden();
+  expect(requests).toBe(0);
+
+  await page.clock.fastForward(10_000);
+  await page.evaluate(() => {
+    window.testOnline = true;
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(notice(page).getByRole('button', { name: 'Обновить' })).toBeVisible();
+  await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(requests).toBe(1);
+});
+
 test('при возвращении проверяет версию один раз и оставляет черновик открытым', async ({ page }) => {
   await prepare(page);
   await mockWeb(page);

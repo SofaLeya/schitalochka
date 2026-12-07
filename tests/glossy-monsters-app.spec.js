@@ -68,3 +68,53 @@ test('тап и reduced motion не ломают глянец', async ({ page })
   await page.reload({ waitUntil: 'networkidle' });
   await expect(page.locator('.mbox image.gl-sprite')).toHaveCount(1);
 });
+
+test('сальто: центр тела уходит вверх, оборот завершается до посадки', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.addInitScript(() => { Date.prototype.getHours = () => 12; });
+  await boot(page, { kind: 'fluff', name: 'Вупсень' });
+  await page.addStyleTag({ content: '.monster .mbox > svg { animation: none }' });
+  const result = await page.evaluate(async () => {
+    const button = document.querySelector('.mbox');
+    const track = button.querySelector('.trk');
+    const center = () => new DOMPoint(70, 90).matrixTransform(track.getScreenCTM());
+    const ground = center();
+    const scale = track.ownerSVGElement.getBoundingClientRect().width / 140;
+    const samples = [];
+    window._tapBag = ['flip'];
+    button.click();
+    while (button._rx && samples.length < 150) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (!track.isConnected) break;
+      const point = center();
+      const ctm = track.getScreenCTM();
+      const frame = track.querySelector('image.gl-sprite').dataset.glFrame;
+      samples.push({ y: (point.y - ground.y) / scale, x: (point.x - ground.x) / scale,
+        facing: ctm.a / Math.hypot(ctm.a, ctm.b), frame });
+    }
+    const restored = new DOMPoint(70, 90).matrixTransform(button.querySelector('.trk').getScreenCTM());
+    return { samples, yAfter: (restored.y - ground.y) / scale, running: Boolean(button._rx) };
+  });
+  const upsideDown = result.samples.filter(s => s.facing < -.9);
+  expect(upsideDown.length).toBeGreaterThan(1);
+  expect(upsideDown.every(s => s.y < -30 && s.frame === 'flip')).toBe(true);
+  expect(Math.max(...result.samples.map(s => Math.abs(s.x)))).toBeLessThan(2);
+  expect(Math.max(...result.samples.map(s => s.y))).toBeLessThan(3);
+  const landing = result.samples.filter(s => s.frame === 'react' && s.facing > .99 && s.y >= -2);
+  expect(landing.length).toBeGreaterThan(1);
+  expect(Math.abs(result.yAfter)).toBeLessThan(1);
+  expect(result.running).toBe(false);
+  await expect(page.locator('.mbox svg')).toHaveAttribute('data-mood', /.+/);
+});
+
+test('сальто без движения не запускает оборот', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => { Date.prototype.getHours = () => 12; });
+  await boot(page, { kind: 'skelf' });
+  const track = page.locator('.mbox .trk');
+  await page.evaluate(() => { window._tapBag = ['flip']; });
+  await page.locator('.mbox').click();
+  await expect(track.locator('image.gl-sprite')).toHaveAttribute('data-gl-frame', 'react');
+  expect(await track.evaluate(el => el.getAnimations().length)).toBe(0);
+  await expect(track.locator('image.gl-sprite')).not.toHaveAttribute('data-gl-frame', 'flip');
+});

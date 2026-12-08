@@ -7154,9 +7154,15 @@ function lifeCard(me,n){
     '<div class="note info"><b>'+money(lnet)+'</b><span class="fine">'+(dd?'В день: '+money(lnet/dd):'')+'</span></div>'+
     '<div class="row"><div class="grow fine">Пришло за месяц</div><span class="amt in">'+money(incR)+'</span></div></div>'}
 function categoryAnalysis(list){
-  // Покупка с распределением попадает в категорию целиком. Дневной и
-  // категорийный планы продолжают использовать только свой срез расходов.
-  return netByCat(life(list.filter(function(x){return !x.funding})).concat(list.filter(function(x){return x.funding})));
+  // Категории показывают, на что ушли деньги, независимо от копилки.
+  // Дневной и категорийный лимиты по-прежнему используют свой срез расходов.
+  function showWhole(x){
+    var a=accById(accOf(x));
+    return !!x.funding||!!a&&a.type==='save'&&(x.type==='e'||x.type==='i'&&x.cat==='refund');
+  }
+  var ordinary=[],whole=[];
+  list.forEach(function(x){(showWhole(x)?whole:ordinary).push(x)});
+  return netByCat(life(ordinary).concat(whole));
 }
 var analysisSection='overview';
 function analysisTabs(){
@@ -7200,8 +7206,8 @@ function viewAn(){
   var pcat=hasP?categoryAnalysis(isCur?pme.filter(function(x){return parseInt(x.date.slice(8),10)<=upto}):pme):{};
   function arrow(k){if(!hasP)return '';var dv=(cat[k]||0)-(pcat[k]||0);if(Math.abs(dv)<Math.max(300,(pcat[k]||0)*0.1))return '';
     return '<span style="color:var('+(dv>0?'--out':'--in')+')">'+(dv>0?'↑':'↓')+' '+money(Math.abs(dv))+'</span>'}
-  var catHtml=cl.length?cl.map(function(k){var c=CMAP[k]||CMAP.other,lm=LM[k],used=budgetCat[k]||0,over=lm&&used>lm;return '<button type="button" data-a="catHist" data-v="'+k+'" style="display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer"><div class="row">'+cdot(c)+'<div class="grow"><div class="t">'+esc(c.name)+'</div><div class="s">'+[lm?(used===cat[k]?'':money(used)+' по лимиту ')+ 'из '+money(lm)+(over?' · сверху '+money(used-lm):''):(catSum?Math.max(1,Math.round(cat[k]/catSum*100))+'% трат':''),arrow(k)].filter(Boolean).join(' · ')+'</div></div><span class="amt'+(over?' out':'')+'">'+money(cat[k])+'</span></div><div class="bar"><i style="width:'+Math.min(100,lm?used/lm*100:(catSum?cat[k]/catSum*100:0))+'%;background:'+(lm?(over?'var(--out)':used>lm*0.85?'var(--warn)':'var(--in)'):c.color)+'"></i></div></button>'}).join(''):'<p class="empty">Трат на жизнь за этот месяц нет.</p>';
-  var catTip='Траты на жизнь после возвратов. Покупки из нескольких источников входят в свою категорию целиком. Суммы вне дневного плана можно посмотреть ниже. '+'Процент показывает долю категории, полоска показывает то же. Если у категории есть лимит («План по категориям»), вместо процента видно «из суммы лимита». '+(hasP?'Стрелка - насколько больше или меньше, чем в прошлом месяце'+(isCur?' к этому же числу':'')+'. ':'')+'Нажми на категорию, чтобы открыть эти траты в «Истории».';
+  var catHtml=cl.length?cl.map(function(k){var c=CMAP[k]||CMAP.other,lm=LM[k],used=budgetCat[k]||0,over=lm&&used>lm;return '<button type="button" data-a="catHist" data-v="'+k+'" style="display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer"><div class="row">'+cdot(c)+'<div class="grow"><div class="t">'+esc(c.name)+'</div><div class="s">'+[lm?(used===cat[k]?'':money(used)+' по лимиту ')+ 'из '+money(lm)+(over?' · сверху '+money(used-lm):''):(catSum?Math.max(1,Math.round(cat[k]/catSum*100))+'% трат':''),arrow(k)].filter(Boolean).join(' · ')+'</div></div><span class="amt'+(over?' out':'')+'">'+money(cat[k])+'</span></div><div class="bar"><i style="width:'+Math.min(100,lm?used/lm*100:(catSum?cat[k]/catSum*100:0))+'%;background:'+(lm?(over?'var(--out)':used>lm*0.85?'var(--warn)':'var(--in)'):c.color)+'"></i></div></button>'}).join(''):'<p class="empty">Трат по категориям за этот месяц нет.</p>';
+  var catTip='Траты на жизнь и из копилок с учётом возвратов. Покупки из нескольких источников входят в свою категорию целиком. Траты из копилок не расходуют лимит дня или категории. '+'Процент показывает долю категории, полоска показывает то же. Если у категории есть лимит («План по категориям»), вместо процента видно «из суммы лимита». '+(hasP?'Стрелка - насколько больше или меньше, чем в прошлом месяце'+(isCur?' к этому же числу':'')+'. ':'')+'Нажми на категорию, чтобы открыть эти траты в «Истории».';
   if(!me.some(function(x){return x.type==='e'||x.type==='i'}))return '<div class="stick"><div class="top"><h1>Анализ</h1>'+topBtns()+'</div>'+monthNav()+'</div>'+analysisTabs()+'<div class="card"><h2>📊 Тут будет разбор месяца</h2><p class="fine">'+(isCur?'Как только появятся записи, здесь будут траты по дням и по категориям, сравнение с планом и подсказки.':'В этом месяце записей нет.')+'</p>'+(isCur?'<div class="btns"><button class="btn sm" data-a="newEntry">Записать трату</button></div>':'')+'</div>';
   var heading='<div class="stick"><div class="top"><h1>Анализ</h1>'+topBtns()+'</div>'+monthNav()+'</div>'+analysisTabs();
   var categories='<div class="card"><div class="row"><h2 class="grow">🗂️ По категориям</h2>'+tipBtn('cats')+'<button class="btn ghost sm" style="flex:none" data-a="catLim">Лимиты</button></div>'+tipBox('cats',catTip)+catHtml+'</div>';

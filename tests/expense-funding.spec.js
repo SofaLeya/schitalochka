@@ -707,3 +707,44 @@ for (const [width, height] of [[320, 600], [390, 740]]) {
     }
   });
 }
+
+test('обычная трата из копилки входит в категорию, не увеличивая дневной или категорийный расход', async ({page}) => {
+  const accounts = initialAccounts.map(a => ({...a, start: 10000}));
+  const entries = [
+    {id:'pharmacy-main',type:'e',cat:'pharm',amt:719,acc:'main',note:'Покупка с карты'},
+    {id:'pharmacy-pot',type:'e',cat:'pharm',amt:2740,acc:'trip',note:'Покупка из копилки'},
+  ];
+  await openApp(page,{accounts,entries,extra:{catLim:{pharm:2000}}});
+  expect(await totals(page)).toMatchObject({
+    balances:{main:9281,trip:7260},life:719,cash:719,gross:3459,category:{pharm:3459}
+  });
+  await page.locator('#tabs [data-v=an]').click();
+  await expect(page.getByRole('heading',{name:'Все расходы'}).locator('..')).toContainText('3 459 ₽');
+  await page.getByRole('button',{name:'Категории',exact:true}).click();
+  const cat=page.locator('[data-a=catHist][data-v=pharm]');
+  await expect(cat.locator('.amt')).toHaveText('3 459 ₽');
+  await expect(cat).toContainText('719 ₽ по лимиту из 2 000 ₽');
+  await expect(cat.locator('.amt')).not.toHaveClass(/\bout\b/);
+  await cat.click();
+  await expect(page.locator('#hlist [data-id=pharmacy-pot]')).toBeVisible();
+  expect((await snapshot(page)).entries.find(e=>e.id==='pharmacy-pot')).toMatchObject(entries[1]);
+});
+
+test('траты из копилки учитывают возвраты, но не переводы и не скрытые из расчётов записи', async ({page}) => {
+  const accounts=initialAccounts.map(a=>a.id==='trip'?{...a,archived:true,start:6000}:a);
+  const entries=[
+    {id:'exp',type:'e',cat:'pharm',amt:1000,acc:'trip',rid:'bill'},
+    {id:'linked',type:'i',cat:'refund',for:'exp',amt:200,acc:'trip'},
+    {id:'unlinked',type:'i',cat:'refund',for:'none',amt:150,acc:'trip'},
+    {id:'proxy',type:'e',cat:'pharm',amt:500,acc:'trip',skip:true},
+    {id:'history-only',type:'e',cat:'pharm',amt:900,acc:'trip',skip:true,nobal:true},
+    {id:'transfer',type:'t',amt:20,from:'main',to:'trip'},
+    {id:'reserve-card',type:'e',cat:'gift',amt:15,acc:'other'},
+  ];
+  await openApp(page,{accounts,entries});
+  expect(await totals(page)).toMatchObject({life:0,cash:0,category:{pharm:650}});
+  await page.locator('#tabs [data-v=an]').click();
+  await page.getByRole('button',{name:'Категории',exact:true}).click();
+  await expect(page.locator('[data-a=catHist][data-v=pharm] .amt')).toHaveText('650 ₽');
+  await expect(page.locator('[data-a=catHist][data-v=gift]')).toHaveCount(0);
+});

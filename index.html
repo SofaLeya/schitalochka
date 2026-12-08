@@ -7923,7 +7923,7 @@ function render(){try{document.documentElement.classList.toggle('firstrec',!S.de
   if(tab==='game')tab='home';
   /* пока рисуется экран, данные не меняются: план считаем один раз, а не на каждую запись (иначе с годом истории главная тормозит) */
   PI_ON=1;PI_C=null;var v;try{if(rememberDayLimit())saveLocal();v=tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan()}finally{PI_ON=0;PI_C=null}
-  if(tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+(ydOn()&&!DB?'<span style="margin-left:auto"></span>':'<span class="fine" id="syncb" style="margin-left:auto">'+syncLabel()+'</span>')+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(ydOn()&&!DB?'<div class="syncrow"><button type="button" class="syncbtn" id="syncbtn" data-a="ydTap" aria-label="Обновить: синхронизировать с Яндекс Диском">'+syncBtnHtml()+'</button></div>':(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':''))+v;
+  if(tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+(ydOn()&&!DB?'<span style="margin-left:auto"></span>':'<span class="fine" id="syncb" style="margin-left:auto">'+syncLabel()+'</span>')+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(ydOn()&&!DB?'<div class="syncrow"><button type="button" class="syncbtn" id="syncbtn" data-a="ydTap" aria-label="'+syncBtnLabel()+'">'+syncBtnHtml()+'</button></div>':(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':''))+v;
   var y=window.scrollY||0;renderApp(v);
   fitWalletAmounts();
   renderTabs();
@@ -11456,14 +11456,18 @@ var DB=null,COL=null,UID=null,known={},pushT=null,pushing=false,initDone=false,p
 function ydHidden(){try{return localStorage.getItem('sch-ydhide')==='1'}catch(e){return false}}
 function realDays(){var m={};S.entries.forEach(function(x){if(!x.demo)m[x.date]=1});return Object.keys(m).length}
 function syncLabel(){if(!DB&&ydOn())return ydLabel();return syncState==='ok'?'синхронизация вкл.':syncState==='wait'?'синхронизация…':syncState==='err'?'нет синхронизации':syncState==='ro'?'только чтение':''}
-function syncBtnHtml(){ // подпись кнопки в шапке: что делает и когда в последний раз получилось
+function syncBtnLabel(){
+  if(gdExpired()||YD.st==='exp')return 'Войти в Google Диск';
+  return (YD.st==='err'?'Повторить синхронизацию с ':'Синхронизировать с ')+(gdOn()?'Google Диском':'Яндекс Диском');
+}
+function syncBtnHtml(){ // состояние синхронизации и время последнего успеха
   if(!ydOn())return '';
   var m=ydGet(),at=m.at?new Date(m.at):null,when=at?(iso(at)===iso(new Date())?p2(at.getHours())+':'+p2(at.getMinutes()):dlabel(iso(at))):'';
   if(gdExpired()||YD.st==='exp')return '<b>↻ Войти</b><span>в Google Диск</span>';
   if(YD.st==='wait'||(YD.st!=='err'&&ydDirty(m)))return '<b>Синхронизирую…</b><span>с '+(gdOn()?'Google':'Яндекс')+' Диском</span>';
   if(YD.st==='err')return '<b>↻ Повторить</b><span>нет связи с Диском</span>';
-  return '<b>↻ Обновить</b><span>Диск <em>✓</em>'+(when?' · '+when:'')+'</span>'}
-function renderBadge(){var bt=document.getElementById('syncbtn');if(bt){var l=syncBtnHtml();bt.innerHTML=l;if(bt.parentNode)bt.parentNode.hidden=!l}var e=document.getElementById('syncb');if(e&&!e.hidden)e.textContent=syncLabel()}
+  return '<b>↻ Диск</b><span><em>✓</em>'+(when?' · '+when:'')+'</span>'}
+function renderBadge(){var bt=document.getElementById('syncbtn');if(bt){var l=syncBtnHtml();bt.innerHTML=l;bt.setAttribute('aria-label',syncBtnLabel());if(bt.parentNode)bt.parentNode.hidden=!l}var e=document.getElementById('syncb');if(e&&!e.hidden)e.textContent=syncLabel()}
 function cfgOf(){var c={};Object.keys(S).forEach(function(k){if(k!=='entries')c[k]=S[k]});return c}
 function partsOf(){
   var p={cfg:JSON.stringify(cfgOf())},by={};

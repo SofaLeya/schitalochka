@@ -7901,7 +7901,7 @@ function modeSwitch(){
   var tip='<p style="margin:0"><b>Учёт трат</b> - записывай покупки и следи за планом на день.</p><p style="margin:6px 0 0"><b>Планирование</b> - добавь будущие доходы, платежи и пополнение копилок. Увидишь, сколько можно тратить до следующего дохода.</p><p style="margin:6px 0 0">Переключайся когда угодно - записи сохраняются.</p>';
   return '<div class="tiprow" style="margin:-4px 0 4px"><div class="seg mode-switch" role="group" aria-label="Режим приложения"><button type="button" data-a="setMode" data-v="simple" aria-pressed="'+(S.simple?'true':'false')+'" class="'+(S.simple?'on':'')+'">Учёт трат</button><button type="button" data-a="setMode" data-v="full" aria-pressed="'+(S.simple?'false':'true')+'" class="'+(S.simple?'':'on')+'">Планирование</button></div>'+tipBtn('mode')+'</div>'+tipBox('mode',tip)}
 function petBtn(){return S.nopet?'<button class="ico petb" data-a="petShow" aria-label="Вернуть монстрика" title="Вернуть монстрика"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9L7 3.5L10 7Q12 6.600 14 7L17 3.5L19 9Q21 11 20.500 14.500Q19.500 20 12 20Q4.500 20 3.500 14.500Q3 11 5 9Z" fill="currentColor"/><circle cx="12" cy="12" r="3.600" fill="#fff"/><circle cx="12" cy="12.300" r="1.700" fill="#2b1a3f"/><path d="M9.500 16.500h2l-1 2zM12.500 16.500h2l-1 2z" fill="#fff"/></svg></button>':''}
-function topBtns(){return syncHeader()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button>'}
+function topBtns(){return '<span class="head-sync"></span>'+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button>'}
 function renderApp(html){
   var app=document.getElementById('app'),background=app.querySelector('.monster > .mbgl');
   if(!background){app.innerHTML=html;return}
@@ -7938,7 +7938,7 @@ function render(){try{document.documentElement.classList.toggle('firstrec',!S.de
   if(tab==='game')tab='home';
   /* пока рисуется экран, данные не меняются: план считаем один раз, а не на каждую запись (иначе с годом истории главная тормозит) */
   PI_ON=1;PI_C=null;var v;try{if(rememberDayLimit())saveLocal();v=tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan()}finally{PI_ON=0;PI_C=null}
-  if(tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+syncHeader(true)+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':'')+v;
+  if(tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+walletSyncHeader()+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':'')+v;
   var y=window.scrollY||0;renderApp(v);
   fitWalletAmounts();
   renderTabs();
@@ -11475,12 +11475,12 @@ function syncBtnLabel(){
   if(gdExpired()||YD.st==='exp')return 'Войти в Google Диск';
   return (YD.st==='err'?'Повторить синхронизацию с ':'Синхронизировать с ')+(gdOn()?'Google Диском':'Яндекс Диском');
 }
-function syncHeader(showLegacy){
+function walletSyncHeader(){
   if(ydOn()&&!DB){
     var info=syncBtnInfo();
     return '<span class="head-sync"><button type="button" class="syncbtn syncbtn--header" id="syncbtn" data-a="ydTap" aria-label="'+syncBtnLabel()+'" aria-description="'+esc(info.status)+'" title="'+esc(info.status)+'">'+info.html+'</button></span>';
   }
-  return showLegacy?'<span class="fine head-sync" id="syncb">'+syncLabel()+'</span>':'<span class="head-sync"></span>';
+  return '<span class="fine head-sync" id="syncb">'+syncLabel()+'</span>';
 }
 function syncBtnInfo(){
   if(!ydOn())return {html:'',status:''};

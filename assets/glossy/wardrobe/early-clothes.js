@@ -28,8 +28,14 @@ var GLOSSY_EARLY_HAIR={
  crest:['M-26 5 C-25-4-21-10-12-13 Q-15-25-9-31 Q0-28 2-19 Q4-36 15-39 Q17-28 13-19 Q23-27 29-19 Q24-10 20-6 Q17 14-26 5Z','M-18 3 Q-4 0 2-9 M8-10 Q12-18 13-27'],
  leaf:['M-24 6 C-28-2-22-16-13-23 Q-5-19 0-13 Q3-29 19-32 C29-28 28-11 18 2 Q8 15-24 6Z','M-14 4 Q-16-4-15-12 M4 3 Q8-13 18-23']
 };
-// Extra spread is behind the wide bodies only; clasp and feet stay unchanged.
-var GLOSSY_CAPE_SPREAD={fluff:1.16,puff:1.30,slime:1.48,mouse:1.23,frog:1.35,duck:1.23,straw:1.14,octopus:1.27,listik:1.50,one_eye:1.22,puhlik:1.33,rozhok:1.24,ushastik:1.36};
+// x/y is the outer shoulder. The fifth value mirrors just the one-shoulder fabric.
+var GLOSSY_CAPE_FIT={
+ fluff:[240,209,1.04,1,1],puff:[235,207,1.03,-2,1],slime:[241,210,1.00,0,1],rat:[111,178,.80,4,-1],
+ mouse:[112,195,.84,0,-1],frog:[246,198,.98,4,1],duck:[232,205,.90,6,1],cat:[88,209,.94,-5,-1],
+ skel:[197,184,.66,2,1],skelf:[192,185,.69,3,1],straw:[228,218,.87,2,1],cher:[66,227,.74,-4,-1],
+ octopus:[228,203,1.0,2,1],listik:[241,205,1.00,2,1],rozhastik:[63,212,.94,-3,-1],one_eye:[79,211,1,-2,-1],
+ tonguey:[69,217,.84,-5,-1],puhlik:[242,207,.96,2,1],rozhok:[235,207,1.01,3,1],ushastik:[234,206,.92,2,1]
+};
 var glossyEarlyUID=0;
 function glossyEarlyArt(kind,id,layer,u){
  var f=GLOSSY_EARLY_FIT[kind]||GLOSSY_EARLY_FIT.fluff;
@@ -47,10 +53,17 @@ function glossyEarlyArt(kind,id,layer,u){
      p('M-3.7-5 Q-1.6-9 .7-9 M-10-2 L-6-2','none','#f8fff2',1.45);
  }
  if(id==='velvet-cape'&&layer==='back'){
-   return '<g class="gl-cape-fold">'+grad('c','#a674dd','#5e2e8a','#301747')+p('M-31-17 C-62-27-91-18-105 12 Q-115 30-126 43 Q-101 56-77 43 Q-47 55-22 42 Q9 48 33 41 Q71 55 95 39 Q120 47 129 25 Q112 14 106-2 C94-25 55-28 32-17 Z',paint('c'),'#38204c',3)+p('M-39-13 Q-90-12-114 39 Q-105 42-99 39 Q-81 3-39-13Z M45-12 Q94-15 119 27 Q112 37 108 33 Q91 3 45-12Z','#c597f0','',0)+p('M-115 46Q-96 48-77 42m171-3Q118 43 124 29','none','#eab7b4',2)+'</g>';
+   return '<g class="gl-cape-fold">'+grad('c','#aa80dc','#72469f','#3d255c')+
+     p('M-22-9 C-7-20 18-14 32 5 C44 22 49 44 61 61 C52 75 28 80 1 74 C3 53-4 24-22-9Z',paint('c'),'#49305e',2.4)+
+     p('M14 3 C28 22 35 51 49 69 L35 73 C26 57 20 31 14 3Z','#b28ad6','',0)+
+     p('M-3 19 C7 39 9 55 10 69 M34 24 C43 46 46 57 54 62','none','#ac82cd',2)+
+     p('M3 70 Q37 77 57 63','none','#dcc0e7',2.7)+'</g>';
  }
  if(id==='velvet-cape'&&layer==='front'){
-   return '<g transform="translate(13 -2)">'+grad('f','#fff2ab','#e9a750','#ad622f')+p('M16-8 Q29-26 40-22 L50-13 Q37-9 21 3Z','#69408d','#412452',2)+p('M31-13l9-4 7 5-4 10-10 2-6-6Z',paint('f'),'#8e5c34',1.5)+p('M33-11l5-3','none','#fffbcf',2)+'</g>';
+   return grad('f','#bc98e5','#9063b8','#593878')+
+     p('M-25-8 C-18-15-6-14 5-11 C21-7 28 3 30 16 C33 28 34 39 41 50 C27 50 20 45 13 38 C12 25 7 15-3 10 C-14 8-20 1-25-8Z',paint('f'),'#684787',2.1)+
+     p('M-18-7 C-7-8 9-5 16 6 Q23 19 27 33','none','#ead0ef',2.1)+
+     p('M-8 4 Q3 8 9 15 Q18 30 19 38','none','#654682',1.45);
  }
  return '';
 }
@@ -58,11 +71,7 @@ function glossyEarlyFit(kind,id){
  var f=GLOSSY_EARLY_FIT[kind]||GLOSSY_EARLY_FIT.fluff,model=glossyFitModel(kind);
  if(id==='star-brooch')return GLOSSY_BROOCH_FIT[kind]||GLOSSY_BROOCH_FIT.fluff;
  if(id==='pet-hair')return [f[4],f[5],model.hat[2],model.hat[3]];
- if(id==='velvet-cape'){
-   if(kind==='octopus')return [154,183,1.03,0];
-   if(kind==='cher')return [171,228,1.1,0];
-   return [f[0],f[1],f[2],f[3]*.28];
- }
+ if(id==='velvet-cape')return GLOSSY_CAPE_FIT[kind]||GLOSSY_CAPE_FIT.fluff;
  return f.slice(0,4);
 }
 function glossyEarlyAnchor140(kind,id){var f=glossyEarlyFit(kind,id);return [f[0]*GLOSSY_ACC_SCALE,f[1]*GLOSSY_ACC_SCALE,f[2],f[3]]}
@@ -70,7 +79,7 @@ function glossyEarlyClothes(kind,it,layer){
  if(!it)return '';
  var art=glossyEarlyArt(kind,it.id,layer,'gl-early-'+(++glossyEarlyUID)+'-');if(!art)return '';
  var f=glossyEarlyFit(kind,it.id),n=function(x){return Math.round(x*100)/100};
- var spread=it.id==='velvet-cape'&&layer==='back'?(GLOSSY_CAPE_SPREAD[kind]||1):1,size=f[2]*(it.s==null?1:it.s);
- return '<g class="gl-acc gl-early gl-early-'+layer+'" data-acc="'+it.id+'"><g transform="scale('+GLOSSY_ACC_SCALE+')"><g data-fit="'+it.id+'" transform="translate('+n(f[0]+(it.x||0)*GLOSSY_ACC_INV)+' '+n(f[1]+(it.y||0)*GLOSSY_ACC_INV)+') rotate('+n(f[3]+(it.r||0))+') scale('+n(size*spread)+' '+n(size)+')">'+art+'</g></g></g>';
+ var side=f[4]===-1?-1:1,size=f[2]*(it.s==null?1:it.s);
+ return '<g class="gl-acc gl-early gl-early-'+layer+'" data-acc="'+it.id+'"><g transform="scale('+GLOSSY_ACC_SCALE+')"><g data-fit="'+it.id+'" transform="translate('+n(f[0]+(it.x||0)*GLOSSY_ACC_INV)+' '+n(f[1]+(it.y||0)*GLOSSY_ACC_INV)+') rotate('+n(f[3]+(it.r||0))+') scale('+n(size*side)+' '+n(size)+')">'+art+'</g></g></g>';
 }
-function glossyEarlyIcon(kind,id){var u='gl-early-'+(++glossyEarlyUID)+'-',art=glossyEarlyArt(kind,id,'back',u)+glossyEarlyArt(kind,id,'front',u),box=id==='velvet-cape'?'-120 -31 245 90':id==='pet-hair'?'-36 -45 72 65':'-25 -25 50 50';return art?'<svg viewBox="'+box+'" aria-hidden="true">'+art+'</svg>':''}
+function glossyEarlyIcon(kind,id){var u='gl-early-'+(++glossyEarlyUID)+'-',art=glossyEarlyArt(kind,id,'back',u)+glossyEarlyArt(kind,id,'front',u),box=id==='velvet-cape'?'-40 -26 105 129':id==='pet-hair'?'-36 -45 72 65':'-25 -25 50 50';return art?'<svg viewBox="'+box+'" aria-hidden="true">'+art+'</svg>':''}

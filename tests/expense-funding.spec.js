@@ -614,7 +614,7 @@ for (const [view, width] of [['i', 320], ['r', 390]]) {
     await sheet.locator('[data-a=stype][data-v=t]').click();
     await expect(mode).toHaveCount(0);
     await sheet.locator(`[data-a=stype][data-v=${view}]`).click();
-    await expect(sheet.locator('.entry-date + [data-a=expenseMode]')).toBeVisible();
+    await expect(sheet.locator('.entry-date ~ [data-a=expenseMode]')).toBeVisible();
     await expect(sheet.getByText('Дополнительно', { exact: true })).toHaveCount(0);
     await expect(sheet.locator('#f_acc')).toHaveCount(1);
     await expect(mode).toContainText('В бюджете');
@@ -658,6 +658,52 @@ for (const [view, width] of [['i', 320], ['r', 390]]) {
       await page.locator('.tabs [data-v=hist]').click();
       await page.locator(`#hlist [data-id="${entry.id}"]`).click();
       await expect(mode).toContainText(next);
+    }
+  });
+}
+
+for (const [width, height] of [[320, 600], [390, 740]]) {
+  test(`базовые поля всех вкладок записи видны без прокрутки на ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => { window.BarcodeDetector = class {}; });
+    await openApp(page, { simple: false, entries: [
+      { id: 'y1', type: 'i', cat: 'salary', acc: 'main', amt: 42, note: 'Зарплата' },
+      { id: 'y2', type: 'i', cat: 'refund', acc: 'main', amt: 24, note: 'За продукты' },
+    ] });
+    await page.locator('.tabs .plus').click();
+    const sheet = page.locator('#ov .entry-tabs-sheet');
+    const body = sheet.locator('.entry-body');
+    const geometry = async () => body.evaluate(el => ({
+      scroll: el.scrollTop, overflow: el.scrollHeight - el.clientHeight,
+      head: el.closest('.sheet').querySelector('.expense-headbar').getBoundingClientRect().y,
+      amount: el.querySelector('.amtrow').getBoundingClientRect().toJSON(),
+      dateHeight: el.querySelector('[data-a=expenseDate]').getBoundingClientRect().height,
+      noteHeight: el.querySelector('#f_note').getBoundingClientRect().height,
+    }));
+    await sheet.evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
+    const baseline = await geometry();
+    for (const [tab, fields] of [['i', '#f_catq, #f_acc'], ['r', '#f_for, #f_acc'], ['t', '#f_from, #f_to'], ['e', '#f_catq, #f_acc']]) {
+      await sheet.locator(`[data-a=stype][data-v=${tab}]`).click();
+      const bounds = await body.boundingBox();
+      const inputs = body.locator(`#f_note, [data-a=expenseDate], [data-a=expenseMode], ${fields}`);
+      for (const input of await inputs.all()) {
+        const box = await input.boundingBox();
+        expect(box.y, await input.getAttribute('id')).toBeGreaterThanOrEqual(bounds.y - 1);
+        expect(box.y + box.height, await input.getAttribute('id')).toBeLessThanOrEqual(bounds.y + bounds.height + 1);
+      }
+      const g = await geometry();
+      expect(g.scroll).toBe(0);
+      if (tab !== 'e') expect(g.overflow, tab).toBeLessThanOrEqual(1);
+      expect(g.head).toBe(baseline.head);
+      expect(g.amount).toEqual(baseline.amount);
+      expect(g.dateHeight).toBe(baseline.dateHeight);
+      expect(g.noteHeight).toBe(baseline.noteHeight);
+      if (tab !== 't') {
+        await expect(body.locator('.expense-tools [data-a=amtMore]')).toHaveCount(1);
+        await expect(body.locator('.expense-tools [data-a=qrScan]')).toHaveCount(1);
+      }
+      await expect(sheet.getByRole('button', { name: 'Сохранить', exact: true })).toBeInViewport();
     }
   });
 }

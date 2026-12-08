@@ -663,6 +663,7 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .sheet.entry-tabs-sheet{height:min(640px,calc(100% - 24px - env(safe-area-inset-top,0px)));max-height:none;padding:0;gap:0;overflow:hidden}
 .entry-tabs-sheet #fm{display:flex;flex-direction:column;flex:1;min-height:0}
 .entry-tabs-sheet .entry-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:8px;padding:0 14px 12px;gap:9px}
+@media (max-height:640px){.entry-tabs-sheet .entry-body{padding-bottom:4px}}
 .entry-content{gap:9px;min-width:0}
 .sheet.expense-sheet{max-height:min(100%,calc(100% - 24px));padding:0;gap:0;overflow:hidden}
 .expense-headbar{flex:none;padding:17px 14px 0}
@@ -675,7 +676,7 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .expense-headbar .seg.st4{flex:none;margin-bottom:10px}
 .expense-headbar .seg.st4 button.on{background:color-mix(in srgb,var(--surface2) 70%,var(--accent));color:var(--ink)}
 .expense-sheet .ent{gap:9px}
-.expense-sheet .ent .f{gap:4px;min-width:0}
+:is(.expense-sheet,.entry-tabs-sheet) .ent .f{gap:4px;min-width:0}
 :is(.expense-sheet,.entry-tabs-sheet) .amtrow{border:1.5px solid var(--line);border-radius:12px;background:var(--surface);gap:0}
 :is(.expense-sheet,.entry-tabs-sheet) .amtrow input.amount{height:54px;font-size:32px;border:0;background:transparent}
 :is(.expense-sheet,.entry-tabs-sheet) .amtrow .curbtn{height:54px;border:0;color:var(--accent);background:transparent}
@@ -683,7 +684,10 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .expense-note-row{display:grid;grid-template-columns:minmax(0,55fr) minmax(0,45fr);gap:4px 8px;align-items:end}
 .expense-note-row>label,.expense-note-row>.catl,.expense-note-row>.fine,.expense-quick{grid-column:1/-1}
 .expense-note-row #f_catq{grid-area:2/2}
-.expense-note-row input,.expense-sheet .expense-choices>*{min-height:44px}
+.expense-note-row input,.expense-choices>select,.expense-choices .f>select{min-height:44px}
+.expense-note-row.entry-single{grid-template-columns:minmax(0,1fr)}
+.entry-date-only>[data-a="expenseDate"]{grid-column:1/-1}
+.entry-linked-expense select{min-width:0;min-height:44px;text-overflow:ellipsis}
 .expense-note-row #f_catq{padding-inline:8px 26px!important;background-position:right 8px center;color:var(--accent);font-weight:700;text-overflow:ellipsis}
 .expense-note-row:has(#f_note:focus) .expense-quick,.expense-quick:focus-within{display:block}
 .expense-quick{display:none;padding-top:4px}
@@ -711,8 +715,8 @@ button.expense-control,.expense-share>label{display:flex;align-items:center;just
 .expense-mode .expense-mode-value{margin-left:auto;text-align:right;color:var(--accent)}
 .expense-tools{display:flex;flex-wrap:wrap;gap:0 12px}
 .expense-tools button{min-height:44px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
-.expense-sheet .entry-actions{display:flex;flex-wrap:wrap;gap:4px}
-.expense-sheet .entry-actions>.btn{flex:1 1 125px;min-height:44px;padding:5px;font-size:13px}
+:is(.expense-sheet,.entry-tabs-sheet) .entry-actions{display:flex;flex-wrap:wrap;gap:4px}
+:is(.expense-sheet,.entry-tabs-sheet) .entry-actions>.btn{flex:1 1 125px;min-height:44px;padding:5px;font-size:13px}
 .expense-footer{flex:none;border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px))}
 .expense-footer .btn{width:100%;min-height:44px;font-size:16px}
 .entry-tabs-sheet .expense-footer{display:flex;gap:8px}
@@ -1737,8 +1741,6 @@ function syncCats(){
   S.ccats.forEach(function(c){var o={id:c.id,name:c.name,color:c.inc?'var(--in)':c.color,custom:true,inc:!!c.inc,ico:c.ico||''};(c.inc?ICATS:CATS).push(o);CMAP[c.id]=o});
 }
 function catPool(){return sh&&sh.d&&sh.d.type==='e'?CATS:ICATS.filter(function(c){return c.id!=='refund'})}
-function dateSeg(v){var y=iso(addDays(parse(T),-1)),k=v===T?'t':v===y?'y':'o';
-  return '<button type="button" data-a="sdate" data-v="t" class="'+(k==='t'?'on':'')+'">Сегодня</button><button type="button" data-a="sdate" data-v="y" class="'+(k==='y'?'on':'')+'">Вчера</button><button type="button" data-a="sdate" data-v="o" class="'+(k==='o'?'on':'')+'">🗓️ '+(k==='o'&&v?fdate(v):'Другая')+'</button>'}
 /* категория: одно поле, печатаешь - список подходящих прямо под ним */
 function catShow(){var q=document.getElementById('f_catq');if(!q||!sh||!sh.d||document.activeElement===q)return;var c=sh.d.cat;q.value=c&&CMAP[c]?CMAP[c].name:''}
 function catList(q){
@@ -8084,7 +8086,7 @@ function forOpts(d){
   return '<option value="">Ни к какой (общий возврат)</option>'+og('В день возврата',g1)+og('Накануне',g2)+og('Раньше',g3);
 }
 function forSelect(d){
-  return '<div class="f"><label for="f_for" style="display:flex;align-items:center;gap:8px">К какой трате относится '+tipBtn('ref')+'</label>'+tipBox('ref','Возврат уменьшает траты за месяц: половина за общие покупки, возврат за заказ, кэшбэк. Если вернули за одну трату, выбери её, и возврат покажется прямо под ней. Если за много сразу, оставь «Ни к какой».')+'<select id="f_for" data-pg="8">'+forOpts(d)+'</select></div>';
+  return '<div class="f entry-linked-expense"><label for="f_for" style="display:flex;align-items:center;gap:8px">К какой трате относится '+tipBtn('ref')+'</label>'+tipBox('ref','Возврат уменьшает траты за месяц: половина за общие покупки, возврат за заказ, кэшбэк. Если вернули за одну трату, выбери её, и возврат покажется прямо под ней. Если за много сразу, оставь «Ни к какой».')+'<select id="f_for" data-pg="8">'+forOpts(d)+'</select></div>';
 }
 var EXPENSE_MODES=[
   ['own','В бюджете','Меняет остаток и учитывается в плане и итогах.'],
@@ -8109,11 +8111,16 @@ function entryModeControl(d){
     '<span class="expense-mode-value" id="f_mode_label">'+EXPENSE_MODES.find(function(m){return m[0]===mode})[1]+'</span><span class="expense-chevron" aria-hidden="true">⌄</span></button>'+
     '<select id="f_mode" hidden>'+modeOptions+'</select>';
 }
+function entryDateControl(d){
+  return '<button type="button" class="expense-control" data-a="expenseDate" aria-haspopup="dialog"><span id="f_date_label">'+expenseDateLabel(d.date)+'</span><span class="expense-chevron" aria-hidden="true">⌄</span></button><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden>';
+}
+function entryNoteRow(label,note,quick,category){
+  return '<div class="expense-note-row'+(category?'':' entry-single')+'"><label for="f_note">'+label+'</label>'+note+quick+category+'</div>';
+}
 function expenseFields(d,cc,note,category,quick,cls,funding){
-  return '<div class="expense-note-row"><label for="f_note">На что</label>'+note+quick+category+'</div>'+
+  return entryNoteRow('На что',note,quick,category)+
     '<div class="expense-choices"><select id="f_acc" aria-label="Счёт">'+expenseAccountOptions(d)+'</select>'+
-    (d.rid?'<span class="expense-control">Дата платежа · '+dlabel(d.date)+'</span>':
-      '<button type="button" class="expense-control" data-a="expenseDate" aria-haspopup="dialog"><span id="f_date_label">'+expenseDateLabel(d.date)+'</span><span class="expense-chevron" aria-hidden="true">⌄</span></button><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden>')+'</div>'+
+    (d.rid?'<span class="expense-control">Дата платежа · '+dlabel(d.date)+'</span>':entryDateControl(d))+'</div>'+
     '<span class="fine" id="f_fh"'+(d.fund?'':' hidden')+'>Копилка найдена по заметке. Можно поменять.</span>'+funding+
     '<div class="expense-control expense-share"><label for="f_split">Делю с кем-то<input type="checkbox" role="switch" id="f_split"'+(d.split?' checked':'')+'></label>'+
     '<div class="f" id="f_splitbox"'+(d.split?'':' hidden')+'><label for="f_splitamt">Сколько вернут</label><div class="expense-split-amount">'+
@@ -8150,24 +8157,24 @@ function switchEntryPanel(sheet,seg,expense,amount,content){
   }
 }
 function entrySheet(switchingTab){
-  var d=sh.d,isE=d.type==='e',isT=d.type==='t',body,accH='';
+  var d=sh.d,isE=d.type==='e',isT=d.type==='t',body,accH='',accHint='',transferHelp='';
   var cc=entCur(d),tc=isT?accCur(accById(d.to)):cc;
   var fundingH=isE?'<div id="f_funding" class="funding funding-form" hidden></div>':'';
   var curSeg=d.type==='i'?(d.cat==='refund'?'r':'i'):d.type;
   // одинаковые вкладки: значок в цветном кружке сверху, подпись снизу
   var segs=[['e','−','Трата','var(--out)'],['i','+','Доход','var(--in)'],['r','↩\uFE0E','Возврат','#4cc9f0'],['t','⇄','Перевод','var(--accent)']].map(function(x){return '<button type="button" data-a="stype" data-v="'+x[0]+'" class="'+(curSeg===x[0]?'on':'')+'" aria-pressed="'+(curSeg===x[0])+'"><span class="sti" style="--sc:'+x[3]+'" aria-hidden="true">'+x[1]+'</span><span>'+x[2]+'</span></button>'}).join('');
   if(isT){
-    body='<div class="two"><div class="f"><label for="f_from">Откуда</label><select id="f_from">'+accOpts(d.from)+'</select></div><div class="f"><label for="f_to">Куда</label><select id="f_to">'+accOpts(d.to)+'</select></div></div>'+
+    body='<div class="expense-choices"><div class="f"><label for="f_from">Откуда</label><select id="f_from">'+accOpts(d.from)+'</select></div><div class="f"><label for="f_to">Куда</label><select id="f_to">'+accOpts(d.to)+'</select></div></div>'+
      (tc!==cc?'<div class="f"><label for="f_amt2">Пришло, '+sym(tc)+'</label><input id="f_amt2" inputmode="decimal" value="'+esc(d.amt2||'')+'" placeholder="по курсу"><span class="fine">Сколько зачислили. Если пусто, посчитаю по курсу.</span></div>':'')+
-     '<p class="fine">Перевод между своими счетами - не расход и не доход.</p><div class="f"><input id="f_note" aria-label="Заметка" value="'+esc(d.note||'')+'" placeholder="Заметка: например, отложено с аванса"></div>'+
-     (activeAccounts().length<2?'<p class="fine">Для этого нужна хотя бы одна копилка. Заведи её на главном экране.</p>':'');
+     entryNoteRow('Заметка','<input id="f_note" value="'+esc(d.note||'')+'" placeholder="Например, отложено с аванса">','','');
+    transferHelp='<p class="fine" style="margin:0">'+(activeAccounts().length<2?'Для перевода нужен ещё один счёт или копилка.':'Перевод между своими счетами - не расход и не доход.')+'</p>';
   }else{
-    var note='<input id="f_note" aria-label="'+(isE?'На что':(d.cat==='refund'?'Что вернули или кто перевёл':'Откуда доход'))+'" value="'+esc(d.note||'')+'" placeholder="'+(isE?'Например, такси':(d.cat==='refund'?'Что вернули: половина за продукты':'Откуда: аванс, подработка, подарок'))+'">';
-    var category=(isE?'':'<label for="f_catq">Категория</label>')+'<input id="f_catq" type="text" autocomplete="off" enterkeyhint="done"'+(isE?' aria-label="Категория"':'')+' placeholder="'+(isE?'Категория':'Выбери или начни вводить')+'" value="'+esc(d.cat&&CMAP[d.cat]?CMAP[d.cat].name:'')+'"><div id="f_catl" class="catl" data-nosw="1" hidden></div><select id="f_cat" hidden tabindex="-1">'+opts(isE?CATS:ICATS.filter(function(c){return c.id!=='refund'}),d.cat)+NEWCAT+'</select><span class="fine" id="f_hint"'+(d.auto||d.unk?'':' hidden')+'>'+(d.auto?'Подобрана по заметке. Можно поменять.':'Не удалось определить по заметке. Выбери категорию, в следующий раз запомню.')+'</span>';
+    var note='<input id="f_note" aria-label="'+(isE?'На что':(d.cat==='refund'?'Что вернули или кто перевёл':'Откуда доход'))+'" value="'+esc(d.note||'')+'" placeholder="'+(isE?'Например, такси':(d.cat==='refund'?'Например, за продукты':'Например, аванс'))+'">';
+    var category='<input id="f_catq" type="text" autocomplete="off" enterkeyhint="done" aria-label="Категория" placeholder="Категория" value="'+esc(d.cat&&CMAP[d.cat]?CMAP[d.cat].name:'')+'"><div id="f_catl" class="catl" data-nosw="1" hidden></div><select id="f_cat" hidden tabindex="-1">'+opts(isE?CATS:ICATS.filter(function(c){return c.id!=='refund'}),d.cat)+NEWCAT+'</select><span class="fine" id="f_hint"'+(d.auto||d.unk?'':' hidden')+'>'+(d.auto?'Подобрана по заметке. Можно поменять.':'Не удалось определить по заметке. Выбери категорию, в следующий раз запомню.')+'</span>';
     var cls=isE&&!S.simple?'<div class="f"><label>Какая это трата?'+(d.clsSet?'':' <span class="fine" style="font-weight:400">· не отмечено</span>')+'</label><div class="seg cls-chips" role="group" aria-label="Какая это трата">'+['need','mind','imp'].map(function(k){return '<button type="button" data-a="scls" data-v="'+k+'" class="'+(d.clsSet&&d.cls===k?'on':'')+'" aria-pressed="'+(d.clsSet&&d.cls===k)+'">'+CLSI[k]+' '+CLS[k][0]+'</button>'}).join('')+'</div></div>':'';
-    if(!isE){
-      body='<div class="f">'+note+'</div>'+(d.cat==='refund'?forSelect(d):'<div class="f cbx">'+category+'</div>');
-      if(activeAccounts().some(function(a){return a.type!=='main'}))accH='<div class="f"><label for="f_acc">Куда пришли</label><select id="f_acc">'+accOpts(d.acc||defAcc())+'</select><span class="fine" id="f_fh"'+(d.fund?'':' hidden')+'>'+(d.fund?'Копилка найдена по заметке. Можно поменять.':'')+'</span></div>';
+    if(!isE&&activeAccounts().some(function(a){return a.type!=='main'})){
+      accH='<select id="f_acc" aria-label="Куда пришли">'+accOpts(d.acc||defAcc())+'</select>';
+      accHint='<span class="fine" id="f_fh"'+(d.fund?'':' hidden')+'>'+(d.fund?'Копилка найдена по заметке. Можно поменять.':'')+'</span>';
     }
   }
   var qk='';
@@ -8177,29 +8184,28 @@ function entrySheet(switchingTab){
       sh.q=yl.map(function(x){return {note:x.note,cat:x.cat,amt:x.amt,cls:x.cls,acc:x.acc,y:1}}).concat(sh.q)}
     var qb=sh.q.map(function(q,i){return '<button type="button" class="btn ghost sm" style="flex:none" data-a="quick" data-i="'+i+'"'+(q.y?' title="Как вчера"':'')+'>'+(q.y?'↺ ':'')+esc(q.note.length>16?q.note.slice(0,15)+'…':q.note)+(q.y?' '+money(q.amt):'')+'</button>'}).join('')+
       ql.cats.map(function(c){return '<button type="button" class="btn sm qc'+(d.cat===c?' on':'')+'" style="flex:none" data-a="qcat" data-v="'+c+'">'+cdot(CMAP[c]||CMAP.other)+''+esc((CMAP[c]||CMAP.other).name)+'</button>'}).join('');
-    if(qb)qk=(isE?'<div class="expense-quick"><span class="fine">Часто</span>':'<div class="f"><label>Часто</label>')+'<div class="btns hs" data-nosw="1">'+qb+'</div></div>';
+    if(qb)qk='<div class="expense-quick"><span class="fine">Часто</span>'+'<div class="btns hs" data-nosw="1">'+qb+'</div></div>';
   }
-  var dSeg=dateSeg(d.date);
   var actions=(sh.id&&!sh.confirm?'<button type="button" class="btn ghost" data-a="repeatEntry">Повторить сегодня</button>'+(isE?'<button type="button" class="btn ghost" data-a="tplFrom">Сделать регулярной</button>':''):'')+
     (sh.id?(sh.confirm?delEntryConfirmHtml():'<button type="button" class="btn danger" data-a="askDel">Удалить запись</button>'):'');
   var footer='<div class="btns stickb"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn">Сохранить</button></div>';
   var title=sh.id?'Запись':'Новая запись',tabs=d.rid?'':'<div class="seg st4">'+segs+'</div>';
-  var addSum='<button type="button" class="btn ghost addsum" data-a="amtMore" aria-label="Ещё сумма">+ ещё<br>сумма</button>';
-  var qrBefore=!sh.id&&qrCan()?'<button type="button" class="fine" data-a="qrScan" style="align-self:flex-start;text-decoration:underline;background:none;border:0;cursor:pointer;margin-top:4px">📷 Сумма и дата из QR-кода на чеке</button>':'';
-  var amount='<div class="f entry-amount"><label for="f_amt">Сумма</label><div class="amtrow"><input id="f_amt" class="amount" aria-label="Сумма, '+sym(cc)+'" inputmode="decimal" placeholder="0 '+sym(cc)+'" value="'+esc(d.amt||'')+'">'+(isT?'':curPick(d))+(!isT&&!isE?addSum:'')+'</div>'+(!isT&&!isE?qrBefore:'')+(!isT&&d.amtMore&&!(d.parts&&d.parts.length)?'<div class="amtmore" style="margin-top:8px"><span class="fine">Ещё одна сумма - куда?</span><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px"><button type="button" class="btn ghost sm" data-a="amtPlus" data-v="f_amt">➕ В ту же категорию</button><button type="button" class="btn ghost sm" data-a="partsOn">🧩 В другую</button></div></div>':'')+'<span class="fine" id="f_amtsum" hidden></span><span class="fine" id="f_fx" hidden></span>'+(!isT&&cc!==entAccCur(d)?'<div class="f" style="margin-top:6px"><label for="f_chg">'+(isE?'Списали с карты':'Пришло на карту')+', '+sym(entAccCur(d))+'</label><input id="f_chg" inputmode="decimal" value="'+esc(d.chg||'')+'" placeholder="по курсу"><span class="fine">Если знаешь точную сумму по банку - впиши, иначе посчитаю по курсу.</span></div>':'')+''+(d.payLeft?'<span class="fine">По плану можно отложить до '+money(d.payLeft)+'. Здесь можно указать меньшую сумму.</span>':'')+'</div>';
+  var qrBefore=!sh.id&&qrCan();
+  var tools=isT?'':'<div class="expense-tools"><button type="button" data-a="amtMore">+ Ещё сумма</button>'+
+    (qrBefore?'<button type="button" data-a="qrScan">Сканировать QR чека</button>':'')+'</div>';
+  var amount='<div class="f entry-amount"><label for="f_amt">Сумма</label><div class="amtrow"><input id="f_amt" class="amount" aria-label="Сумма, '+sym(cc)+'" inputmode="decimal" placeholder="0 '+sym(cc)+'" value="'+esc(d.amt||'')+'">'+(isT?'':curPick(d))+'</div>'+(!isT&&d.amtMore&&!(d.parts&&d.parts.length)?'<div class="amtmore" style="margin-top:8px"><span class="fine">Ещё одна сумма - куда?</span><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px"><button type="button" class="btn ghost sm" data-a="amtPlus" data-v="f_amt">➕ В ту же категорию</button><button type="button" class="btn ghost sm" data-a="partsOn">🧩 В другую</button></div></div>':'')+'<span class="fine" id="f_amtsum" hidden></span><span class="fine" id="f_fx" hidden></span>'+(!isT&&cc!==entAccCur(d)?'<div class="f" style="margin-top:6px"><label for="f_chg">'+(isE?'Списали с карты':'Пришло на карту')+', '+sym(entAccCur(d))+'</label><input id="f_chg" inputmode="decimal" value="'+esc(d.chg||'')+'" placeholder="по курсу"><span class="fine">Если знаешь точную сумму по банку - впиши, иначе посчитаю по курсу.</span></div>':'')+''+(d.payLeft?'<span class="fine">По плану можно отложить до '+money(d.payLeft)+'. Здесь можно указать меньшую сумму.</span>':'')+'</div>';
   var imported=(sh.id&&(S.entries.filter(function(e){return e.id===sh.id})[0]||{}).hist?'<p class="note info fine" style="margin:0">Эта запись загружена из выписки. Она входит в траты и анализ, но остатки на счетах не меняет: при загрузке остатки выставлялись по банку. Если остаток в копилке неверный, нажми на копилку на главной и поправь сумму.</p>':'');
   var error='<p class="fine" id="f_err" style="color:var(--out)" hidden></p>';
   var entryFooter='<div class="expense-footer">'+
     (tabs?'<button type="button" class="btn ghost" data-a="close">Отмена</button>':'')+
     '<button type="submit" class="btn">Сохранить</button></div>';
   if(tabs||isE){
-    var fields=isE?expenseFields(d,cc,note,category,qk,cls,fundingH)+imported+
-      '<div class="expense-tools"><button type="button" data-a="amtMore">+ Ещё сумма</button>'+
-      (qrBefore?'<button type="button" data-a="qrScan">Сканировать QR чека</button>':'')+'</div>'+
-      error+(actions&&!sh.confirm?'<div class="entry-actions">'+actions+'</div>':actions):
-      qk+body+accH+(d.type==='i'&&d.cat!=='refund'&&S.irreg&&!sh.id?'<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="f_owed"> Ещё не пришло - в «Мне должны»</label>':'')+
-      imported+'<div class="f entry-date"><label>Дата</label><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden><div class="seg" id="f_dseg">'+dSeg+'</div></div>'+
-      (isT?'':entryModeControl(d))+error+actions;
+    var fields=isE?expenseFields(d,cc,note,category,qk,cls,fundingH):
+      (isT?body:entryNoteRow(curSeg==='r'?'Что вернули':'Откуда доход',note,qk,curSeg==='r'?'':category)+(curSeg==='r'?forSelect(d):''))+
+      '<div class="expense-choices entry-date'+(accH?'':' entry-date-only')+'">'+accH+entryDateControl(d)+'</div>'+accHint+
+      (isT?transferHelp:entryModeControl(d))+
+      (curSeg==='i'&&S.irreg&&!sh.id?'<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="f_owed"> Ещё не пришло - в «Мне должны»</label>':'');
+    fields+=imported+tools+error+(actions&&!sh.confirm?'<div class="entry-actions">'+actions+'</div>':actions);
     var sheet=switchingTab&&document.querySelector('#ov .entry-tabs-sheet');
     if(sheet){
       switchEntryPanel(sheet,curSeg,isE,amount,fields);
@@ -8213,13 +8219,14 @@ function entrySheet(switchingTab){
     }
   }else{
     openSheet('<h3>'+title+'</h3><form id="fm" class="f ent" style="gap:10px" autocomplete="off">'+amount+
-      qk+body+accH+imported+'<p class="fine" style="margin:0">Дата платежа · '+dlabel(d.date)+'</p>'+
+      (isT?body:entryNoteRow(curSeg==='r'?'Что вернули':'Откуда доход',note,qk,curSeg==='r'?'':category)+(curSeg==='r'?forSelect(d):'')+accH+accHint)+
+      imported+'<p class="fine" style="margin:0">Дата платежа · '+dlabel(d.date)+'</p>'+
       (isT?'':entryModeControl(d))+error+footer+actions+'</form>');
   }
   if(!switchingTab&&!sh.id&&!d.amt){var initialAmt=document.getElementById('f_amt');setTimeout(function(){
     // Не перехватываем ввод в другом поле и не фокусируем уже заменённую форму.
     if(!initialAmt||!initialAmt.isConnected||document.getElementById('f_amt')!==initialAmt||initialAmt.value)return;
-    if(document.activeElement===document.body||document.activeElement===initialAmt)initialAmt.focus();
+    if(document.activeElement===document.body||document.activeElement===initialAmt)initialAmt.focus({preventScroll:true});
   },50)}
   fundingLive();setTimeout(partsLive,0);setTimeout(fxHint,0);
 }
@@ -10487,7 +10494,6 @@ document.addEventListener('click',function(ev){
     var halfTotal=sumAmt(document.getElementById('f_amt').value),halfField=document.getElementById('f_splitamt');
     if(halfTotal>0){halfField.value=String(Math.round(halfTotal/2*100)/100);fundingLive()}
   }
-  else if(a==='sdate'){var fi=document.getElementById('f_date');if(fi){if(v==='o')dpOpen(fi);else{fi.value=v==='t'?T:iso(addDays(parse(T),-1));fi.dispatchEvent(new Event('change',{bubbles:true}))}}}
   else if(a==='partsOn'){var dp=readEntry();dp.amtMore=false;dp.parts=[{cat:dp.cat==='home'?'':'home',amt:''}];entrySheet();setTimeout(function(){var e=document.getElementById('pa0');if(e)e.focus();partsLive()},60)}
   else if(a==='partsOff'){var dq=readEntry();dq.parts=null;entrySheet()}
   else if(a==='partAdd'){var dr=readEntry(),lp=dr.parts[dr.parts.length-1];dr.parts.push({cat:lp&&lp.cat||'',amt:''});entrySheet();setTimeout(function(){var ni=document.getElementById('pa'+(dr.parts.length-1));if(ni)ni.focus({preventScroll:true});partsLive()},60)}
@@ -11377,8 +11383,7 @@ document.addEventListener('change',function(ev){
     fundingLive();return;
   }
   if(ev.target.id==='f_date'&&sh&&sh.d){
-    var ds=document.getElementById('f_dseg'),dl=document.getElementById('f_date_label');
-    if(ds)ds.innerHTML=dateSeg(ev.target.value);
+    var dl=document.getElementById('f_date_label');
     if(dl)dl.textContent=expenseDateLabel(ev.target.value);
     fundingLive();
   }

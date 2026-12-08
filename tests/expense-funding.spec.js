@@ -601,3 +601,63 @@ test('ожидаемый возврат и режим учёта сохраня�
   await submit(page);
   expect((await snapshot(page)).entries[0]).toMatchObject({ id: entry.id, split: 600, skip: true, nobal: true });
 });
+
+for (const [view, width] of [['i', 320], ['r', 390]]) {
+  test(`«Как учесть» под датой, выбор и сохранение режима: ${view}, ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    const accounts = initialAccounts.map(a => ({ ...a, start: 2000 }));
+    const entries = [{ id: 'purchase', type: 'e', cat: 'prod', amt: 800, acc: 'main', note: 'Продукты' }];
+    await openApp(page, { accounts, entries });
+    await page.locator('.tabs .plus').click();
+    const sheet = page.locator('#ov .entry-tabs-sheet');
+    const mode = sheet.getByRole('button', { name: /Как учесть/ });
+    await sheet.locator('[data-a=stype][data-v=t]').click();
+    await expect(mode).toHaveCount(0);
+    await sheet.locator(`[data-a=stype][data-v=${view}]`).click();
+    await expect(sheet.locator('.entry-date + [data-a=expenseMode]')).toBeVisible();
+    await expect(sheet.getByText('Дополнительно', { exact: true })).toHaveCount(0);
+    await expect(sheet.locator('#f_acc')).toHaveCount(1);
+    await expect(mode).toContainText('В бюджете');
+
+    await page.locator('#f_amt').fill('300');
+    if (view === 'r') await page.locator('#f_for').selectOption('purchase');
+    else {
+      await page.getByLabel('Откуда доход').fill('Зарплата');
+      await expect(page.locator('#f_cat')).toHaveValue('salary');
+    }
+    await page.locator('#f_acc').selectOption('other');
+    const initial = await totals(page);
+
+    const modes = [
+      ['В бюджете', 'Только изменить остаток', true, false],
+      ['Только изменить остаток', 'Только в истории', true, true],
+      ['Только в истории', 'В бюджете', false, false],
+    ];
+    let entry;
+    for (const [current, next, skip, nobal] of modes) {
+      await mode.click();
+      const menu = page.getByRole('dialog', { name: 'Как учесть' });
+      await expect(menu.getByRole('option')).toHaveCount(3);
+      await expect(menu.locator('[aria-selected=true]')).toContainText(current);
+      await expect(sheet).toHaveAttribute('inert', '');
+      await menu.getByRole('option', { name: new RegExp(next) }).click();
+      await expect(menu).toBeHidden();
+      await expect(mode).toBeFocused();
+      await expect(mode).toContainText(next);
+      await expect(page.locator('#f_amt')).toHaveValue('300');
+      if (view === 'r') await expect(page.locator('#f_for')).toHaveValue('purchase');
+      await submit(page);
+      await expect(sheet).toBeHidden();
+      const saved = (await snapshot(page)).entries.find(e => e.id !== 'purchase');
+      if (entry) expect(saved.id).toBe(entry.id);
+      entry = saved;
+      expect(entry).toMatchObject({ type: 'i', cat: view === 'r' ? 'refund' : 'salary', acc: 'other', amt: 300 });
+      expect([!!entry.skip, !!entry.nobal]).toEqual([skip, nobal]);
+      if (view === 'r') expect(entry.for).toBe('purchase');
+      expect((await totals(page)).balances.other).toBe(initial.balances.other + (nobal ? 0 : 300));
+      await page.locator('.tabs [data-v=hist]').click();
+      await page.locator(`#hlist [data-id="${entry.id}"]`).click();
+      await expect(mode).toContainText(next);
+    }
+  });
+}

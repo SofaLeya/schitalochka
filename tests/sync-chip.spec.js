@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
-for (const width of [320, 390]) {
-  test(`кнопка Диска в шапке не смещает соседей и запускает синхронизацию на ${width} px`, async ({ page }) => {
+for (const [width, wideFont] of [[320, false], [320, true], [360, false], [390, false]]) {
+  test(`кнопка Диска в шапке не смещает соседей и запускает синхронизацию на ${width} px${wideFont ? ' с широким шрифтом' : ''}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 740 });
     await page.clock.setFixedTime(new Date(2026, 11, 8, 9, 56));
     await page.addInitScript(nopet => {
@@ -26,27 +26,35 @@ for (const width of [320, 390]) {
     await page.goto('/index.html');
     const sync = page.locator('#syncbtn');
     const button = page.getByRole('button', { name: 'Синхронизировать с Яндекс Диском' });
-    await expect(button).toContainText(/↻ Диск\s*✓ · 09:56/);
+    await expect(button).toContainText(/↻ Диск\s*✓09:56/);
     const header = page.locator('.top', { has: page.getByRole('heading', { name: 'Кошелёк' }) });
     await expect(header.locator('#syncbtn')).toBeVisible();
-    if (width === 320) {
+    if (wideFont) {
       // Stress the compact header with a wider fallback font, independent of OS.
-      await page.addStyleTag({ content: '.top:has(.petb) h1 { font-family: monospace; letter-spacing: .45px; }' });
+      await page.addStyleTag({ content: '.top:has(.petb) h1 { font-family: monospace; letter-spacing: .45px; } .sync-caption :is(b,em) { font-family: monospace; }' });
     }
     await expect(page.locator('.syncrow #syncbtn')).toHaveCount(0);
     await expect(button).toHaveAttribute('aria-description', 'Последняя синхронизация: 09:56');
     await expect(button).not.toContainText('Обновить');
     if (width === 320) {
       await expect(header.getByRole('button', { name: 'Вернуть монстрика' })).toBeVisible();
-      await expect(button.locator('.sync-time')).toBeHidden();
       await expect(button.locator('.sync-arrow')).toBeHidden();
-    } else {
-      await expect(button.locator('.sync-time')).toBeVisible();
     }
+    const time = button.locator('.sync-time');
+    await expect(time).toBeVisible();
+    await expect(time).toHaveText('09:56');
     const settings = header.getByRole('button', { name: 'Настройки' });
     const settingsBox = await settings.boundingBox();
     const box = await button.boundingBox();
     const heading = await header.locator('h1').boundingBox();
+    const timeBox = await time.boundingBox();
+    const captionBox = await button.locator('.sync-caption').boundingBox();
+    expect(timeBox.y).toBeGreaterThanOrEqual(captionBox.y + captionBox.height);
+    for (const part of [timeBox, captionBox]) {
+      expect(part.x).toBeGreaterThanOrEqual(box.x + 1);
+      expect(part.x + part.width).toBeLessThanOrEqual(box.x + box.width - 1);
+      expect(part.y + part.height).toBeLessThanOrEqual(box.y + box.height);
+    }
     expect(box.x).toBeGreaterThanOrEqual(heading.x + heading.width);
     expect(box.x + box.width).toBeLessThanOrEqual(settingsBox.x);
     expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(width - 6);
@@ -73,7 +81,7 @@ for (const width of [320, 390]) {
     await expect(retry).toContainText('!');
     expect(await retry.boundingBox()).toEqual(box);
     await retry.click();
-    await expect(button).toContainText(/↻ Диск\s*✓ · 09:56/);
+    await expect(button).toContainText(/↻ Диск\s*✓09:56/);
     expect(calls).toBe(3);
     await page.locator('#tabs').getByText('История', { exact: true }).click();
     await expect(page.locator('.top', { has: page.getByRole('heading', { name: 'История' }) }).locator('#syncbtn')).toBeVisible();

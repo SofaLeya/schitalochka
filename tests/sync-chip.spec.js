@@ -29,12 +29,17 @@ for (const width of [320, 390]) {
     await expect(button).toContainText(/↻ Диск\s*✓ · 09:56/);
     const header = page.locator('.top', { has: page.getByRole('heading', { name: 'Кошелёк' }) });
     await expect(header.locator('#syncbtn')).toBeVisible();
+    if (width === 320) {
+      // Stress the compact header with a wider fallback font, independent of OS.
+      await page.addStyleTag({ content: '.top:has(.petb) h1 { font-family: monospace; letter-spacing: .45px; }' });
+    }
     await expect(page.locator('.syncrow #syncbtn')).toHaveCount(0);
     await expect(button).toHaveAttribute('aria-description', 'Последняя синхронизация: 09:56');
     await expect(button).not.toContainText('Обновить');
     if (width === 320) {
       await expect(header.getByRole('button', { name: 'Вернуть монстрика' })).toBeVisible();
       await expect(button.locator('.sync-time')).toBeHidden();
+      await expect(button.locator('.sync-arrow')).toBeHidden();
     } else {
       await expect(button.locator('.sync-time')).toBeVisible();
     }
@@ -53,6 +58,8 @@ for (const width of [320, 390]) {
     });
     expect(headingLines).toBe(1);
     expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(await header.locator('h1').evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(Math.ceil(heading.width));
     expect(calls).toBe(1);
 
     await button.click();

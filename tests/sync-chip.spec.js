@@ -1,17 +1,17 @@
 const { test, expect } = require('@playwright/test');
 
 for (const width of [320, 390]) {
-  test(`короткая кнопка Диска показывает время и запускает синхронизацию на ${width} px`, async ({ page }) => {
+  test(`кнопка Диска в шапке не смещает соседей и запускает синхронизацию на ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 740 });
     await page.clock.setFixedTime(new Date(2026, 11, 8, 9, 56));
-    await page.addInitScript(() => {
+    await page.addInitScript(nopet => {
       localStorage.setItem('podkopka-v1', JSON.stringify({
-        v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: true,
+        v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: true, nopet,
         cur: 'RUB', accounts: [{ id: 'm', name: 'Основная карта', type: 'main', start: 8000 }],
         entries: [], recur: [], incomes: [], rules: [], rare: [],
       }));
       localStorage.setItem('yd-sync', JSON.stringify({ tok: 'fixture', mod: 'unchanged', sent: 1, chg: 1 }));
-    });
+    }, width === 320);
     await page.route(url => !/^(localhost|127\.0\.0\.1)$/.test(url.hostname), route => route.abort());
     let calls = 0, releaseFailure;
     await page.route('https://cloud-api.yandex.net/v1/disk/resources?**', async route => {
@@ -27,20 +27,42 @@ for (const width of [320, 390]) {
     const sync = page.locator('#syncbtn');
     const button = page.getByRole('button', { name: 'Синхронизировать с Яндекс Диском' });
     await expect(button).toContainText(/↻ Диск\s*✓ · 09:56/);
+    const header = page.locator('.top', { has: page.getByRole('heading', { name: 'Кошелёк' }) });
+    await expect(header.locator('#syncbtn')).toBeVisible();
+    await expect(page.locator('.syncrow #syncbtn')).toHaveCount(0);
+    await expect(button).toHaveAttribute('aria-description', 'Последняя синхронизация: 09:56');
     await expect(button).not.toContainText('Обновить');
+    if (width === 320) {
+      await expect(header.getByRole('button', { name: 'Вернуть монстрика' })).toBeVisible();
+      await expect(button.locator('.sync-time')).toBeHidden();
+    } else {
+      await expect(button.locator('.sync-time')).toBeVisible();
+    }
+    const settings = header.getByRole('button', { name: 'Настройки' });
+    const settingsBox = await settings.boundingBox();
     const box = await button.boundingBox();
-    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    const heading = await header.locator('h1').boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(heading.x + heading.width);
+    expect(box.x + box.width).toBeLessThanOrEqual(settingsBox.x);
+    expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(width);
+    expect(box.height).toBeGreaterThanOrEqual(44);
     expect(calls).toBe(1);
 
     await button.click();
     try {
       await expect.poll(() => !!releaseFailure).toBe(true);
-      await expect(sync).toContainText('Синхронизирую');
+      await expect(sync).toHaveAttribute('aria-description', 'Синхронизирую…');
+      expect(await sync.boundingBox()).toEqual(box);
+      expect(await settings.boundingBox()).toEqual(settingsBox);
     } finally { releaseFailure?.(); }
     const retry = page.getByRole('button', { name: 'Повторить синхронизацию с Яндекс Диском' });
-    await expect(retry).toContainText('Повторить');
+    await expect(retry).toContainText('!');
+    expect(await retry.boundingBox()).toEqual(box);
     await retry.click();
     await expect(button).toContainText(/↻ Диск\s*✓ · 09:56/);
     expect(calls).toBe(3);
+    await page.locator('#tabs').getByText('История', { exact: true }).click();
+    await expect(page.locator('.top', { has: page.getByRole('heading', { name: 'История' }) }).locator('#syncbtn')).toBeVisible();
+    await expect(button).toHaveCount(1);
   });
 }

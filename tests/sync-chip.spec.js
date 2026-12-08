@@ -6,7 +6,7 @@ for (const [width, wideFont] of [[320, false], [320, true], [360, false], [390, 
     await page.clock.setFixedTime(new Date(2026, 11, 8, 9, 56));
     await page.addInitScript(nopet => {
       localStorage.setItem('podkopka-v1', JSON.stringify({
-        v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: true, nopet,
+        v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: false, nopet,
         cur: 'RUB', accounts: [{ id: 'm', name: 'Основная карта', type: 'main', start: 8000 }],
         entries: [], recur: [], incomes: [], rules: [], rare: [],
       }));
@@ -83,8 +83,22 @@ for (const [width, wideFont] of [[320, false], [320, true], [360, false], [390, 
     await retry.click();
     await expect(button).toContainText(/↻ Диск\s*✓09:56/);
     expect(calls).toBe(3);
-    await page.locator('#tabs').getByText('История', { exact: true }).click();
-    await expect(page.locator('.top', { has: page.getByRole('heading', { name: 'История' }) }).locator('#syncbtn')).toBeVisible();
-    await expect(button).toHaveCount(1);
+    const tabs = page.locator('#tabs');
+    for (const name of ['История', 'Анализ', 'План']) {
+      await tabs.getByText(name, { exact: true }).click();
+      const otherHeader = page.locator('.top', { has: page.getByRole('heading', { name, exact: true }) });
+      await expect(otherHeader).toBeVisible();
+      await expect(sync).toHaveCount(0);
+      await expect(otherHeader.getByRole('button', { name: 'Настройки' })).toBeVisible();
+    }
+    if (width === 390) {
+      // Returning to the app on another tab still runs the existing automatic sync.
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect.poll(() => calls).toBe(4);
+      await expect(sync).toHaveCount(0);
+    }
+    await tabs.getByText('Кошелёк', { exact: true }).click();
+    await expect(header.locator('#syncbtn')).toBeVisible();
+    await expect(header.locator('.sync-time')).toHaveText('09:56');
   });
 }

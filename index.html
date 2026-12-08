@@ -1234,7 +1234,7 @@ button[data-a=petPick][aria-busy=true]::before{
 .card.monster.hasbg .mt .bub{background:rgba(22,12,39,.82)}
 .card.monster:not(.big) .mt .bub::before{content:'';position:absolute;left:-5px;top:10px;width:10px;height:10px;transform:rotate(45deg);background:inherit}
 .monster-panel{display:flex;flex-direction:column;gap:6px;min-width:0}
-.monster-panel>.prog{background:var(--surface);padding:6px 8px}
+.monster-panel>.prog{background-color:var(--surface);padding:6px 8px}
 .ux-plan-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .ux-plan-nav button{min-width:0;overflow-wrap:anywhere}
 @media (max-width:360px) and (max-height:568px){
@@ -1813,14 +1813,14 @@ function backupErr(txt){txt=String(txt||'').trim();
   if(txt.charAt(0)!=='{'&&txt.indexOf('{"v"')<0)return 'Это не начало копии: текст должен начинаться с {"v". Телеграм делит длинный текст на несколько сообщений - выдели их все (зажми первое, потом отметь остальные), скопируй вместе и вставь.';
   return 'Копия неполная: похоже, вставлена только часть. Телеграм делит длинный текст на несколько сообщений - выдели их все, скопируй вместе и вставь. Надёжнее - файлом через «Восстановить из файла».'}
 /* восстановление копии: всё из копии + записи, которых в копии нет (сделаны позже) */
-function applyBackup(o){if(isPlanFile(o))return applyPlan(o);snapTake('pre',true);
+function applyBackup(o){if(isPlanFile(o))return applyPlan(o);var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;snapTake('pre',true);
   var ids={};o.entries.forEach(function(e){ids[e.id]=1});
   var extra=(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
   if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];var accIds={};(o.accounts||[]).forEach(function(a){accIds[a.id]=1});
   var main=(o.accounts||[]).filter(function(a){return a.type==='main'})[0];
   var prior=(S&&S.accounts||[]);extra.forEach(function(e){entryAccountIds(e).forEach(function(id){if(!id||accIds[id])return;var old=prior.filter(function(a){return a.id===id})[0];if(old&&old.type!=='main'){o.accounts.push(Object.assign({},old));accIds[id]=1}})});
   o.entries=o.entries.concat(extra);
-  S=migrate(o);S.demo=false;save();closeSheet();render();
+  S=migrate(o);S.demo=false;g2ProgressLift(keepProgress);save();closeSheet();render();
   toast('Готово: восстановлено записей '+(S.entries.length-extra.length)+(extra.length?', и сохранено '+extra.length+' сделанных после копии':''));
 }
 function isFullBackup(o){return o&&!Array.isArray(o)&&Array.isArray(o.entries)&&Array.isArray(o.accounts)}
@@ -4337,9 +4337,9 @@ var IC={
 };
 /* Magic Edition art icons (WebP). Tabs keep outline SVG for clarity at 22px. */
 var MAGIC_ICO_ALIAS={calendar:'plan'};
-var REWARD_BG={cozy:{name:'Уютный уголок',starter:true},observatory:{name:'Обсерватория',lv:10}};
-var MAGIC_BGS=['kingdom','wizard','starvalley','forest','clouddream','crystal','cozy','observatory'];
-var MAGIC_BG_NAME={kingdom:'Сказочное королевство',wizard:'Лавка волшебника',starvalley:'Звёздная долина',forest:'Зачаро\u00adванный лес',clouddream:'Облачные сны',crystal:'Хрустальная пещера',cozy:REWARD_BG.cozy.name,observatory:REWARD_BG.observatory.name};
+var REWARD_BG={cozy:{name:'Уютный уголок',starter:true},observatory:{name:'Обсерватория',lv:10},greenhouse:{name:'Теплица светлячков',lv:12}};
+var MAGIC_BGS=['kingdom','wizard','starvalley','forest','clouddream','crystal','cozy','observatory','greenhouse'];
+var MAGIC_BG_NAME={kingdom:'Сказочное королевство',wizard:'Лавка волшебника',starvalley:'Звёздная долина',forest:'Зачаро\u00adванный лес',clouddream:'Облачные сны',crystal:'Хрустальная пещера',cozy:REWARD_BG.cozy.name,observatory:REWARD_BG.observatory.name,greenhouse:REWARD_BG.greenhouse.name};
 function MagI(name,cls){var n=MAGIC_ICO_ALIAS[name]||name, tile=n!=='erase'&&!isChestIcon(n);
   return '<span class="mico'+(tile?' tile':'')+(cls?' '+cls:'')+'" aria-hidden="true"><img alt="" src="assets/magic/icons/'+n+'.webp" width="128" height="128" decoding="async"></span>'}
 function magicBgImg(id){return '<img class="mbg" alt="" src="assets/magic/backgrounds/'+id+'.webp" decoding="async">'}
@@ -4365,6 +4365,10 @@ var MAGIC_LIGHTS={
   clouddream:{color:'#ffd0eb',core:'#fff1fb',lights:[
     ['tl',33,11,74,14,'cloud'],['tl',74,17,55,17,'cloud'],['tr',35,13,73,16,'cloud'],
     ['bl',25,13,58,18,'cloud'],['tr',64,10,16,7.7,'star'],['br',25,9,64,15,'cloud']
+  ]},
+  greenhouse:{color:'#ffe88a',core:'#fff6cc',lights:[
+    ['tl',38,28,21,6.6,'firefly'],['tr',42,33,20,7.3,'firefly'],
+    ['bl',48,22,18,8.2,'firefly'],['br',34,22,23,7.9,'firefly']
   ]},
   observatory:{color:'#a9a7ff',core:'#fff3df',lights:[
     ['tl',34,18,14,7.8,'star'],['tl',43,29,10,9.3,'star'],['tl',48,16,12,8.5,'glint']
@@ -4479,7 +4483,7 @@ function themeSwatch(k){var p=PTHEME[k];if(!p)return '';var la=p.la||46,o=p.ov||
 
 /* ---------- наряды монстриков: головной убор, очки, цвет, размер, фон, трюки ---------- */
 /* lv - с какого уровня доступно, season - только зимой (декабрь и до 20 января) */
-var HEADS=[{id:'',name:'Авто'},{id:'none',name:'Без убора'},{id:'bow',name:'Бантик',lv:0},{id:'flower',name:'Цветок',lv:1},{id:'coin',name:'Монетка',lv:2},{id:'party',name:'Колпак',lv:3},{id:'halo',name:'Нимб',lv:4},{id:'chef',name:'Повар',lv:5},{id:'top',name:'Цилиндр',lv:6},{id:'witch',name:'Ведьма',lv:7},{id:'crown',name:'Корона',lv:8},{id:'moon-beret',name:'Лунный берет',lv:9},{id:'santa',name:'Зимняя',season:1}];
+var HEADS=[{id:'',name:'Авто'},{id:'none',name:'Без убора'},{id:'bow',name:'Бантик',lv:0},{id:'flower',name:'Цветок',lv:1},{id:'coin',name:'Монетка',lv:2},{id:'party',name:'Колпак',lv:3},{id:'halo',name:'Нимб',lv:4},{id:'chef',name:'Повар',lv:5},{id:'top',name:'Цилиндр',lv:6},{id:'witch',name:'Ведьма',lv:7},{id:'crown',name:'Корона',lv:8},{id:'moon-beret',name:'Лунный берет',lv:9},{id:'cloud-cap',name:'Тучка',lv:11},{id:'dragon-cap',name:'Шапка дракончика',lv:13},{id:'santa',name:'Зимняя',season:1}];
 var FACES=[{id:'',name:'Без очков'},{id:'round',name:'Круглые',lv:1,retired:1},{id:'mask',name:'Шпион',lv:3,retired:1},{id:'sun',name:'Солнечные',lv:4,retired:1},{id:'d3',name:'3D',lv:5},{id:'heart',name:'Сердечки',lv:6,retired:1},{id:'star',name:'Звёзды',lv:9,retired:1}];
 function accFaceRetired(id){if(!id)return false;for(var i=0;i<FACES.length;i++)if(FACES[i].id===id)return !!FACES[i].retired;return false}
 var HUES=[0,50,110,170,230,290];
@@ -5044,7 +5048,7 @@ async function openPetPicker(button){
 function showPetPicker(rewardTab,rewardId){
     var level,oldOn=PI_ON,oldCache=PI_C;
     PI_ON=1;
-    try{level=dayLimit()?g2().L:1}
+    try{level=g2().L}
     finally{PI_ON=oldOn;PI_C=oldCache}
     var look=petLook(),acc=look.acc,pet=S.pet||{};
     var hat=look.auto?(inSeason()?'santa':(level>=8?'crown':'')):'';
@@ -5370,7 +5374,7 @@ function monsterCard(me,net,dnum){
   var sb=splitBub(),na=payday||sb?'':nameAsk(),tb=pp||sb||na?null:(yearTip(PD)||weekTip(PD,hr)||monTip(PD,td,hr));if(tb&&!payday)mood=tb.mood;
   var message='<div class="bub">'+esc(msg)+'</div>',extra=sb||(tb&&tb.html);
   var bubble=payday?message+(extra||''):na||extra||message;
-  return '<div class="monster-panel"><div class="card monster'+(petSize()==='l'?' big':'')+(petBgOn()&&petBgOp()>0?' hasbg'+(MAGIC_BGS.indexOf(petBgMode())>=0?' magic-bg':''):'')+'">'+stage(mood,hr,lim?g2().L:0,pp?'pay':(mood==='sad'&&lim&&r>1.3?'shrug':''))+'<div class="mt"><b class="pet-heading"><span class="pet-name">'+esc(petName())+'</span><button class="fine"'+petPickAttrs('app')+' style="text-decoration:underline"><span>Сменить</span></button></b>'+bubble+nsBtn+'</div></div>'+progCard()+'</div>'+planAsk();
+  return '<div class="monster-panel"><div class="card monster'+(petSize()==='l'?' big':'')+(petBgOn()&&petBgOp()>0?' hasbg'+(MAGIC_BGS.indexOf(petBgMode())>=0?' magic-bg':''):'')+'">'+stage(mood,hr,lim?g2().L:(+S.g2L||1),pp?'pay':(mood==='sad'&&lim&&r>1.3?'shrug':''))+'<div class="mt"><b class="pet-heading"><span class="pet-name">'+esc(petName())+'</span><button class="fine"'+petPickAttrs('app')+' style="text-decoration:underline"><span>Сменить</span></button></b>'+bubble+nsBtn+'</div></div>'+progCard()+'</div>'+planAsk();
 }
 function oneNote(){return newsNote()||backupNote()||''}
 function walletDetailLine(label,value){return '<div class="wd-row"><span>'+label+'</span><b>'+value+'</b></div>'}
@@ -6711,6 +6715,13 @@ function g2LegacyFromState(state,asOf){
   }catch(e){return 0}
   finally{S=oldS;T=oldT;PI_C=oldPI;PI_ON=oldOn}
 }
+/* Списания отдельно от накопленных ★ и от наибольшего открытого уровня. */
+function g2PenaltyLedger(v){var out={};Object.keys(v||{}).forEach(function(d){var n=v[d];if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isInteger(n)&&n>=0&&n<=10)out[d]=n});return out}
+function g2PenaltySum(v){return Object.keys(v||{}).reduce(function(n,d){return n+v[d]},0)}
+function g2PenaltyStart(){
+  if(S.demo||/^\d{4}-\d{2}-\d{2}$/.test(S.g2PenaltyFrom||''))return false;
+  var day=parse(T),wd=(day.getDay()+6)%7;S.g2PenaltyFrom=iso(addDays(day,(7-wd)%7));return true;
+}
 function g2ProgressFromState(state,asOf){
   var src=planHistUnpack(state)||state;if(!src||typeof src!=='object')return null;
   var L=+src.g2L||0,stars=+src.g2Stars||0;
@@ -6720,10 +6731,10 @@ function g2ProgressFromState(state,asOf){
   else if(L>0&&!src.g2From)stars=Math.max(stars,g2MinStars(L));
   // g2LegacyStars — только в planHistRestore (одноразовый подъём пола), не здесь:
   // иначе sync/ydAdopt/миграции пересчитывают legacy повторно.
-  if(!L&&stars>0)L=g2LevelOf(stars);
-  else if(stars>0)L=Math.max(L,g2LevelOf(stars));
-  if(!L&&!stars)return null;
-  return {L:L,stars:stars,from:src.g2From||null};
+  var penalties=g2PenaltyLedger(src.g2Penalties),penaltyFrom=src.g2PenaltyFrom||null,effective=Math.max(0,stars-g2PenaltySum(penalties));
+  if(stars>0)L=Math.max(L,g2LevelOf(effective));
+  if(!L&&!stars&&!penaltyFrom&&!Object.keys(penalties).length)return null;
+  return {L:L,stars:stars,from:src.g2From||null,penaltyFrom:penaltyFrom,penalties:penalties};
 }
 function g2ProgressLift(p){
   if(!p||S.demo)return false;
@@ -6732,7 +6743,11 @@ function g2ProgressLift(p){
   var stars=Math.max(+S.g2Stars||0,+p.stars||0);
   if(!(+p.stars>0)&&p.L&&!p.from&&!S.g2From)stars=Math.max(stars,g2MinStars(+p.L||0));
   if(!(+S.g2Stars>0)&&!S.g2From)stars=Math.max(stars,g2MinStars(+S.g2L||0));
-  var L=Math.max(+S.g2L||0,+p.L||0,g2LevelOf(stars));
+  var ledger=g2PenaltyLedger(S.g2Penalties),incoming=g2PenaltyLedger(p.penalties),changed=false;
+  Object.keys(incoming).forEach(function(d){if(!Object.prototype.hasOwnProperty.call(ledger,d)||incoming[d]>ledger[d]){ledger[d]=incoming[d];changed=true}});
+  if(changed){S.g2Penalties=ledger;ch=true}
+  if(p.penaltyFrom&&/^\d{4}-\d{2}-\d{2}$/.test(p.penaltyFrom)&&(!S.g2PenaltyFrom||p.penaltyFrom<S.g2PenaltyFrom)){S.g2PenaltyFrom=p.penaltyFrom;ch=true}
+  var L=Math.max(+S.g2L||0,+p.L||0,g2LevelOf(Math.max(0,stars-g2PenaltySum(ledger))));
   if(stars>(+S.g2Stars||0)){S.g2Stars=stars;ch=true}
   if(L>(+S.g2L||0)){S.g2L=L;ch=true}
   // g2From с другого устройства не сдвигаем назад — иначе старые дни зачтутся повторно
@@ -6753,7 +6768,7 @@ function g2ProgressSeal(){
   if(live>banked){S.g2Stars=live;ch=true;banked=live}
   if(banked>(+S.g2Stars||0)){S.g2Stars=banked;ch=true}
   if(banked>live&&!S.g2From){S.g2From=T;ch=true}
-  var L=Math.max(+S.g2L||0,g2LevelOf(Math.max(banked,+S.g2Stars||0)));
+  var L=Math.max(+S.g2L||0,g2LevelOf(Math.max(0,Math.max(banked,+S.g2Stars||0)-g2PenaltySum(g2PenaltyLedger(S.g2Penalties)))));
   if(L>(+S.g2L||0)){S.g2L=L;ch=true}
   return ch;
 }
@@ -6767,14 +6782,14 @@ function g2LegacyRestore(sources){
     if(leg>max)max=leg;
   });
   if(!(max>0))return false;
-  return g2ProgressLift({L:g2LevelOf(max),stars:max,from:null});
+  return g2ProgressLift({L:0,stars:max,from:null});
 }
 function g2(){
   var lim=dayLimit(),PD=petDay(),ns={};(S.noSpend||[]).forEach(function(d){ns[d]=1});
   var by={},first=null;
   S.entries.forEach(function(x){if(!vis(x)||x.date>PD)return;(by[x.date]=by[x.date]||[]).push(x);if(!first||x.date<first)first=x.date});
   (S.noSpend||[]).forEach(function(d){if(d<=PD&&(!first||d<first))first=d});
-  var g={lim:lim,stars:0,streak:0,best:0,good:0,nospend:0,days:[],saved:0,weeks:0,months:0,savedMonths:0,live:0};
+  var g={lim:lim,stars:0,streak:0,best:0,good:0,nospend:0,days:[],saved:0,weeks:0,months:0,savedMonths:0,live:0,penalties:g2PenaltyLedger(S.g2Penalties),newPenalties:0};
   if(!lim||!first)return g2fin(g);
   var LK=refLinks();function net(l){return lifeNetL(l,LK)}
   var cut=S.g2From&&/^\d{4}-\d{2}-\d{2}$/.test(S.g2From)?S.g2From:null;
@@ -6783,7 +6798,16 @@ function g2(){
   function closeMonth(m){if(!m||m===ym0)return;var a=m.split('-'),dd=dim(+a[0],+a[1]-1);
     if(monthPlanKnown(m)&&mKnown>=15&&mNet<=mBudget){if(!cut||(m+'-01')>=cut){award(200);g.months++}}
     var sp=g2SavePlan();if(sp>0&&g2Saved(m)>=sp){if(!cut||(m+'-01')>=cut){award(100);g.savedMonths++}}}
-  function closeWeek(){if(weekPlanKnown(curW)&&wKnown>=4&&wDays===7&&wNet<=wBudget){if(!cut||curW>=cut){award(50);g.weeks++}}}
+  var penaltyFloor=Math.max(+S.g2Stars||0,cut?0:g2MinStars(+S.g2L||0));
+  function closeWeek(){
+    if(wKnown<4||wDays!==7||!weekPlanKnown(curW))return;
+    if(wNet<=wBudget){if(!cut||curW>=cut){award(50);g.weeks++}return}
+    if(S.demo||!S.g2PenaltyFrom||curW<S.g2PenaltyFrom||Object.prototype.hasOwnProperty.call(g.penalties,curW))return;
+    var priorDebit=Object.keys(g.penalties).reduce(function(n,d){return n+(d<curW?g.penalties[d]:0)},0);
+    var available=(cut?penaltyFloor+g.live:Math.max(penaltyFloor,g.live))-priorDebit;
+    // Записываем и нулевое списание: будущие заработанные звёзды не уйдут на эту неделю.
+    g.penalties[curW]=Math.min(10,Math.max(0,available));g.newPenalties++;
+  }
   for(var i=0;i<n;i++){ // только завершённые дни, сегодняшний ещё идёт
     var d=iso(addDays(parse(first),i)),l=by[d]||[],m=d.slice(0,7),dt=parse(d),wk=iso(addDays(dt,-((dt.getDay()+6)%7)));
     if(m!==curM){closeMonth(curM);curM=m;mNet=0;mDays=0;mKnown=0;mBudget=0}
@@ -6817,6 +6841,7 @@ function g2fin(g){
     banked=Math.max(banked,g2MinStars(+S.g2L||0));
     g.stars=Math.max(live,banked);
   }
+  g.gross=g.stars;g.penaltyTotal=g2PenaltySum(g.penalties);g.stars=Math.max(0,g.gross-g.penaltyTotal);
   g.L=Math.max(g2LevelOf(g.stars),+S.g2L||0);
   g.fl=40*(g.L-1)*(g.L-1);g.nx=40*g.L*g.L;
   g.title=G2TITLES[Math.min(g.L-1,G2TITLES.length-1)];
@@ -6835,9 +6860,9 @@ function g2Goals(g){
   return out;
 }
 function nextRewardCard(g){
-  var it=HEADS.find(function(h){return h.lv>g.L}),id=it?it.id:'observatory',kind=it?'outfit':'bg';
-  if(!it)it=REWARD_BG[id];
-  if(it.lv<=g.L)return '';
+  var it=HEADS.find(function(h){return h.lv>g.L}),id=it&&it.id,kind='outfit';
+  Object.keys(REWARD_BG).forEach(function(k){var bg=REWARD_BG[k];if(bg.lv>g.L&&(!it||bg.lv<it.lv)){it=bg;id=k;kind='bg'}});
+  if(!it)return '';
   var need=Math.max(1,g2MinStars(it.lv)-g.stars);
   return '<button type="button" class="next-reward" data-a="petReward" data-k="'+kind+'" data-v="'+id+'" aria-haspopup="dialog">'+
     '<span class="next-reward-art" aria-hidden="true">'+(kind==='bg'?magicBgImg(id):itemIcon('head',id))+'</span>'+
@@ -6846,20 +6871,21 @@ function nextRewardCard(g){
 function progCard(){
   var lim=dayLimit();
   if(!lim)return ''; // без плана считать нечего; план задаётся в плитке «В среднем» на главной
-  var g=g2(),pct=Math.round((g.stars-g.fl)/(g.nx-g.fl)*100),goals=g2Goals(g);
+  var g=g2(),pct=Math.max(0,Math.min(100,Math.round((g.stars-g.fl)/(g.nx-g.fl)*100))),goals=g2Goals(g);
   var bar=function(x){var p=Math.max(0,Math.min(100,x.v/x.of*100)),bad=x.rev&&x.v>x.of,col=bad?'var(--out)':x.rev?(p>85?'var(--warn)':'var(--in)'):'var(--accent)';
     return '<div class="pgoal"><div class="row"><div class="grow t" style="font-size:14px">'+esc(x.t)+'</div>'+(x.reward?'<span class="prew">'+x.reward+' ★</span>':'')+'</div><div class="bar"><i style="width:'+p+'%;background:'+col+'"></i></div><span class="fine">'+x.hint+'</span></div>'};
   if(!S.demo){
     var lift=false;
+    if(g.newPenalties){S.g2Penalties=g.penalties;lift=true}
     if(g.L>(+S.g2L||0)){setTimeout(function(){toast('Новый уровень: '+g.L+' · '+g.title)},300);S.g2L=g.L;lift=true}
     // пол звёзд только растёт без cutover; при g2From live уже поверх пола — не переносить min(L) в g2Stars
-    if(!S.g2From&&g.stars>(+S.g2Stars||0)){S.g2Stars=g.stars;lift=true}
-    if(lift)saveLocal();
+    if(!S.g2From&&g.gross>(+S.g2Stars||0)){S.g2Stars=g.gross;lift=true}
+    if(lift){saveLocal();if(g.newPenalties)ydChanged()}
   }
   if(uiFold('prog'))return '<div class="card prog">'+fhead('prog','🏆 Прогресс','Уровень '+g.L+' · до '+(g.L+1)+'-го <span class="prog-stars">'+Math.max(1,g.nx-g.stars)+' ★</span>')+nextRewardCard(g)+'</div>';
   return '<div class="card prog">'+fhead('prog','🏆 Прогресс',null)+
    '<div class="row"><div class="grow"><b>Уровень '+g.L+' · '+g.title+'</b><div class="bar" style="margin-top:6px"><i style="width:'+pct+'%;background:var(--gold)"></i></div><span class="fine" style="display:block;margin-top:4px">До уровня '+(g.L+1)+' ещё '+Math.max(1,g.nx-g.stars)+' ★. Звёзды дают за день без трат (+20) и день в плане (+10).</span></div><span class="amt" style="color:var(--gold)">'+g.stars+' ★</span></div>'+
-   nextRewardCard(g)+'<div class="stats3 pst"><div><b>'+g.streak+'</b><span class="fine">🔥 хороших дней подряд</span></div><div><b style="color:'+(g.saved>=0?'var(--in)':'var(--out)')+'">'+(g.saved>=0?'+':'−')+Math.round(Math.abs(g.saved)).toLocaleString('ru-RU')+'</b><span class="fine">'+(g.saved>=0?'💰 '+sym()+' сэкономлено за месяц':sym()+' сверх плана за месяц')+'</span></div><div><b>'+g.nospend+'</b><span class="fine">⭐ дней без трат</span></div></div>'+
+   nextRewardCard(g)+(g.penaltyTotal?'<span class="fine">За недели сверх плана: −'+g.penaltyTotal+' ★. Открытые награды остаются.</span>':'')+'<div class="stats3 pst"><div><b>'+g.streak+'</b><span class="fine">🔥 хороших дней подряд</span></div><div><b style="color:'+(g.saved>=0?'var(--in)':'var(--out)')+'">'+(g.saved>=0?'+':'−')+Math.round(Math.abs(g.saved)).toLocaleString('ru-RU')+'</b><span class="fine">'+(g.saved>=0?'💰 '+sym()+' сэкономлено за месяц':sym()+' сверх плана за месяц')+'</span></div><div><b>'+g.nospend+'</b><span class="fine">⭐ дней без трат</span></div></div>'+
    goals.map(bar).join('')+'<button class="fine pwork" data-a="g2How">как это работает</button></div>';
 }
 function g2HowSheet(){
@@ -6869,7 +6895,7 @@ function g2HowSheet(){
    '<div class="list"><div class="row"><div class="grow"><b>День без трат</b><div class="fine">Отметь «Сегодня без трат»</div></div><b>+20 ★</b></div>'+
    '<div class="row"><div class="grow"><b>День в плане</b><div class="fine">Потрачено не больше дневного плана</div></div><b>+10 ★</b></div>'+
    '<div class="row"><div class="grow"><b>7 хороших дней подряд</b></div><b>+30 ★</b></div></div>'+
-   '<p style="margin:0"><b>Перерасход не забирает звёзды.</b> Если трат не было, отметь это в приложении. Результат дня засчитывается после полуночи.</p>'+
+   '<p style="margin:0">Если трат не было, отметь это в приложении. Результат дня засчитывается после полуночи.</p><p style="margin:0"><b>−10 ★ за неделю сверх плана</b>, если есть план на все семь дней и минимум четыре отмеченных дня. Списываем один раз и не ниже нуля. Уровень и открытые подарки остаются. Старые недели не штрафуем.</p>'+
    '<details class="g2-rules-more"><summary>🎁 Другие награды</summary><div class="f" style="gap:6px;padding-top:10px">'+
    '<p style="margin:0"><b>+50 ★</b> - неделя в плане: с понедельника по воскресенье траты не превысили 7 дневных планов.</p>'+
    '<p style="margin:0"><b>+200 ★</b> - месяц в бюджете.</p>'+
@@ -7973,7 +7999,7 @@ function render(){try{document.documentElement.classList.toggle('firstrec',!S.de
   if(S.simple&&(tab==='plan'||tab==='game'))tab='home';
   if(tab==='game')tab='home';
   /* пока рисуется экран, данные не меняются: план считаем один раз, а не на каждую запись (иначе с годом истории главная тормозит) */
-  PI_ON=1;PI_C=null;var v;try{if(rememberDayLimit())saveLocal();v=tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan()}finally{PI_ON=0;PI_C=null}
+  PI_ON=1;PI_C=null;var v;try{var penaltyStart=g2PenaltyStart();if(rememberDayLimit()||penaltyStart)saveLocal();v=tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan()}finally{PI_ON=0;PI_C=null}
   if(tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+walletSyncHeader()+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':'')+v;
   var y=window.scrollY||0;renderApp(v);
   fitWalletAmounts();
@@ -10851,7 +10877,7 @@ document.addEventListener('click',function(ev){
   else if(a==='splitSave'){var sz=sh&&S.entries.filter(function(e){return e.id===sh.id})[0],gv=num(document.getElementById('f_spgot').value);
     if(!(gv>0)){var er=document.getElementById('f_sperr');er.textContent='Впиши сумму больше нуля.';er.hidden=false;return}
     if(sz){gv=Math.round(gv*100)/100;var rid=uid();S.entries.push({id:rid,type:'i',amt:gv,cat:'refund',date:petDay(),note:'Возврат: '+(sz.note||(CMAP[sz.cat]||CMAP.other).name),acc:defAcc()});sz.splitDone=rid;save();closeSheet();render();toast('Возврат записан: '+money(gv))}}
-  else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(!y)return;snapTake('pre',true);try{var so=JSON.parse(sx.raw);S=migrate(so);save();closeSheet();render();toast('Данные возвращены на '+dlabel(sx.d))}catch(e){toast('Не получилось',true)}})}
+  else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(!y)return;snapTake('pre',true);try{var so=JSON.parse(sx.raw),keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;S=migrate(so);g2ProgressLift(keepProgress);save();closeSheet();render();toast('Данные возвращены на '+dlabel(sx.d))}catch(e){toast('Не получилось',true)}})}
   else if(a==='ydIn'){ydLogin()}
   else if(a==='gdIn'){gdLogin(false)}
   else if(a==='gdRe'){gdLogin(true)}
@@ -10925,10 +10951,10 @@ document.addEventListener('click',function(ev){
   else if(a==='petPick')openPetPicker(b);
   else if(a==='petReward')showPetPicker(b.dataset.k,v);
   else if(a==='petHue'&&sh&&sh.pt){var pn3=document.getElementById('p_name');if(pn3)sh.d.name=pn3.value;sh.d.hue=+v||0;petSheet()}
-  else if(a==='petAcc'&&sh&&sh.pt){var pn9=document.getElementById('p_name');if(pn9)sh.d.name=pn9.value;sh.hint='';if(accFaceRetired(v))return;var ix=-1;sh.d.acc.forEach(function(o,i){if(o.id===v)ix=i});
-    if(ix>=0){sh.d.acc.splice(ix,1);if(v!=='moon-beret')accDefaults(sh.d.acc,sh.d.kind)}
+  else if(a==='petAcc'&&sh&&sh.pt){var keepsRewardFit=['moon-beret','cloud-cap','dragon-cap'].indexOf(v)>=0;var pn9=document.getElementById('p_name');if(pn9)sh.d.name=pn9.value;sh.hint='';if(accFaceRetired(v))return;var ix=-1;sh.d.acc.forEach(function(o,i){if(o.id===v)ix=i});
+    if(ix>=0){sh.d.acc.splice(ix,1);if(!keepsRewardFit)accDefaults(sh.d.acc,sh.d.kind)}
     else if(sh.d.acc.length>=3)sh.hint='Можно носить до трёх вещей: сними что-нибудь.';
-    else{sh.d.acc.push({id:v,x:0,y:0,s:1,r:0});if(v!=='moon-beret')accDefaults(sh.d.acc,sh.d.kind);sh.pli=sh.d.acc.length-1;var dfa=accDef(v);if(dfa&&!itemOpen(dfa,sh.L||0))sh.hint=itemLock(dfa)+'. Пока можно только примерить.'}
+    else{sh.d.acc.push({id:v,x:0,y:0,s:1,r:0});if(!keepsRewardFit)accDefaults(sh.d.acc,sh.d.kind);sh.pli=sh.d.acc.length-1;var dfa=accDef(v);if(dfa&&!itemOpen(dfa,sh.L||0))sh.hint=itemLock(dfa)+'. Пока можно только примерить.'}
     petSheet()}
   else if(a==='petAccClear'&&sh&&sh.pt){var pn10=document.getElementById('p_name');if(pn10)sh.d.name=pn10.value;sh.d.acc=[];sh.hint='';petSheet()}
   else if((a==='petTab'||a==='petSize'||a==='petBg')&&sh&&sh.pt){var pn5=document.getElementById('p_name');if(pn5)sh.d.name=pn5.value;if(a==='petTab'){sh.tab=v;sh.hint=''}else if(a==='petSize')sh.d.size=v;else sh.d.bg=/^\d$/.test(v)?+v:v;petSheet()}
@@ -11785,7 +11811,7 @@ function ydPack(d){
 function ydEmpty(){return S.demo||!realCount()}
 function ydAdopt(r,mod){
   var keepH=S.planDayHistory,keepA=S.planDayHistoryApprox,keepR=S.planHistRestored,keepRev=S.planHistRestoreRev,keepF=S.dlForm,keepRepair=S.planDayHistoryRepair;
-  var keepG2={L:S.g2L,stars:S.g2Stars,from:S.g2From};
+  var keepG2=g2ProgressFromState(S);
   snapTake('pre',true);S=migrate(r.data);S.demo=false;
   if(keepH)planHistMergeIntoS(keepH,keepA);
   if(keepRepair)planHistApplyCycleRepair(+keepRepair[PLAN_HIST_REPAIR_DAY]);planHistReapplyRepair();
@@ -11818,7 +11844,7 @@ async function ydSync(){
         else{
           if(!m3eq(merged,mine)){
             var keepH2=S.planDayHistory,keepA2=S.planDayHistoryApprox,keepR2=S.planHistRestored,keepRev2=S.planHistRestoreRev,keepRepair2=S.planDayHistoryRepair;
-            var keepG22={L:S.g2L,stars:S.g2Stars,from:S.g2From};
+            var keepG22=g2ProgressFromState(S);
             snapTake('pre',true);S=migrate(merged);S.demo=false;
             if(keepH2)planHistMergeIntoS(keepH2,keepA2);
             if(keepRepair2)planHistApplyCycleRepair(+keepRepair2[PLAN_HIST_REPAIR_DAY]);planHistReapplyRepair();

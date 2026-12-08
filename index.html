@@ -249,12 +249,6 @@ svg text{fill:var(--muted);font-family:var(--font)}
 .catl button:last-child{border-bottom:0}
 .catl button.on{color:var(--accent);font-weight:700}
 .catl button.add{color:var(--accent);font-weight:600}
-.emore{background:var(--surface2);border-radius:12px;padding:10px 12px}
-.emore>summary{cursor:pointer;display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;list-style:none}
-.emore>summary::-webkit-details-marker{display:none}
-.emore>summary .fine{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.emore>summary::after{content:'▾';color:var(--muted);flex:none}
-.emore[open]>summary::after{content:'▴'}
 .stickb{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom,0px));z-index:2;background:var(--bg);margin:0 -16px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}
 .chip{display:inline-block;background:var(--surface2);border-radius:99px;padding:2px 9px;font-size:11.5px;font-weight:600;color:var(--muted)}
 .chip.ok{background:var(--good-bg);color:var(--in)}
@@ -1745,13 +1739,6 @@ function syncCats(){
 function catPool(){return sh&&sh.d&&sh.d.type==='e'?CATS:ICATS.filter(function(c){return c.id!=='refund'})}
 function dateSeg(v){var y=iso(addDays(parse(T),-1)),k=v===T?'t':v===y?'y':'o';
   return '<button type="button" data-a="sdate" data-v="t" class="'+(k==='t'?'on':'')+'">Сегодня</button><button type="button" data-a="sdate" data-v="y" class="'+(k==='y'?'on':'')+'">Вчера</button><button type="button" data-a="sdate" data-v="o" class="'+(k==='o'?'on':'')+'">🗓️ '+(k==='o'&&v?fdate(v):'Другая')+'</button>'}
-function moreSum(d){ // короткая сводка свёрнутых полей «Ещё»: пока всё как обычно - что там можно поменять, иначе - что изменено
-  var p=[],m=entryMode(d),ac=d.type==='e'?accById(d.acc||defAcc()):null,main=!ac||ac.id===defAcc();
-  if(!main)p.push('из «'+accName(ac)+'»');if(m!=='own')p.push(m==='proxy'?'не моя трата':'не с моей карты');
-  if(p.length)return p.join(' · ');
-  return 'необычная запись'}
-function moreUpd(){if(!sh||!sh.d)return;var el=document.getElementById('f_moresum');if(!el)return;var d=Object.assign({},sh.d),g=function(i){var e=document.getElementById(i);return e};
-  if(g('f_acc'))d.acc=g('f_acc').value;if(g('f_mode')){d.skip=g('f_mode').value!=='own';d.nobal=g('f_mode').value==='other'}el.textContent=moreSum(d)}
 /* категория: одно поле, печатаешь - список подходящих прямо под ним */
 function catShow(){var q=document.getElementById('f_catq');if(!q||!sh||!sh.d||document.activeElement===q)return;var c=sh.d.cat;q.value=c&&CMAP[c]?CMAP[c].name:''}
 function catList(q){
@@ -8087,8 +8074,6 @@ function tplSheet(){var t=sh.t;
    (sh.tid?'<button type="button" class="btn danger" data-a="tplDel">Удалить</button>':'')+'</form>')}
 function tplRead(){var t=sh.t;t.note=document.getElementById('t_note').value.trim();t.amt=num(document.getElementById('t_amt').value)||0;t.cat=document.getElementById('t_cat').value;t.rep=document.getElementById('t_rep').value;var dv=+document.getElementById('t_day').value;if(t.rep==='m')t.dom=dv;else t.dow=dv;t.half=document.getElementById('t_half').checked;return t}
 function tplListHtml(){var l=tpls();return (l.length?'<div class="list">'+l.map(function(t){var c=CMAP[t.cat]||CMAP.other;return '<button class="row" data-a="tplEdit" data-id="'+t.id+'" style="text-align:left;width:100%">'+cdot(c)+'<div class="grow"><div class="t" style="font-size:14px">'+esc(t.note||c.name)+'</div><div class="s">'+tplWhen(t)+(t.amt?' · ~'+money(t.amt):'')+(t.half?' · пополам':'')+'</div></div></button>'}).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет. Например, закупка продуктов раз в неделю или стрижка раз в месяц.</p>')+'<button type="button" class="btn ghost sm" data-a="tplNew">＋ Добавить</button>'}
-var MODES=[['own','Учесть в бюджете'],['proxy','Только изменить остаток'],['other','Только сохранить в истории']];
-var MODEH={own:'Мои деньги: меняет остаток и учитывается в итогах.',proxy:'Например, оплата за друга: меняет остаток, но не итоги и план. Возврат запиши так же.',other:'Например, платил другой человек: только история, без изменения остатка и итогов.'};
 function entryMode(d){return d.nobal?'other':d.skip?'proxy':'own'}
 function forOpts(d){
   var dt=d.date||T,ym=dt.slice(0,7),cur=d.for||'',prev=iso(addDays(parse(dt),-1));
@@ -8116,10 +8101,15 @@ function expenseAccountOptions(d){
   }
   return accounts;
 }
-function expenseFields(d,cc,note,category,quick,cls,funding){
+function entryModeControl(d){
   var mode=entryMode(d),modeOptions=EXPENSE_MODES.map(function(m){
-    return '<option value="'+m[0]+'" data-description="'+esc(m[2])+'"'+(mode===m[0]?' selected':'')+'>'+m[1]+'</option>';
+    return '<option value="'+m[0]+'" data-description="'+esc(m[0]==='proxy'&&d.type==='i'?'Меняет остаток, но не учитывается в плане и итогах.':m[2])+'"'+(mode===m[0]?' selected':'')+'>'+m[1]+'</option>';
   }).join('');
+  return '<button type="button" class="expense-control expense-mode" data-a="expenseMode" aria-haspopup="dialog"><span>Как учесть</span>'+
+    '<span class="expense-mode-value" id="f_mode_label">'+EXPENSE_MODES.find(function(m){return m[0]===mode})[1]+'</span><span class="expense-chevron" aria-hidden="true">⌄</span></button>'+
+    '<select id="f_mode" hidden>'+modeOptions+'</select>';
+}
+function expenseFields(d,cc,note,category,quick,cls,funding){
   return '<div class="expense-note-row"><label for="f_note">На что</label>'+note+quick+category+'</div>'+
     '<div class="expense-choices"><select id="f_acc" aria-label="Счёт">'+expenseAccountOptions(d)+'</select>'+
     (d.rid?'<span class="expense-control">Дата платежа · '+dlabel(d.date)+'</span>':
@@ -8129,9 +8119,7 @@ function expenseFields(d,cc,note,category,quick,cls,funding){
     '<div class="f" id="f_splitbox"'+(d.split?'':' hidden')+'><label for="f_splitamt">Сколько вернут</label><div class="expense-split-amount">'+
     '<div class="expense-split-field"><input id="f_splitamt" inputmode="decimal" value="'+esc(d.splitAmt||'')+'"><span aria-hidden="true">'+esc(sym(cc))+'</span></div>'+
     '<button type="button" class="btn ghost sm" data-a="expenseHalf">Половина</button></div></div></div>'+
-    '<button type="button" class="expense-control expense-mode" data-a="expenseMode" aria-haspopup="dialog"><span>Как учесть</span>'+
-    '<span class="expense-mode-value" id="f_mode_label">'+EXPENSE_MODES.find(function(m){return m[0]===mode})[1]+'</span><span class="expense-chevron" aria-hidden="true">⌄</span></button>'+
-    '<select id="f_mode" hidden>'+modeOptions+'</select>'+cls+partsH(d);
+    entryModeControl(d)+cls+partsH(d);
 }
 // При смене типа сохраняем сам диалог, кнопки и активное поле суммы.
 function switchEntryPanel(sheet,seg,expense,amount,content){
@@ -8192,9 +8180,6 @@ function entrySheet(switchingTab){
     if(qb)qk=(isE?'<div class="expense-quick"><span class="fine">Часто</span>':'<div class="f"><label>Часто</label>')+'<div class="btns hs" data-nosw="1">'+qb+'</div></div>';
   }
   var dSeg=dateSeg(d.date);
-  var modeH=isT?'':'<div class="f"><label for="f_mode">Как учесть</label><select id="f_mode">'+MODES.map(function(m){return '<option value="'+m[0]+'"'+(entryMode(d)===m[0]?' selected':'')+'>'+m[1]+'</option>'}).join('')+'</select><span class="fine" id="f_modeh">'+MODEH[entryMode(d)]+'</span></div>';
-  var moreOpen=sh.more!==undefined?sh.more:entryMode(d)!=='own';
-  var moreH=isT?'':'<details class="emore" id="f_more"'+(moreOpen?' open':'')+'><summary><span>Дополнительно</span><span class="fine" id="f_moresum">'+esc(moreSum(d))+'</span></summary><div class="f" style="gap:10px;margin-top:10px">'+(cardsOn()?'':accH)+modeH+'</div></details>';
   var actions=(sh.id&&!sh.confirm?'<button type="button" class="btn ghost" data-a="repeatEntry">Повторить сегодня</button>'+(isE?'<button type="button" class="btn ghost" data-a="tplFrom">Сделать регулярной</button>':''):'')+
     (sh.id?(sh.confirm?delEntryConfirmHtml():'<button type="button" class="btn danger" data-a="askDel">Удалить запись</button>'):'');
   var footer='<div class="btns stickb"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn">Сохранить</button></div>';
@@ -8214,7 +8199,7 @@ function entrySheet(switchingTab){
       error+(actions&&!sh.confirm?'<div class="entry-actions">'+actions+'</div>':actions):
       qk+body+accH+(d.type==='i'&&d.cat!=='refund'&&S.irreg&&!sh.id?'<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="f_owed"> Ещё не пришло - в «Мне должны»</label>':'')+
       imported+'<div class="f entry-date"><label>Дата</label><input id="f_date" type="date" data-req="1" value="'+d.date+'" hidden><div class="seg" id="f_dseg">'+dSeg+'</div></div>'+
-      moreH+error+actions;
+      (isT?'':entryModeControl(d))+error+actions;
     var sheet=switchingTab&&document.querySelector('#ov .entry-tabs-sheet');
     if(sheet){
       switchEntryPanel(sheet,curSeg,isE,amount,fields);
@@ -8229,7 +8214,7 @@ function entrySheet(switchingTab){
   }else{
     openSheet('<h3>'+title+'</h3><form id="fm" class="f ent" style="gap:10px" autocomplete="off">'+amount+
       qk+body+accH+imported+'<p class="fine" style="margin:0">Дата платежа · '+dlabel(d.date)+'</p>'+
-      moreH+error+footer+actions+'</form>');
+      (isT?'':entryModeControl(d))+error+footer+actions+'</form>');
   }
   if(!switchingTab&&!sh.id&&!d.amt){var initialAmt=document.getElementById('f_amt');setTimeout(function(){
     // Не перехватываем ввод в другом поле и не фокусируем уже заменённую форму.
@@ -10983,7 +10968,7 @@ function expensePickerStart(o,trigger){
   o.returnFocus=trigger;
   var active=document.activeElement;
   if(active&&active.matches('input:not([type=checkbox])'))active.blur();
-  o.entrySheet=trigger.closest('.expense-sheet');
+  o.entrySheet=trigger.closest('.entry-tabs-sheet, .expense-sheet, #ov .sheet');
   if(o.entrySheet)o.entrySheet.inert=true;
   navPush('entry-picker');
   o.querySelector('.pkb').focus({preventScroll:true});
@@ -11353,7 +11338,7 @@ function autoFund(note){
   Object.keys(TKEY).forEach(function(k){if(!hit&&new RegExp(TKEY[k]).test(n)){var id=findAcc(k);if(id&&accBal(accById(id))>0)hit=id}});
   var sel=document.getElementById('f_acc'),hint=document.getElementById('f_fh');
   if(hit){d.acc=hit;d.fund=true}else if(d.fund){d.acc=defAcc();d.fund=false}
-  if(sel)sel.value=d.acc;fundingLive();if(hint){hint.hidden=!d.fund;hint.textContent='Копилка найдена по заметке. Можно поменять.'}moreUpd();
+  if(sel)sel.value=d.acc;fundingLive();if(hint){hint.hidden=!d.fund;hint.textContent='Копилка найдена по заметке. Можно поменять.'}
 }
 document.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target&&ev.target.id==='un_in'){ev.preventDefault();var ub=document.querySelector('[data-a=unameOk]');if(ub)ub.click();return}});
 document.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target&&ev.target.id==='f_catq'){ev.preventDefault();var l=document.getElementById('f_catl'),f=l&&!l.hidden&&ev.target.value.trim()?l.querySelector('button[data-cv]:not(.add)'):null;if(f)catPick(f.dataset.cv);else ev.target.blur()}});
@@ -11367,7 +11352,6 @@ document.addEventListener('pointerdown',function(ev){
      (document.activeElement.id==='f_note'&&ev.target.closest('.expense-quick button')))ev.preventDefault();
 });
 document.addEventListener('click',function(ev){var b=ev.target.closest&&ev.target.closest('#f_catl [data-cv]');if(b){ev.preventDefault();catPick(b.dataset.cv)}});
-document.addEventListener('toggle',function(ev){if(ev.target&&ev.target.id==='f_more'&&sh)sh.more=ev.target.open},true);
 document.addEventListener('input',function(ev){
   if(ev.target.hasAttribute('data-funding-amount')){fundingInput(ev.target);return}
   if(/^is_/.test(ev.target.id)){sourceFormLive();return}
@@ -11388,10 +11372,9 @@ document.addEventListener('input',function(ev){
 document.addEventListener('change',function(ev){
   if(/^is_/.test(ev.target.id)||ev.target.name==='is_wd'){if(ev.target.id==='is_ratePreset'&&ev.target.value!=='custom')incomeGet('rateShare').value=ev.target.value;if(ev.target.id==='is_link'&&ev.target.value){var linked=S.incomes.find(function(r){return r.id===ev.target.value});if(linked)document.getElementById('is_second').value=linked.day}sourceFormLive();return}
   if(ev.target.id==='f_mode'){
-    var mh=document.getElementById('f_modeh'),ml=document.getElementById('f_mode_label');
-    if(mh)mh.textContent=MODEH[ev.target.value]||'';
+    var ml=document.getElementById('f_mode_label');
     if(ml)ml.textContent=ev.target.selectedOptions[0].textContent;
-    moreUpd();fundingLive();return;
+    fundingLive();return;
   }
   if(ev.target.id==='f_date'&&sh&&sh.d){
     var ds=document.getElementById('f_dseg'),dl=document.getElementById('f_date_label');
@@ -11399,7 +11382,7 @@ document.addEventListener('change',function(ev){
     if(dl)dl.textContent=expenseDateLabel(ev.target.value);
     fundingLive();
   }
-  if(ev.target.id==='f_split'){var bx=document.getElementById('f_splitbox'),sa=document.getElementById('f_splitamt'),fa=document.getElementById('f_amt');if(bx)bx.hidden=!ev.target.checked;if(ev.target.checked&&sa&&!sa.value&&fa&&num(fa.value)>0)sa.value=String(Math.round(num(fa.value)/2*100)/100);moreUpd();fundingLive();return}
+  if(ev.target.id==='f_split'){var bx=document.getElementById('f_splitbox'),sa=document.getElementById('f_splitamt'),fa=document.getElementById('f_amt');if(bx)bx.hidden=!ev.target.checked;if(ev.target.checked&&sa&&!sa.value&&fa&&num(fa.value)>0)sa.value=String(Math.round(num(fa.value)/2*100)/100);fundingLive();return}
   if(ev.target.id==='h_a'){if(hd)hd.a=ev.target.value;hdSync();return}
   if(ev.target.id==='t_rep'&&sh&&sh.tp){tplRead();tplSheet();return}
   if(ev.target.id==='h_c'){if(hd)hd.c=ev.target.value;hdSync();return}
@@ -11421,7 +11404,7 @@ document.addEventListener('change',function(ev){
   if(ev.target.id==='s_cur'&&CUR[ev.target.value]&&ev.target.value!==baseCur()){var oldB=baseCur(),neu=ev.target.value,reb=rebaseMrates(oldB,neu);(S.recur||[]).forEach(function(r){if(!r.cur||!CUR[r.cur])r.cur=oldB});(S.incomes||[]).forEach(function(r){if(!r||r.sourceParent)return;if(r.source){if(!r.source.cur||!CUR[r.source.cur])r.source.cur=oldB;r.cur=r.source.cur}else if(!r.cur||!CUR[r.cur])r.cur=oldB});S.cur=neu;S.mrate=reb;save();try{TCOIN=TCOIN.replace(/>[^<]*<\/text>/,'>'+coinS()+'</text>')}catch(e){}render();curSheet();rtFetch(true);toast('Основная валюта: '+CUR[S.cur][1]);return}
   if(ev.target.id==='ob_cur'&&CUR[ev.target.value]){S.cur=ev.target.value;save();onbRead();onbSheet();return}
   if((ev.target.id==='f_from'||ev.target.id==='f_to')&&sh&&sh.d&&sh.d.type==='t'){readEntry();entrySheet();return}
-  if(ev.target.id==='f_acc'&&sh&&sh.d){sh.d.accManual=true;sh.d.acc=ev.target.value;sh.d.fund=false;fundingClear(sh.d);var fh=document.getElementById('f_fh');if(fh)fh.hidden=true;moreUpd();if(document.getElementById('f_cur')){readEntry();sh.d.chg='';entrySheet();if(ev.target.closest('.expense-body'))document.getElementById('f_acc').focus({preventScroll:true});return}fundingLive()}
+  if(ev.target.id==='f_acc'&&sh&&sh.d){sh.d.accManual=true;sh.d.acc=ev.target.value;sh.d.fund=false;fundingClear(sh.d);var fh=document.getElementById('f_fh');if(fh)fh.hidden=true;if(document.getElementById('f_cur')){readEntry();sh.d.chg='';entrySheet();if(ev.target.closest('.expense-body'))document.getElementById('f_acc').focus({preventScroll:true});return}fundingLive()}
   if(ev.target.id==='f_cat'&&sh&&sh.d&&ev.target.value==='__newq'){var q0=document.getElementById('f_catq'),t0=q0?q0.value.trim():'';t0=t0.charAt(0).toUpperCase()+t0.slice(1);var el0=ev.target;el0.value=sh.d.cat||'';uiPrompt('Название новой категории',t0).then(function(nm0){if(!sh||!sh.d)return;var nid0=nm0?newCat(nm0,sh.d.type==='i'):null;if(q0)q0.value='';el0.innerHTML=opts(catPool(),nid0||sh.d.cat)+NEWCAT;if(nid0){el0.value=nid0;sh.d.manual=true;sh.d.auto=false;sh.d.cat=nid0;toast('Категория «'+CMAP[nid0].name+'» добавлена')}else{el0.value=sh.d.cat||''}var h1=document.getElementById('f_hint');if(h1)h1.hidden=true;catShow()});return}
   if(ev.target.id==='f_cat'&&sh&&sh.d&&ev.target.value==='__new'){var el1=ev.target;el1.value=sh.d.cat||'';uiPrompt('Название новой категории').then(function(nm){if(!sh||!sh.d)return;var nid=nm?newCat(nm,sh.d.type==='i'):null;el1.innerHTML=opts(catPool(),nid||sh.d.cat)+NEWCAT;if(nid){el1.value=nid;sh.d.manual=true;sh.d.auto=false;sh.d.cat=nid;toast('Категория «'+CMAP[nid].name+'» добавлена')}else{el1.value=sh.d.cat||''}var h0=document.getElementById('f_hint');if(h0)h0.hidden=true;catShow()});return}
   if(ev.target.id==='f_cat'&&sh&&sh.d){sh.d.manual=true;sh.d.auto=false;sh.d.cat=ev.target.value;var h=document.getElementById('f_hint');if(h)h.hidden=true}

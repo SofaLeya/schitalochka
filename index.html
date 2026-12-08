@@ -51,6 +51,15 @@ h1,h2,h3,p{margin:0}
 .prog .foldhead[aria-expanded=false] .chev{grid-area:1/2}
 .prog .midsum{grid-column:1/-1;font-size:clamp(16px,4.4vw,18px);line-height:1.3}
 .prog-stars{white-space:nowrap}
+.next-reward{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 8px;border:1px solid var(--line);border-radius:11px;background:var(--surface2);color:var(--ink);text-align:left}
+.next-reward-art{width:37px;height:34px;flex:none;display:grid;place-items:center;overflow:hidden;border-radius:6px}
+.next-reward-art>img,.next-reward-art>svg{width:100%;height:100%;object-fit:contain}
+.next-reward-art>img.mbg{position:static;object-fit:cover}
+.next-reward-try{font-size:12px;color:var(--accent);margin-left:auto}
+.toast.starter-toast{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 8px}
+.toast.starter-toast>span{grid-column:1/-1}
+.toast.starter-toast[hidden]{display:none}
+.toast .starter-detail{display:block;color:var(--accent);font-size:12px;margin-top:3px}
 .foldhead>.grow{flex:1;display:block;min-width:0}
 .foldhead .chev,[data-a=planMore] .chev{flex:none;margin-left:auto;width:10px;height:10px;margin-top:8px;margin-right:4px;border-right:2.5px solid var(--accent);border-bottom:2.5px solid var(--accent);transform:rotate(45deg);transition:transform .15s}
 .foldhead .chev.open,[data-a=planMore] .chev.open{transform:rotate(-135deg);margin-top:13px}
@@ -4328,9 +4337,9 @@ var IC={
 };
 /* Magic Edition art icons (WebP). Tabs keep outline SVG for clarity at 22px. */
 var MAGIC_ICO_ALIAS={calendar:'plan'};
-var REWARD_BG={observatory:{name:'Обсерватория',lv:10}};
-var MAGIC_BGS=['kingdom','wizard','starvalley','forest','clouddream','crystal','observatory'];
-var MAGIC_BG_NAME={kingdom:'Сказочное королевство',wizard:'Лавка волшебника',starvalley:'Звёздная долина',forest:'Зачаро\u00adванный лес',clouddream:'Облачные сны',crystal:'Хрустальная пещера',observatory:REWARD_BG.observatory.name};
+var REWARD_BG={cozy:{name:'Уютный уголок',starter:true},observatory:{name:'Обсерватория',lv:10}};
+var MAGIC_BGS=['kingdom','wizard','starvalley','forest','clouddream','crystal','cozy','observatory'];
+var MAGIC_BG_NAME={kingdom:'Сказочное королевство',wizard:'Лавка волшебника',starvalley:'Звёздная долина',forest:'Зачаро\u00adванный лес',clouddream:'Облачные сны',crystal:'Хрустальная пещера',cozy:REWARD_BG.cozy.name,observatory:REWARD_BG.observatory.name};
 function MagI(name,cls){var n=MAGIC_ICO_ALIAS[name]||name, tile=n!=='erase'&&!isChestIcon(n);
   return '<span class="mico'+(tile?' tile':'')+(cls?' '+cls:'')+'" aria-hidden="true"><img alt="" src="assets/magic/icons/'+n+'.webp" width="128" height="128" decoding="async"></span>'}
 function magicBgImg(id){return '<img class="mbg" alt="" src="assets/magic/backgrounds/'+id+'.webp" decoding="async">'}
@@ -4486,8 +4495,10 @@ var TILT={bow:-12,flower:6,coin:8,party:-8,santa:-6,top:-4,witch:-6,crown:-6};
 /* глаза по видам: центры линз, высота, радиус глаза */
 var EYEG={puff:[[54,86],62,12],slime:[[70],64,19],rat:[[54,86],62,10],fluff:[[70],60,19],mouse:[[54,86],72,11],frog:[[46,94],44,12],duck:[[52,88],62,11],cat:[[52,88],72,11],straw:[[54,86],66,11],cher:[[44,96],90,12],skel:[[55.4,84.6],48.4,8.5],skelf:[[55.4,84.6],48.4,8.5],rozhastik:[[54,86],58,12],octopus:[[58,82],66,13],one_eye:[[70],62,18],tonguey:[[54,86],66,12],puhlik:[[54,86],62,13],rozhok:[[54,86],58,12],ushastik:[[54,86],68,12],listik:[[54,86],60,12]};
 function inSeason(){var d=new Date(),m=d.getMonth();return m===11||(m===0&&d.getDate()<=20)}
-function itemOpen(it,L){return it.season?inSeason():(it.lv==null||L>=it.lv)}
-function itemLock(it){return it.season?'Зимняя шапка доступна с декабря до 20 января':'Откроется на '+it.lv+' уровне'}
+function starterEntry(e){return !e.demo&&(e.type==='e'||e.type==='i'&&e.cat!=='refund')}
+function starterRewardOpen(){return !S.demo&&(S.starterReward===true||(S.pet&&S.pet.bg==='cozy')||S.entries.some(starterEntry))}
+function itemOpen(it,L){return it.starter?starterRewardOpen():it.season?inSeason():(it.lv==null||L>=it.lv)}
+function itemLock(it){return it.starter?'Откроется после первой траты или дохода':it.season?'Зимняя шапка доступна с декабря до 20 января':'Откроется на '+it.lv+' уровне'}
 function petSize(){var z=S&&S.pet&&S.pet.size;return PSIZES.some(function(x){return x.id===z})?z:'m'}
 function headAnchor(kind,hd){if(typeof glossyHeadAnchor140==='function')return glossyHeadAnchor140(kind,hd);var tp=TOPP[kind]||[70,28,1,0];if(SMALLH[hd]&&EARP[kind])tp=EARP[kind];return tp}
 function petBgOp(){var o=S&&S.pet&&S.pet.bgo!=null?+S.pet.bgo:NaN;return o>=0&&o<=100?o/100:1}
@@ -5014,16 +5025,7 @@ async function openPetPicker(button){
     // Let the browser paint the busy button before scanning history or building the sheet.
     await new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve)})});
     if(sh!==previous||!scope.querySelector('[data-a=petPick]'))return;
-    var level,oldOn=PI_ON,oldCache=PI_C;
-    PI_ON=1;
-    try{level=dayLimit()?g2().L:1}
-    finally{PI_ON=oldOn;PI_C=oldCache}
-    var look=petLook(),acc=look.acc,pet=S.pet||{};
-    var hat=look.auto?(inSeason()?'santa':(level>=8?'crown':'')):'';
-    if(hat&&acc.length<3&&!acc.some(function(o){return accIsHead(o.id)}))acc.unshift({id:hat,x:0,y:0,s:1,r:0});
-    sh={pt:true,L:level,d:{kind:petKind(),theme:PTHEME[pet.theme]?pet.theme:'',name:pet.name||'',
-      acc:acc,hue:look.hue,size:petSize(),bg:petBgMode(),bgo:Math.round(petBgOp()*100),hp:null}};
-    petSheet();
+    showPetPicker();
   }catch(e){
     sh=previous;
     toast('Не удалось открыть меню монстрика. Попробуй ещё раз.',true);
@@ -5038,6 +5040,25 @@ async function openPetPicker(button){
     }
     if(focused&&sh===previous&&current)current.focus({preventScroll:true});
   }
+}
+function showPetPicker(rewardTab,rewardId){
+    var level,oldOn=PI_ON,oldCache=PI_C;
+    PI_ON=1;
+    try{level=dayLimit()?g2().L:1}
+    finally{PI_ON=oldOn;PI_C=oldCache}
+    var look=petLook(),acc=look.acc,pet=S.pet||{};
+    var hat=look.auto?(inSeason()?'santa':(level>=8?'crown':'')):'';
+    if(hat&&acc.length<3&&!acc.some(function(o){return accIsHead(o.id)}))acc.unshift({id:hat,x:0,y:0,s:1,r:0});
+    sh={pt:true,L:level,d:{kind:petKind(),theme:PTHEME[pet.theme]?pet.theme:'',name:pet.name||'',
+      acc:acc,hue:look.hue,size:petSize(),bg:petBgMode(),bgo:Math.round(petBgOp()*100),hp:null}};
+    if(rewardTab==='bg'&&REWARD_BG[rewardId]){sh.tab='bg';sh.d.bg=rewardId;if(!sh.d.bgo)sh.d.bgo=100}
+    if(rewardTab==='outfit'&&accDef(rewardId)){
+      sh.tab='outfit';
+      // Show the head on its own rather than obscuring it under existing hats.
+      sh.d.acc=acc.filter(function(o){return !accIsHead(o.id)&&o.id!==rewardId}).slice(0,2);
+      sh.d.acc.push({id:rewardId,x:0,y:0,s:1,r:0});
+    }
+    petSheet();
 }
 function petSheet(){
   var d=sh.d;if(!sh.k0)sh.k0=d.kind;if(!sh.tab)sh.tab='kind';var VM=monsVisible(sh.k0);
@@ -5063,7 +5084,7 @@ function petSheet(){
      ''}
   else if(sh.tab==='bg'){
     body='<div class="tiprow"><span class="fine" style="font-weight:600">Фон за монстриком</span>'+tipBtn('pbg')+'</div>'+tipBox('pbg','«Авто» меняет фон сам: ночью звёзды, в плохом настроении дождь, зимой снег. Ниже — старые сцены и новая сказочная коллекция. Открытый фон можно закрепить. Своя картинка хранится только на этом устройстве.')+'<div class="otiles">'+
-     (function(){var tiles=[[1,'Авто',legacyBgImg(SCENE)],['sun','Солнце',legacyBgImg('sun')],['cloud','Облака',legacyBgImg('cloud')],['rain','Дождь',legacyBgImg('rain')],['dusk','Закат',legacyBgImg('dusk')],['night','Ночь',legacyBgImg('night')],['snow','Снег',legacyBgImg('snow')],[2,'Космос',legacyBgImg('space')]];MAGIC_BGS.forEach(function(id){tiles.push([id,MAGIC_BG_NAME[id]||id,magicBgImg(id)])});tiles.push([3,'Своя',curImg?'<img alt="" src="'+curImg+'" style="width:100%;height:100%;object-fit:cover">':'<span style="display:flex;height:100%;align-items:center;justify-content:center;font-size:22px">🖼</span>'],[0,'Без фона','']);return tiles})().map(function(o){var r=REWARD_BG[o[0]],locked=r&&!itemOpen(r,L);return '<button type="button" class="otile'+(d.bg===o[0]?' on':'')+(locked?' lk':'')+'" data-a="'+(o[0]===3&&!curImg?'petBgPick':'petBg')+'" data-v="'+o[0]+'"><span class="bgp"'+(o[0]?'':' style="background:var(--surface)"')+'>'+o[2]+'</span><span>'+o[1]+'</span>'+(locked?'<i class="lkb">🔒 ур. '+r.lv+'</i>':'')+'</button>'}).join('')+'</div>'+
+     (function(){var tiles=[[1,'Авто',legacyBgImg(SCENE)],['sun','Солнце',legacyBgImg('sun')],['cloud','Облака',legacyBgImg('cloud')],['rain','Дождь',legacyBgImg('rain')],['dusk','Закат',legacyBgImg('dusk')],['night','Ночь',legacyBgImg('night')],['snow','Снег',legacyBgImg('snow')],[2,'Космос',legacyBgImg('space')]];MAGIC_BGS.forEach(function(id){if(id==='starvalley'&&petBgMode()!=='starvalley')return;tiles.push([id,MAGIC_BG_NAME[id]||id,magicBgImg(id)])});tiles.push([3,'Своя',curImg?'<img alt="" src="'+curImg+'" style="width:100%;height:100%;object-fit:cover">':'<span style="display:flex;height:100%;align-items:center;justify-content:center;font-size:22px">🖼</span>'],[0,'Без фона','']);return tiles})().map(function(o){var r=REWARD_BG[o[0]],locked=r&&!itemOpen(r,L);return '<button type="button" class="otile'+(d.bg===o[0]?' on':'')+(locked?' lk':'')+'" data-a="'+(o[0]===3&&!curImg?'petBgPick':'petBg')+'" data-v="'+o[0]+'"><span class="bgp"'+(o[0]?'':' style="background:var(--surface)"')+'>'+o[2]+'</span><span>'+o[1]+'</span>'+(locked?'<i class="lkb">🔒 '+(r.starter?'первая запись':'ур. '+r.lv)+'</i>':'')+'</button>'}).join('')+'</div>'+
      (d.bg?'<label class="fine" for="pl_bo" style="align-self:stretch;font-weight:600">Прозрачность фона: <b id="pl_bov">'+(100-Math.round(d.bgo==null?100:d.bgo))+'%</b></label><input type="range" id="pl_bo" min="0" max="100" step="5" value="'+(100-Math.round(d.bgo==null?100:d.bgo))+'" style="align-self:stretch">':'')+
      '<input type="file" id="pet_bgfile" accept="image/*" hidden>'+(curImg?'<button type="button" class="btn ghost sm" data-a="petBgPick" style="align-self:flex-start">Выбрать другую картинку</button>':'')}
   else{
@@ -5076,7 +5097,7 @@ function petSheet(){
   var pv=PSIZES.filter(function(x){return x.id===d.size})[0]||PSIZES[1];
   openSheet('<h3>Твой монстрик</h3><form id="fm" class="f" style="gap:12px" autocomplete="off">'+
    '<div class="pstick"><div style="display:flex;gap:12px;align-items:center"><span id="pvbox" style="flex:none;width:112px;height:112px;border-radius:16px;overflow:hidden;position:relative;display:block"><span id="pvbg" style="position:absolute;inset:0;display:block;opacity:'+((d.bgo==null?100:d.bgo)/100)+'">'+bgHtml(d.bg,curImg,SCENE)+'</span>'+'<span id="pvm" style="position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center">'+monster('happy',106,d.kind,undefined,undefined,look)+'</span></span><div class="f" style="flex:1;min-width:0;gap:4px"><label for="p_name" class="fine" style="font-weight:600">👾 Имя монстрика</label><input id="p_name" maxlength="20" value="'+esc(d.name)+'" placeholder="Например, Копейка"><label for="pu_name" class="fine" style="font-weight:600;margin-top:4px">🙂 Твоё имя</label><input id="pu_name" maxlength="20" value="'+esc(d.uname==null?uName():d.uname)+'" placeholder="Необязательно"></div></div><button type="button" class="fine" data-a="petHide" style="text-decoration:underline">Убрать монстрика с главной</button>'+(lockIt?'<span class="fine" style="color:var(--accent);font-weight:600">'+esc(lockIt.name)+': '+esc(itemLock(lockIt))+'. Пока можно только примерить, сохранить нельзя.</span>':'')+'</div>'+
-   '<div class="ptabs" role="tablist">'+tabs.map(function(t){return '<button type="button" role="tab" class="'+(sh.tab===t[0]?'on':'')+'" data-a="petTab" data-v="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>'+
+   '<div class="ptabs" role="tablist">'+tabs.map(function(t){return '<button type="button" role="tab" aria-selected="'+(sh.tab===t[0])+'" class="'+(sh.tab===t[0]?'on':'')+'" data-a="petTab" data-v="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>'+
    body+
    '<div class="btns" style="position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom,0px));background:var(--bg);padding:10px 0 calc(8px + env(safe-area-inset-bottom,0px));margin-bottom:calc(-8px - env(safe-area-inset-bottom,0px))"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn"'+(lockIt?' disabled style="opacity:.45"':'')+'>Сохранить</button></div></form>');
   try{var sc2=document.querySelector('#ov .sheet');if(sc2&&st)sc2.scrollTop=st}catch(e){}
@@ -5880,17 +5901,19 @@ function pet3d(px,lv){
     '<g clip-path="url(#'+gid+'c)"><g class="roll">'+face(80)+face(184)+'</g></g></svg>';
   return '<div class="fl2"><div class="fs">'+monster('joy',px,null,lv,'')+'</div><div class="fb">'+ball+'</div></div>'}
 function petFloat(st,txt,cls,delay){if(!st)return;setTimeout(function(){var h=document.createElement('span');h.className='rxh'+(cls?' '+cls:'');h.textContent=txt;st.appendChild(h);setTimeout(function(){if(h.parentNode)h.parentNode.removeChild(h)},1200)},delay||0)}
-function petReact(b,hug){
+function petReact(b,hug,forced){
   if(motionOff()||b._rx)return;
   var st0=b.closest('.mstage'),svg=b.querySelector('svg'),sl=svg&&svg.classList.contains('lying'),now=Date.now();
   var img=svg&&svg.querySelector('image.gl-sprite');
-  window._tapT=(window._tapT||[]).filter(function(t){return now-t<1200});window._tapT.push(now);
+  if(!forced){window._tapT=(window._tapT||[]).filter(function(t){return now-t<1200});window._tapT.push(now);}
   /* спящий: только микрофразы, без дневного пула */
+  if(sl&&forced)return;
   if(sl){petFloat(st0,['Zz','Хр-р...','Ещё 5 минуточек...','М-м?'][Math.floor(Math.random()*4)],'w');return}
   var baseMood=b.dataset.m||'happy',px0=+b.dataset.px||96,lv0=+b.dataset.l||0,act0=b.dataset.x||'';
   var tapPool=['joy','jump','dance','giggle','double','hug','chuckle','stretch','flip'];
   var act;
-  if(hug)act='hug';
+  if(forced)act=forced;
+  else if(hug)act='hug';
   else if(window._tapT.length>=6){window._tapT=[];act='wobble'}
   else{
     if(!window._tapBag||!window._tapBag.length)window._tapBag=tapPool.slice();
@@ -6811,6 +6834,15 @@ function g2Goals(g){
   var sp=g2SavePlan();if(sp>0){var sv=g2Saved(ym);out.push({t:'Отложить '+money(sp),v:sv,of:sp,hint:sv>=sp?'готово!':'осталось отложить '+money(sp-sv),reward:'+100'})}
   return out;
 }
+function nextRewardCard(g){
+  var it=HEADS.find(function(h){return h.lv>g.L}),id=it?it.id:'observatory',kind=it?'outfit':'bg';
+  if(!it)it=REWARD_BG[id];
+  if(it.lv<=g.L)return '';
+  var need=Math.max(1,g2MinStars(it.lv)-g.stars);
+  return '<button type="button" class="next-reward" data-a="petReward" data-k="'+kind+'" data-v="'+id+'" aria-haspopup="dialog">'+
+    '<span class="next-reward-art" aria-hidden="true">'+(kind==='bg'?magicBgImg(id):itemIcon('head',id))+'</span>'+
+    '<span class="grow"><b>'+it.name+'</b><br><span class="fine">Ещё '+need+' ★</span></span><span class="next-reward-try">Примерить</span></button>';
+}
 function progCard(){
   var lim=dayLimit();
   if(!lim)return ''; // без плана считать нечего; план задаётся в плитке «В среднем» на главной
@@ -6824,10 +6856,10 @@ function progCard(){
     if(!S.g2From&&g.stars>(+S.g2Stars||0)){S.g2Stars=g.stars;lift=true}
     if(lift)saveLocal();
   }
-  if(uiFold('prog'))return '<div class="card prog">'+fhead('prog','🏆 Прогресс','Уровень '+g.L+' · до '+(g.L+1)+'-го <span class="prog-stars">'+Math.max(1,g.nx-g.stars)+' ★</span>')+'</div>';
+  if(uiFold('prog'))return '<div class="card prog">'+fhead('prog','🏆 Прогресс','Уровень '+g.L+' · до '+(g.L+1)+'-го <span class="prog-stars">'+Math.max(1,g.nx-g.stars)+' ★</span>')+nextRewardCard(g)+'</div>';
   return '<div class="card prog">'+fhead('prog','🏆 Прогресс',null)+
    '<div class="row"><div class="grow"><b>Уровень '+g.L+' · '+g.title+'</b><div class="bar" style="margin-top:6px"><i style="width:'+pct+'%;background:var(--gold)"></i></div><span class="fine" style="display:block;margin-top:4px">До уровня '+(g.L+1)+' ещё '+Math.max(1,g.nx-g.stars)+' ★. Звёзды дают за день без трат (+20) и день в плане (+10).</span></div><span class="amt" style="color:var(--gold)">'+g.stars+' ★</span></div>'+
-   '<div class="stats3 pst"><div><b>'+g.streak+'</b><span class="fine">🔥 хороших дней подряд</span></div><div><b style="color:'+(g.saved>=0?'var(--in)':'var(--out)')+'">'+(g.saved>=0?'+':'−')+Math.round(Math.abs(g.saved)).toLocaleString('ru-RU')+'</b><span class="fine">'+(g.saved>=0?'💰 '+sym()+' сэкономлено за месяц':sym()+' сверх плана за месяц')+'</span></div><div><b>'+g.nospend+'</b><span class="fine">⭐ дней без трат</span></div></div>'+
+   nextRewardCard(g)+'<div class="stats3 pst"><div><b>'+g.streak+'</b><span class="fine">🔥 хороших дней подряд</span></div><div><b style="color:'+(g.saved>=0?'var(--in)':'var(--out)')+'">'+(g.saved>=0?'+':'−')+Math.round(Math.abs(g.saved)).toLocaleString('ru-RU')+'</b><span class="fine">'+(g.saved>=0?'💰 '+sym()+' сэкономлено за месяц':sym()+' сверх плана за месяц')+'</span></div><div><b>'+g.nospend+'</b><span class="fine">⭐ дней без трат</span></div></div>'+
    goals.map(bar).join('')+'<button class="fine pwork" data-a="g2How">как это работает</button></div>';
 }
 function g2HowSheet(){
@@ -10286,27 +10318,34 @@ function hideToast(){
   toastGesture=null;
   toastMoved=false;
 }
-function toast(m,bad,undo){
+function toast(m,bad,undo,reward){
   hideToast();
   toastEl.parentElement.classList.toggle('in-sheet',!!document.querySelector('.ov:not([hidden])'));
   toastEl.classList.toggle('bad',!!bad);
+  toastEl.classList.toggle('starter-toast',!!reward);
   toastEl.textContent='';
   var msg=document.createElement('span');
   msg.textContent=(bad?'✕ ':'✓ ')+m;
   toastEl.appendChild(msg);
-  if(undo){
+  function action(label,fn,requiresClosedSheet){
     var button=document.createElement('button');
     button.type='button';
-    button.textContent='Отменить';
+    button.textContent=label;
     button.onclick=function(e){
-      if(toastEl.hidden||toastEl.classList.contains('leaving')||((toastGesture||toastMoved)&&e.detail!==0))return;
+      if((requiresClosedSheet&&sh)||toastEl.hidden||toastEl.classList.contains('leaving')||((toastGesture||toastMoved)&&e.detail!==0))return;
       hideToast();
-      undo();
+      fn();
     };
     toastEl.appendChild(button);
   }
+  if(reward){
+    var detail=document.createElement('small');detail.className='starter-detail';
+    detail.textContent='🎁 Открыт «Уютный уголок»';msg.appendChild(detail);
+    action('Примерить',function(){showPetPicker('bg','cozy')},true);
+  }
+  if(undo)action('Отменить',undo);
   toastEl.hidden=false;
-  toastTimer=setTimeout(hideToast,undo?7000:2800);
+  toastTimer=setTimeout(hideToast,reward?10000:undo?7000:2800);
 }
 toastEl.addEventListener('pointerdown',function(e){
   if(!e.isPrimary||e.button!==0||toastGesture||toastEl.classList.contains('leaving'))return;
@@ -10884,6 +10923,7 @@ document.addEventListener('click',function(ev){
     b.closest('.icod').querySelectorAll('[data-a=saveIcon]').forEach(function(o){o.setAttribute('aria-pressed',String(o===b))});
   }
   else if(a==='petPick')openPetPicker(b);
+  else if(a==='petReward')showPetPicker(b.dataset.k,v);
   else if(a==='petHue'&&sh&&sh.pt){var pn3=document.getElementById('p_name');if(pn3)sh.d.name=pn3.value;sh.d.hue=+v||0;petSheet()}
   else if(a==='petAcc'&&sh&&sh.pt){var pn9=document.getElementById('p_name');if(pn9)sh.d.name=pn9.value;sh.hint='';if(accFaceRetired(v))return;var ix=-1;sh.d.acc.forEach(function(o,i){if(o.id===v)ix=i});
     if(ix>=0){sh.d.acc.splice(ix,1);if(v!=='moon-beret')accDefaults(sh.d.acc,sh.d.kind)}
@@ -11294,7 +11334,7 @@ document.addEventListener('submit',function(ev){
       if(rec.split&&rec.oa)rec.split=Math.round((rec.split/fxR)*rec.amt/rec.oa*100)/100;
     }
     var gid=null;if(parts.length){var old0=sh.id?S.entries.filter(function(e){return e.id===sh.id})[0]:null;gid=(old0&&old0.grp)||uid();rec.grp=gid}
-    var onPaid=sh.onPaid;
+    var onPaid=sh.onPaid,firstReward=!sh.id&&starterEntry(rec)&&!S.demo&&!starterRewardOpen();
     if(sh.id){S.entries.forEach(function(e){if(e.id===sh.id){['acc','from','to','for','oa','oc','fa','ta','ca','funding','fxTransferUncertain'].forEach(function(k){delete e[k]});if(!rec.split){delete e.split;delete e.splitDone}Object.keys(rec).forEach(function(k){e[k]=rec[k]})}})}
     else{
       rec.id=uid();
@@ -11309,9 +11349,15 @@ document.addEventListener('submit',function(ev){
     var wasNew=!sh.id,newId=rec.id;
     if(rec.type!=='t')learn(rec);
     vym=rec.date.slice(0,7);
+    if(firstReward)S.starterReward=true;
     save();closeSheet();render();
-    if(extraIds.length){toast('Записано: '+(extraIds.length+1)+' '+plw(extraIds.length+1,'трата','траты','трат')+' на '+mon(n+pUsed,fxC)+', разложено по категориям',false,function(){S.entries=S.entries.filter(function(e){return extraIds.indexOf(e.id)<0&&(!wasNew||e.id!==newId)});save();render();toast('Отменено')})}
-    else toast(savedMsg(rec,wasNew),false,wasNew?function(){S.entries=S.entries.filter(function(e){return e.id!==newId});save();render();toast('Запись отменена')}:null);
+    firstReward=firstReward&&canSave&&S.entries.some(function(e){return e.id===newId});
+    if(firstReward){
+      var petJoy=document.querySelector('.monster .mbox');
+      if(petJoy&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)petReact(petJoy,false,'joy');
+    }
+    if(extraIds.length){toast('Записано: '+(extraIds.length+1)+' '+plw(extraIds.length+1,'трата','траты','трат')+' на '+mon(n+pUsed,fxC)+', разложено по категориям',false,function(){S.entries=S.entries.filter(function(e){return extraIds.indexOf(e.id)<0&&(!wasNew||e.id!==newId)});save();render();toast('Отменено')},firstReward)}
+    else toast(savedMsg(rec,wasNew),false,wasNew?function(){S.entries=S.entries.filter(function(e){return e.id!==newId});save();render();toast('Запись отменена')}:null,firstReward);
     if(onPaid)onPaid(rec.amt);
     if(wasNew&&rec.type==='i'&&rec.cat!=='refund'&&!rec.skip&&!rec.nobal&&S.irreg&&pctSum()>0)setTimeout(function(){pctOffer(newId)},350);
   }else if(document.getElementById('x_name')){

@@ -35,7 +35,8 @@ test('Сказочные фоны загружаются, сохраняются
     await tiles.and(dialog.locator(`[data-v="${id}"]`)).click();
     await expect(dialog.locator('#pvbg .mbg')).toHaveCount(id === '0' ? 0 : 1);
   }
-  for (const id of magicBackgrounds) {
+  await expect(tiles.and(dialog.locator('[data-v=starvalley]'))).toHaveCount(0);
+  for (const id of magicBackgrounds.filter(id => id !== 'starvalley')) {
     await dialog.locator(`[data-a=petBg][data-v=${id}]`).click();
     await expect(dialog.locator('#pvbg img')).toHaveAttribute('src', `assets/magic/backgrounds/${id}.webp`);
     await allImagesLoaded(dialog.locator('#pvbg'));

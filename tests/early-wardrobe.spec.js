@@ -80,14 +80,14 @@ test('clothes disappear for sleep without altering the saved outfit',async({page
  await boot(page,{hour:2,stars:640,equipped});await expect(page.locator('.monster svg.lying')).toBeVisible();
  await expect(page.locator('.monster .gl-early')).toHaveCount(0);expect((await read(page)).pet.acc).toEqual(equipped);
 });
-test('fairy star can be tried at level 4, saved at 5 outside the limit, then hidden',async({page})=>{
- const d=await boot(page,{stars:639,equipped:[item('star-brooch',4),item('pet-hair'),item('bow')]});
+test('fairy star can be tried at level 6, saved at 7 outside the limit, then hidden',async({page})=>{
+ const d=await boot(page,{stars:1439,equipped:[item('star-brooch',4),item('pet-hair'),item('bow')]});
  await page.locator('.prog [data-v=prog]').click();
  await page.locator('.early-reward-links [data-v=orbit-star]').click();
  await expect(d.locator('#pvm .pet-orbit-front')).toHaveCount(1);
  await expect(waitSave(d)).toBeDisabled();
  await page.keyboard.press('Escape');
- await page.evaluate(key=>{const s=JSON.parse(localStorage.getItem(key));s.g2Stars=640;localStorage.setItem(key,JSON.stringify(s));},key);
+ await page.evaluate(key=>{const s=JSON.parse(localStorage.getItem(key));s.g2Stars=1440;localStorage.setItem(key,JSON.stringify(s));},key);
  await page.reload();await open(page,d,'Наряд');
  await tile(d,'orbit-star').click();
  await expect(waitSave(d)).toBeEnabled();await waitSave(d).click();
@@ -101,7 +101,7 @@ test('fairy star can be tried at level 4, saved at 5 outside the limit, then hid
 });
 test('fairy star has a real two-layer orbit and is static when motion is reduced',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});
- await boot(page,{stars:640,orbitStar:true,width:390,bg:'picnic',equipped:[item('star-brooch'),item('pet-hair')]});
+ await boot(page,{stars:1440,orbitStar:true,width:390,bg:'picnic',equipped:[item('star-brooch'),item('pet-hair')]});
  const sprite=page.locator('.monster .mbox .trk');
  const back=sprite.locator('.pet-orbit-back'),front=sprite.locator('.pet-orbit-front');
  await expect(front).toHaveCSS('animation-name','pet-star-route, pet-star-near');
@@ -120,6 +120,7 @@ test('fairy star has a real two-layer orbit and is static when motion is reduced
  expect(near[1][0]).not.toBe(far[1][0]);
  if(process.env.ORBIT_FRAMES){
   // Synthetic profile; sample the real CSS motion in the shipped app at 20 fps.
+  await page.locator('#tabs').evaluate(el=>{el.style.display='none';});
   await page.locator('.monster').scrollIntoViewIfNeeded();
   for(let i=0;i<112;i++){
    await phase(i*50);
@@ -131,7 +132,7 @@ test('fairy star has a real two-layer orbit and is static when motion is reduced
  await expect(back).toHaveCSS('opacity','0');await expect(front).toHaveCSS('opacity','1');
 });
 test('the fairy star does not orbit a sleeping monster',async({page})=>{
- await boot(page,{stars:640,orbitStar:true,hour:3});
+ await boot(page,{stars:1440,orbitStar:true,hour:3});
  await expect(page.locator('.monster svg.lying')).toBeVisible();
  await expect(page.locator('.monster .pet-orbit')).toHaveCount(0);
  expect((await read(page)).pet.orbitStar).toBe(true);

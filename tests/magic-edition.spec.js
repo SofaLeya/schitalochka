@@ -22,7 +22,7 @@ test('Сказочные фоны загружаются, сохраняются
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('tab', { name: 'Фон' }).click();
   const tiles = dialog.locator('[data-a=petBg], [data-a=petBgPick]');
-  expect(await tiles.count()).toBe(16);
+  expect(await tiles.count()).toBe(17);
   const clipped = await tiles.evaluateAll(nodes => nodes.filter(tile => {
     const label = tile.lastElementChild;
     const text = document.createRange();

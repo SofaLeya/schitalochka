@@ -203,6 +203,7 @@ const files = [
   'assets/magic/backgrounds/forest.webp',
   'assets/magic/backgrounds/kingdom.webp',
   'assets/magic/backgrounds/observatory.webp',
+  'assets/magic/backgrounds/cozy.webp',
   'assets/magic/backgrounds/starvalley.webp',
   'assets/magic/backgrounds/wizard.webp',
   'assets/magic/icons/about.webp',

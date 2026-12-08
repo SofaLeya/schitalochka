@@ -267,9 +267,7 @@ const AppUpdate = (() => {
 
   function openUpdatedPage(version, url) {
     if (keepDraft(version)) return;
-    state.installing = false;
-    state.web = { version, message: 'Обновление готово к установке.' };
-    render();
+    // Keep the loader and the duplicate-click guard until this page is replaced.
     if (url) location.replace(url.href);
     else location.reload();
   }

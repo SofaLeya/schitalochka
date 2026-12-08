@@ -453,3 +453,42 @@ for (const width of [320, 390]) {
     await expect(button).toBeEnabled();
   });
 }
+
+test('лоадер остаётся до открытия новой страницы и не даёт повторить обновление', async ({ page }) => {
+  await prepare(page);
+  await mockWeb(page);
+  await page.addInitScript(() => { delete Navigator.prototype.serviceWorker; });
+  await page.route('**/version.txt?*', route => route.fulfill({ body: NEXT }));
+  const nextHtml = (await fs.readFile(path.join(root, 'index.html'), 'utf8')).replace('__BUILD__', NEXT);
+  let requests = 0;
+  await page.addInitScript(() => {
+    window.addEventListener('beforeunload', () => {
+      const loader = document.querySelector('#app-update-notice .update-loader');
+      const action = document.querySelector('#app-update-notice .update-notice-action');
+      const button = action?.querySelector('button');
+      if (!button || !loader) return;
+      localStorage.setItem('test-update-handoff', JSON.stringify({
+        build: document.querySelector('meta[name=app-build]').content,
+        loader: !loader.hidden && loader.getBoundingClientRect().width > 0,
+        actionVisible: getComputedStyle(action).visibility !== 'hidden',
+        disabled: button.disabled,
+      }));
+      if (button.disabled) {
+        button.click();
+        void AppUpdate.installWeb();
+      }
+    });
+  });
+  await page.route('**/index.html?sch-refresh=*', route => {
+    requests++;
+    return route.fulfill({ contentType: 'text/html', body: nextHtml });
+  });
+  await page.goto('/index.html');
+  const banner = notice(page);
+  await banner.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+  await expect(banner).toBeHidden();
+  const handoff = await page.evaluate(() => JSON.parse(localStorage.getItem('test-update-handoff')));
+  expect(handoff).toEqual({ build: CURRENT, loader: true, actionVisible: false, disabled: true });
+  expect(requests).toBe(2);
+});

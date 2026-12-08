@@ -1,4 +1,4 @@
-/* Each row: neck x/y, fit scale, scarf tilt, tuft x/y, shape, highlight/shadow. */
+/* Each row: neck x/y, fit scale, cape tilt, tuft x/y, shape, highlight/shadow. */
 var GLOSSY_EARLY_FIT={
  fluff:[157,213,1.04,-9,153,75,'curl','#d4b8ff','#843ed2'],puff:[165,217,.91,8,157,96,'sweep','#ffb9e8','#dd479d'],
  slime:[152,226,.87,-8,158,76,'drop','#e6ff81','#62a22b'],rat:[166,174,.65,-12,140,91,'side','#eab8f0','#7e3a8b'],
@@ -10,6 +10,14 @@ var GLOSSY_EARLY_FIT={
  rozhastik:[112,211,.98,-10,137,109,'split','#ffcedc','#dc6790'],one_eye:[157,216,.98,-8,164,92,'sweep','#e1f3ff','#809dd5'],
  tonguey:[173,221,.76,9,134,116,'crest','#ffecd5','#ce9876'],puhlik:[166,217,.92,8,168,96,'curl','#e7c7ff','#9276ce'],
  rozhok:[157,219,1,7,164,112,'drop','#ebff9d','#8cb839'],ushastik:[157,209,.96,-5,151,121,'leaf','#e7ff96','#71b53e']
+};
+// Pin sits off-centre on a stable shoulder or side patch, away from the face.
+var GLOSSY_BROOCH_FIT={
+ fluff:[84,204,1.02,-13],puff:[88,206,1,-9],slime:[76,203,1.04,-10],rat:[174,184,.74,-14],
+ mouse:[130,203,.81,-9],frog:[85,190,.93,-10],duck:[119,207,.94,-12],cat:[177,214,.88,-10],
+ skel:[139,199,.77,-14],skelf:[142,204,.76,-10],straw:[94,221,.91,-11],cher:[218,232,.72,13],
+ octopus:[79,183,.94,-16],listik:[83,197,.95,-10],rozhastik:[106,206,.92,-13],one_eye:[218,204,.92,10],
+ tonguey:[187,222,.86,13],puhlik:[87,202,.97,-10],rozhok:[100,209,.95,-11],ushastik:[86,204,1,-8]
 };
 var GLOSSY_EARLY_HAIR={
  curl:['M-26 5 C-26-10-11-15-9-24 C-6-36 11-40 20-30 C28-20 18-11 9-16 C19-17 16-25 9-23 C2-22-3-10 5-6 C13-6 21-4 26 5 C9 13-11 12-26 5Z','M-16 2 Q-13-9-3-14 Q1-27 12-29'],
@@ -32,14 +40,11 @@ function glossyEarlyArt(kind,id,layer,u){
    var h=GLOSSY_EARLY_HAIR[f[6]];
    return grad('h',f[7],f[8],f[8])+p(h[0],paint('h'),f[8],2.2)+p(h[1],'none',f[7],2.3);
  }
- if(id==='neck-scarf'&&layer==='front'){
-   var side=kind==='octopus'||kind==='cher'||kind==='tonguey';
-   var fold=side?'<g transform="scale(.86) rotate(-8)">':'<g>';
-   return fold+grad('s','#d9ffed','#8adbbc','#4ead92')+
-     p('M-42-13 Q-15 2 6 0 Q28-1 42-11 C38 3 29 11 21 21 Q10 37-1 42 Q-7 45-14 40 Q-27 31-37 16 Q-43 5-42-13Z',paint('s'),'#428d78',2.2)+
-     p('M-40-10 Q-20 1 4 1 Q26 1 39-9 Q36 2 27 7 Q2 16-23 8 Q-35 3-40-10Z','#9ae1c5','',0)+
-     p('M-30 6 Q-25 16-16 20 M-23 22 Q-16 33-5 38 Q4 35 13 27','none','#defbed',1.8)+
-     p('M4 13l1.9 4.7 5 .4-3.8 3.2 1.2 5-4.3-2.7-4.3 2.7 1.2-5-3.8-3.2 5-.4Z','#fff2c2','#68a790',.85)+'</g>';
+ if(id==='star-brooch'&&layer==='front'){
+   return grad('gold','#fff6c1','#e9b65d','#9c6238')+grad('mint','#e9fff0','#84dec0','#3d9b8e')+
+     p('M0-20 L6.5-7.5 20-5.8 10.1 3.8 12.6 17.4 0 11.1-12.6 17.4-10.1 3.8-20-5.8-6.5-7.5Z',paint('gold'),'#785145',2.4)+
+     p('M0-13.4 L4.5-4.9 13.5-3.6 6.7 2.8 8.4 11.5 0 7.3-8.4 11.5-6.7 2.8-13.5-3.6-4.5-4.9Z',paint('mint'),'#9c815d',.9)+
+     p('M-3.7-5 Q-1.6-9 .7-9 M-10-2 L-6-2','none','#f8fff2',1.45);
  }
  if(id==='velvet-cape'&&layer==='back'){
    return '<g class="gl-cape-fold">'+grad('c','#a674dd','#5e2e8a','#301747')+p('M-31-17 C-62-27-91-18-105 12 Q-115 30-126 43 Q-101 56-77 43 Q-47 55-22 42 Q9 48 33 41 Q71 55 95 39 Q120 47 129 25 Q112 14 106-2 C94-25 55-28 32-17 Z',paint('c'),'#38204c',3)+p('M-39-13 Q-90-12-114 39 Q-105 42-99 39 Q-81 3-39-13Z M45-12 Q94-15 119 27 Q112 37 108 33 Q91 3 45-12Z','#c597f0','',0)+p('M-115 46Q-96 48-77 42m171-3Q118 43 124 29','none','#eab7b4',2)+'</g>';
@@ -51,6 +56,7 @@ function glossyEarlyArt(kind,id,layer,u){
 }
 function glossyEarlyFit(kind,id){
  var f=GLOSSY_EARLY_FIT[kind]||GLOSSY_EARLY_FIT.fluff,model=glossyFitModel(kind);
+ if(id==='star-brooch')return GLOSSY_BROOCH_FIT[kind]||GLOSSY_BROOCH_FIT.fluff;
  if(id==='pet-hair')return [f[4],f[5],model.hat[2],model.hat[3]];
  if(id==='velvet-cape'){
    if(kind==='octopus')return [154,183,1.03,0];
@@ -67,4 +73,4 @@ function glossyEarlyClothes(kind,it,layer){
  var spread=it.id==='velvet-cape'&&layer==='back'?(GLOSSY_CAPE_SPREAD[kind]||1):1,size=f[2]*(it.s==null?1:it.s);
  return '<g class="gl-acc gl-early gl-early-'+layer+'" data-acc="'+it.id+'"><g transform="scale('+GLOSSY_ACC_SCALE+')"><g data-fit="'+it.id+'" transform="translate('+n(f[0]+(it.x||0)*GLOSSY_ACC_INV)+' '+n(f[1]+(it.y||0)*GLOSSY_ACC_INV)+') rotate('+n(f[3]+(it.r||0))+') scale('+n(size*spread)+' '+n(size)+')">'+art+'</g></g></g>';
 }
-function glossyEarlyIcon(kind,id){var u='gl-early-'+(++glossyEarlyUID)+'-',art=glossyEarlyArt(kind,id,'back',u)+glossyEarlyArt(kind,id,'front',u),box=id==='velvet-cape'?'-120 -31 245 90':id==='pet-hair'?'-36 -45 72 65':'-47 -19 94 68';return art?'<svg viewBox="'+box+'" aria-hidden="true">'+art+'</svg>':''}
+function glossyEarlyIcon(kind,id){var u='gl-early-'+(++glossyEarlyUID)+'-',art=glossyEarlyArt(kind,id,'back',u)+glossyEarlyArt(kind,id,'front',u),box=id==='velvet-cape'?'-120 -31 245 90':id==='pet-hair'?'-36 -45 72 65':'-25 -25 50 50';return art?'<svg viewBox="'+box+'" aria-hidden="true">'+art+'</svg>':''}

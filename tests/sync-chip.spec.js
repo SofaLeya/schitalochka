@@ -44,7 +44,14 @@ for (const width of [320, 390]) {
     const heading = await header.locator('h1').boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(heading.x + heading.width);
     expect(box.x + box.width).toBeLessThanOrEqual(settingsBox.x);
-    expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(width);
+    expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(width - 6);
+    expect(settingsBox.width).toBeGreaterThanOrEqual(44);
+    const headingLines = await header.locator('h1').evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    });
+    expect(headingLines).toBe(1);
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(calls).toBe(1);
 

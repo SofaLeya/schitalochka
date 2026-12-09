@@ -123,3 +123,16 @@ test('неизвестный счёт не заменяет правила ча�
   await expect(page.locator('#toast')).toContainText('Ничего не изменилось');
   expect(await run(page,()=>JSON.stringify([S.rules,S.planPhase,S.potPlans,S.entries,S.recur]))).toBe(before);
 });
+
+test('предпросмотр этапов не показывает нехватку на отдельную раскладку',async({page})=>{
+  await setPhaseData(page);
+  await run(page,()=>{ S.incomes[0].amt=27000 });
+  const o=staged();
+  const baseline=await page.evaluate(o=>potTest('()=>{const d=preparePhasedPotRules('+JSON.stringify(o)+');const f=potUpcoming(null,null,null,true,d.rows,d.active,d.cfg,S.recur);return potPlanWarnings(f,r=>!!r.phaseLabel)}'),o);
+  expect(baseline).toContain('на раскладку');
+  const promise=importPhase(page,o),dlg=page.locator('.dlg[role=dialog]');
+  await expect(dlg).toContainText('Этапы · 3');
+  await expect(dlg).not.toContainText('на раскладку');
+  await dlg.getByRole('button',{name:'Не менять'}).click();
+  await promise;
+});

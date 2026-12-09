@@ -551,7 +551,7 @@ html.bigtext{zoom:1.14}
 }
 .dlg{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px 16px}
 .dlg .box{background:var(--surface);color:var(--ink);width:100%;max-width:380px;border-radius:20px;padding:20px 18px 14px;display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
-.dlg .msg{font-size:15px;line-height:1.4;white-space:pre-line}
+.dlg .msg{font-size:15px;line-height:1.4;white-space:pre-line;overflow-wrap:anywhere;max-height:60vh;overflow:auto}
 .dlg input{width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface2);color:var(--ink);font-size:16px;outline:none}
 .dlg input:focus{border-color:var(--accent)}
 .dlg .acts{display:flex;justify-content:flex-end;gap:8px}
@@ -2867,16 +2867,16 @@ function potAlready(row,acc,entries){
     return potTransfer(e,acc)&&(e.rule===id||e.payKey===row.key||(e.rule&&!potIsSmart(e.rule)&&S.rules.some(function(r){return r.id===e.rule&&+r.day===row.day&&ruleEntryForPeriod(e,r,row.ym)})));
   });
 }
-function potUpcoming(end,overrideAcc,override,includeManual){
+function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlans){
   var plans=Object.create(null),out={rows:[],goals:Object.create(null)};
-  Object.keys(S.potPlans||{}).forEach(function(a){var p=potPlan(a);if(p)plans[a]=p});
-  if(overrideAcc)plans[overrideAcc]=override;
+  Object.keys(draftPlans||S.potPlans||{}).forEach(function(a){var p=draftPlans?draftPlans[a]:potPlan(a);if(p)plans[a]=p});
+  if(overrideAcc){if(override)plans[overrideAcc]=override;else delete plans[overrideAcc]}
   var ids=Object.keys(plans);if(!ids.length&&!includeManual)return out;
   var baseEnd=iso(addDays(parse(T),62));
   end=end&&end>baseEnd?end:baseEnd;
   ids.forEach(function(a){var p=plans[a];if(p.kind!=='month'){var d=potNextDue(p);if(d>end)end=d}});
   end=planned(end.slice(0,7),31);
-  var entries=S.entries,rows=out.rows,seen=new Set(),from=T.slice(0,7),months=Math.min(120,ymDiff(from,end.slice(0,7))+1);
+  var rules=draftRules||S.rules,entries=S.entries,rows=out.rows,seen=new Set(),from=T.slice(0,7),months=Math.min(120,ymDiff(from,end.slice(0,7))+1);
   // One row per real income occurrence, even for same-day salaries and shifted nominal dates.
   for(var k=-1;k<months;k++){
     var ym=nextYM(from,k);
@@ -2914,16 +2914,17 @@ function potUpcoming(end,overrideAcc,override,includeManual){
     var group=row.day+'|'+row.ym,legacy=0,paid=0,carry=0,fixed=0;
     if(!lseen.has(group)){
       lseen.add(group);
-      S.rules.forEach(function(r){var p=plans[r.acc];if(+r.day===row.day&&(!p||row.date<p.since)&&ruleDateActive(r,row.date)&&!ruleDone(r,row.ym))legacy+=potCents(ruleCap(r))});
+      rules.forEach(function(r){var p=plans[r.acc];if(+r.day===row.day&&(!p||row.date<p.since)&&ruleDateActive(r,row.date)&&!ruleDone(r,row.ym))legacy+=potCents(ruleCap(r))});
     }
     if(row.actual)entries.forEach(function(e){if(e.type==='t'&&e.payKey===row.key&&e.from===row.account&&!e.demo&&!e.hist&&!e.skip&&!e.nobal&&isLiveId(e.from)&&!isLiveId(e.to))paid+=potCents(e.amt)});
     carryRows.forEach(function(x){if(x.date===row.date&&(x.c.toPayKey===row.key||(!x.c.toPayKey||x.c.toPayKey===rulePayKey(row.day,row.ym))&&i===dateLast[row.date])){carry+=potCents(x.c.amt);(row.carryItems||(row.carryItems=[])).push(x.c)}});
-    if(includeManual)row.manualCents=legacy+carry;
+    if(includeManual){row.manualCents=legacy+carry;row.shortCents=Math.max(0,legacy+paid+carry-row.gross)}
     row.room=Math.max(0,row.gross-legacy-paid-carry);
     if(i===dateLast[row.date]){
       var next=rows[i+1]&&rows[i+1].date;
       while(bi<bills.length&&(!next||bills[bi].date<next)){fixed+=bills[bi].amt;bi++}
       for(var f=dateFirst[row.date];f<=i&&fixed>0;f++){var debit=Math.min(fixed,rows[f].room);rows[f].room-=debit;fixed-=debit}
+      if(includeManual)row.billShortCents=fixed;
     }
   });
   // Earlier due dates get priority. Monthly goals are totals across all payouts, not per payday.
@@ -7606,6 +7607,37 @@ function potWizardManualForm(){
     '<p class="fine" id="f_err" style="color:var(--out)" hidden></p>'+
     '<div class="btns"><button type="button" class="btn ghost" data-a="potWizardBack">'+(sh.origin==='screen'?'Сменить способ':'Назад')+'</button><button type="submit" class="btn">Посмотреть итог</button></div></form>');
 }
+/* Preview only: compare the payout's remaining cash to the pre-edit daily plan.
+   Same-date income shares a spending interval, and intentional all-to-pots
+   payouts do not supply a new interval. Never use a preview to write rules. */
+function potPlanWarnings(data,affected){
+  var rows=data.rows,limit=dayLimit(),out=[],dates=Object.create(null),order=[];
+  rows.forEach(function(r){
+    var d=dates[r.date];
+    if(!d){d=dates[r.date]={life:0,hasLife:false,touched:false,billShort:0,items:[]};order.push(r.date)}
+    d.items.push(r);
+    d.billShort+=r.billShortCents||0;
+    if(r.pref.mode!=='all'){d.hasLife=true;d.life+=r.room}
+    if(affected(r))d.touched=true;
+  });
+  // Show the first occurrence of each kind; later cycles are not guarantees.
+  var failure=order.find(function(date){var d=dates[date];return d.touched&&(d.billShort>0||d.items.some(function(r){return r.shortCents>0}))});
+  if(failure){
+    var d=dates[failure],errors=d.items.filter(function(r){return r.shortCents>0});
+    errors.forEach(function(r){
+      out.push('<b>'+esc(r.name)+' · '+potLongDate(r.date)+': не хватит '+money(r.shortCents/100)+' на раскладку</b>');
+    });
+    if(d.billShort>0)out.push('<b>'+potLongDate(failure)+': после раскладки не хватит '+money(d.billShort/100)+' на обязательные платежи</b>');
+  }
+  var life=order.filter(function(date){return dates[date].hasLife});
+  for(var i=0;i<life.length-1;i++){
+    var date=life[i],until=life[i+1],d=dates[date],days=diffDays(date,until);
+    if(date===failure||!d.touched||!(limit>0)||!(days>0)||d.life>=potCents(limit*days))continue;
+    out.push('<b>На жизнь меньше дневного плана</b><span>'+potLongDate(date)+': до следующей выплаты на жизнь '+days+' '+plw(days,'день','дня','дней')+'. Останется '+money(d.life/100)+' (~'+money(d.life/100/days)+' в день при плане '+money(limit)+' в день).</span>');
+    break;
+  }
+  return out.length?'<div class="note warn pot-plan-warning" role="status">'+out.join('')+'<span>Это прогноз по выплатам, без остатка на счетах. Приложение не изменит суммы само.</span></div>':'';
+}
 function potWizardManualReview(){
   potWizardRead();
   var old=potManualRules(sh.id),p=potPlan(sh.id),id=sh.id;
@@ -7632,13 +7664,18 @@ function potWizardManualReview(){
   sh.rows=rows;sh.review=true;
   // Refuse to overwrite edits made elsewhere while the preview was open.
   sh.before=JSON.stringify({rules:old,plan:p});
+  var candidate=potWizardRulesAfter(id,rows,old,p,true);
+  var forecast=potUpcoming(null,id,null,true,candidate);
+  var warning=potPlanWarnings(forecast,function(r){
+    return candidate.some(function(x){return x.acc===id&&+x.day===r.day&&ruleDateActive(x,r.date)&&!ruleDone(x,r.ym)&&ruleCap(x)>0});
+  });
   openSheet('<h3>Проверь пополнение</h3><p class="fine">'+esc(accName(accById(id)))+'</p>'+
     (cards?'<div class="card pot-current-rules"><div class="list">'+cards+'</div><b>Всего за месяц: '+potWizardTotal(rows)+'</b><p class="fine">Сумма по всем строкам. Строки с условиями действуют только когда условия выполнены.</p></div>':'<p class="fine">Ручное пополнение будет выключено.</p>')+
     (p?'<div class="note info"><b>Новый режим заменит расчёт по цели</b><span>Одновременно будет действовать только один режим.</span></div>':'')+
     (removed?'<p class="fine">Правил больше не будет в новых выплатах: '+removed+'. Уже разложенное останется.</p>':'')+
     '<p class="fine">Уже разложенные выплаты не повторятся. Другие копилки и история переводов не изменятся.</p>'+
-    '<div class="btns"><button type="button" class="btn ghost" data-a="potWizardManualBack">Назад</button>'+
-    '<button type="button" class="btn" data-a="potWizardManualSave">Сохранить пополнение</button></div>');
+    warning+'<div class="btns"><button type="button" class="btn '+(warning?'':'ghost')+'" data-a="potWizardManualBack">'+(warning?'Поправить суммы':'Назад')+'</button>'+
+    '<button type="button" class="btn '+(warning?'ghost':'')+'" data-a="potWizardManualSave">'+(warning?'Сохранить как есть':'Сохранить пополнение')+'</button></div>');
 }
 function potWizardRuleStart(id,day,previous){
   var first=T,ym=T.slice(0,7);
@@ -7655,24 +7692,28 @@ function potWizardRuleStart(id,day,previous){
   });
   return first;
 }
+function potWizardRulesAfter(id,draft,old,p,preview){
+  var keep=new Map(),add=[],a=accById(id);
+  draft.forEach(function(r,i){
+    var before=old.find(function(o){return o.id===r.id});
+    var prev=before&&+before.day===+r.day?before:null;
+    var x=prev?Object.assign({},prev):{id:preview?'draft:'+i:uid(),acc:id,name:a.name,day:+r.day,startsAt:potWizardRuleStart(id,+r.day,before)};
+    if(prev&&p){var start=potWizardRuleStart(id,+r.day,prev);if(start>T)x.startsAt=start}
+    x.amt=potWizardMoney(r.amt);if(r.after)x.after=r.after;else delete x.after;
+    if(r.stop)x.stop=1;else delete x.stop;
+    if(prev)keep.set(prev.id,x);else add.push(x);
+  });
+  var retired=new Set(old.map(function(r){return r.id}));
+  return S.rules.map(function(r){return keep.get(r.id)||(retired.has(r.id)?Object.assign({},r,{retiredAt:T}):r)}).concat(add);
+}
 function potWizardManualSave(){
   if(!sh||!sh.potManual||!sh.review||!potSupported(accById(sh.id)))return;
-  var id=sh.id,a=accById(id),old=potManualRules(id),p=potPlan(id);
+  var id=sh.id,old=potManualRules(id),p=potPlan(id);
   if(sh.before!==JSON.stringify({rules:old,plan:p})){
     toast('Правила изменились. Открой настройки копилки ещё раз.',true);potWizardMode(id,sh.origin);return;
   }
   var snap=JSON.stringify(S),draft=sh.rows.slice(),origin=sh.origin;
-  var keep=new Set();
-  draft.forEach(function(r){
-    var before=old.find(function(o){return o.id===r.id});
-    var prev=before&&+before.day===+r.day?before:null;
-    var x=prev||{id:uid(),acc:id,name:a.name,day:+r.day,startsAt:potWizardRuleStart(id,+r.day,before)};
-    if(prev&&p){var start=potWizardRuleStart(id,+r.day,prev);if(start>T)x.startsAt=start}
-    x.amt=potWizardMoney(r.amt);if(r.after)x.after=r.after;else delete x.after;
-    if(r.stop)x.stop=1;else delete x.stop;
-    if(!prev)S.rules.push(x);keep.add(x.id);
-  });
-  old.forEach(function(r){if(!keep.has(r.id))r.retiredAt=T});
+  S.rules=potWizardRulesAfter(id,draft,old,p,false);
   if(p)S.potPlans[id]=Object.assign({},p,{disabled:true});
   if(!S.planFrom&&draft.length)S.planFrom=T;
   save();render();
@@ -7722,11 +7763,13 @@ function potPlanPreview(){
   if(p.kind==='bill'&&(!POT_FREQ[p.freq]||!potDate(p.due)||p.due<T||p.due>potDateMax()))return showErr('Укажи дату ближайшей оплаты от сегодня до '+potLongDate(potDateMax())+'.');
   var old=potPlan(sh.id),fresh=sh.candidate={kind:p.kind,amt:Math.round(amt*100)/100,since:old?old.since:T};
   if(p.kind==='bill'){fresh.due=old&&old.kind==='bill'&&old.freq===p.freq&&potNextDue(old)===p.due?old.due:p.due;fresh.freq=p.freq}
-  var a=accById(sh.id),data=potUpcoming(null,sh.id,fresh),g=data.goals[sh.id],bill=fresh.kind==='bill';
+  var a=accById(sh.id),data=potUpcoming(null,sh.id,fresh,true),g=data.goals[sh.id],bill=fresh.kind==='bill';
   var replacing=!old&&potManualRules(a.id).length>0;
   var next=data.rows[0],slice=data.rows.slice(1).filter(function(r){return r.date<=(g&&g.date||T)||r.items.some(function(i){return i.acc===a.id})}).slice(0,52);
   function amtAt(r){return r.items.filter(function(i){return i.acc===a.id}).reduce(function(s,i){return s+i.amt},0)}
   function leftAt(r){return money(r.pref.mode==='all'?0:r.room/100)}
+  var warning=potPlanWarnings(data,function(r){return amtAt(r)>0||g&&g.gap>0&&r.date<=g.date});
+  var caution=!!(warning||g&&(g.gap>0||g.warn));
   var period=g&&(bill?'к '+potLongDate(g.date):'до конца '+MONTHS_P[+g.date.slice(5,7)-1]);
   var good=g&&(g.gap>0?'Не хватит '+money(g.gap)+' '+period:bill?'К оплате хватит · '+potLongDate(g.date):'Месячный план сходится');
   openSheet('<h3>Что получится</h3><p class="fine">'+esc(a.name+' · '+potPlanText(fresh))+'</p>'+
@@ -7734,7 +7777,7 @@ function potPlanPreview(){
     (g?'<div class="note '+(g.gap?'warn':'info')+'" role="status"><b>'+good+'</b><span>'+(!g.gap&&g.warn?'Дальше может не хватить '+money(g.warn.gap)+' к '+potLongDate(g.warn.date)+'.':'Суммы уточнятся, если изменятся выплаты или остаток копилки.')+'</span></div>':'')+
     (slice.length?'<details class="fold"><summary>Посмотреть следующие выплаты</summary><div class="list">'+slice.map(function(r){return '<div class="row"><div class="grow">'+potLongDate(r.date)+'<div class="s">'+esc(r.name)+'</div></div><strong>'+money(amtAt(r))+'</strong></div>'}).join('')+'</div></details>':'')+
     (replacing?'<div class="note info"><b>У этой копилки есть ручные правила</b><span>После подтверждения они перестанут действовать для новых выплат. Уже разложенное и другие правила не изменятся.</span></div>':'')+
-    '<div class="btns"><button class="btn ghost" data-a="potPlanBack">Назад</button><button class="btn" data-a="potPlanSave">'+(replacing?'Заменить правила этой копилки':'Сохранить план')+'</button></div>');
+    warning+'<div class="btns"><button class="btn '+(caution?'':'ghost')+'" data-a="potPlanBack">'+(caution?'Поправить суммы':'Назад')+'</button><button class="btn '+(caution?'ghost':'')+'" data-a="potPlanSave">'+(caution?'Сохранить как есть':replacing?'Заменить правила этой копилки':'Сохранить план')+'</button></div>');
 }
 
 // Fold savings settings in place: rebuilding the screen closes the outer disclosure and clamps scroll.
@@ -8515,7 +8558,7 @@ function viewPlan(){
    fcard('inc','💰 Доходы',money(iTot)+' в месяц',S.incomes.filter(function(r){return !r.sourceParent&&!incomeSourceArchived(r)}).length?S.incomes.filter(function(r){return !r.sourceParent&&!incomeSourceArchived(r)}).length+' '+plw(S.incomes.filter(function(r){return !r.sourceParent&&!incomeSourceArchived(r)}).length,'поступление','поступления','поступлений'):'пока нет',
      (S.incomes.some(function(r){return !r.sourceParent&&!incomeSourceArchived(r)})?S.incomes.filter(function(r){return !r.sourceParent&&!incomeSourceArchived(r)}).map(function(r){return r.source?sourcePlanRow(r,ym):planRow('i',r,ym,1)}).join(''):'<p class="empty">Добавь дату следующего дохода. Это прогноз, а не деньги на счёте.</p>'),'<button class="btn ghost" data-a="newPlan" data-k="i">Добавить доход</button>')+
    planMore(rulesCard('rulesOnly')+climCard()+rareCard+rulesCard('factOnly')+
-   fcard('plfile','Загрузить готовый бюджет',null,'загрузить JSON или таблицу Excel','<p class="fine">JSON для обновления доходов или таблица Excel по шаблону: листы «Доходы», «Платежи», «Накопления», «Долги» (можно заполнить только нужные). Заменится только то, что есть в файле; записи и остатки копилок не меняются. <button type="button" class="fine" style="text-decoration:underline" data-a="xlTpl">Скачать шаблон</button></p><button type="button" data-a="choosePlanFile" class="btn ghost sm" style="align-self:flex-start">Выбрать файл плана</button><details class="f" style="margin-top:8px"><summary class="fine">Или вставить JSON текстом</summary><textarea class="f" id="pl_text" rows="4" placeholder="Вставь содержимое JSON-файла"></textarea><button type="button" data-a="pastePlanJson" class="btn ghost sm">Загрузить JSON</button></details><p class="fine" id="pl_msg" hidden></p>'));
+   fcard('plfile','Загрузить готовый бюджет',null,'загрузить JSON или таблицу Excel','<p class="fine">JSON для обновления доходов или пополнений копилок, либо таблица Excel по шаблону: листы «Доходы», «Платежи», «Накопления», «Долги» (можно заполнить только нужные). Заменится только то, что есть в файле; записи и остатки копилок не меняются. <button type="button" class="fine" style="text-decoration:underline" data-a="xlTpl">Скачать шаблон</button></p><button type="button" data-a="choosePlanFile" class="btn ghost sm" style="align-self:flex-start">Выбрать файл плана</button><details class="f" style="margin-top:8px"><summary class="fine">Или вставить JSON текстом</summary><textarea class="f" id="pl_text" rows="4" placeholder="Вставь содержимое JSON-файла"></textarea><button type="button" data-a="pastePlanJson" class="btn ghost sm">Загрузить JSON</button></details><p class="fine" id="pl_msg" hidden></p>'));
 }
 
 /* «План → Платежи»: редко нужное прячем в один свёрнутый блок; сверху короткая строка, что там уже настроено */
@@ -10846,7 +10889,7 @@ function settingsSheet(){
      (
       det('Траты из таблицы','<p class="fine" style="margin:0">Своя таблица Excel (.xlsx, .xls) или CSV: нужны хотя бы дата и сумма. Покажу, что получилось, и дам всё проверить перед добавлением.</p><input id="s_xl" type="file" accept=".xlsx,.xls,.csv,.txt"><p class="fine" id="s_xlmsg" hidden></p>')+
       det('Выписка из банка','<p class="fine" style="margin:0">PDF из приложения банка: Альфа, Сбер, ВТБ, ОТП, Т-Банк. Можно несколько файлов. Перед добавлением покажу всё на проверку.</p><input id="s_bk" type="file" accept="application/pdf,.pdf" multiple><p class="fine" id="s_bkmsg" hidden></p>')+
-      det('Загрузить готовый бюджет','<p class="fine" style="margin:0">Таблица Excel по шаблону (листы «Доходы», «Платежи», «Накопления», «Долги») или файл плана. Заменит только то, что есть в файле; записи и остатки копилок не тронет. Включит режим «Планирование». <button type="button" class="fine" style="text-decoration:underline" data-a="xlTpl">Скачать шаблон</button></p><button type="button" data-a="choosePlanFile" class="btn ghost sm" style="align-self:flex-start">Выбрать файл плана</button><details class="f" style="margin-top:8px"><summary class="fine">Или вставить JSON текстом</summary><textarea class="f" id="pl_text" rows="4" placeholder="Вставь содержимое JSON-файла"></textarea><button type="button" data-a="pastePlanJson" class="btn ghost sm">Загрузить JSON</button></details><p class="fine" id="pl_msg" hidden></p>')+
+      det('Загрузить готовый бюджет','<p class="fine" style="margin:0">Таблица Excel по шаблону (листы «Доходы», «Платежи», «Накопления», «Долги») или JSON с планом либо пополнениями копилок. Заменит только то, что есть в файле; записи и остатки копилок не тронет. Включит режим «Планирование». <button type="button" class="fine" style="text-decoration:underline" data-a="xlTpl">Скачать шаблон</button></p><button type="button" data-a="choosePlanFile" class="btn ghost sm" style="align-self:flex-start">Выбрать файл плана</button><details class="f" style="margin-top:8px"><summary class="fine">Или вставить JSON текстом</summary><textarea class="f" id="pl_text" rows="4" placeholder="Вставь содержимое JSON-файла"></textarea><button type="button" data-a="pastePlanJson" class="btn ghost sm">Загрузить JSON</button></details><p class="fine" id="pl_msg" hidden></p>')+
       det('Записи из текста','<p class="fine" style="margin:0">Для данных из другого приложения (см. «Как пользоваться»). Дописывает к текущим, дублей не будет.</p><input id="s_afile" type="file" accept="*/*"><textarea id="s_add" placeholder="Или вставь текст сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="addRecs">Добавить</button></div><p class="fine" id="s_amsg" hidden></p>'))+'<div class="btns"><button class="btn ghost" data-a="csvOpen">CSV</button><button class="btn ghost" data-a="export">Для ИИ</button></div>');
    section('help','Помощь','',
      '<button type="button" class="btn ghost" data-a="help">Как пользоваться</button>'+(tileBridge()?det('📱 Быстрый ввод на Android',androidQuickHtml(),'плитка «Новая трата»'):''));
@@ -11357,6 +11400,10 @@ document.addEventListener('click',function(ev){
   
   else if(a==='potPlanOpen'){potPlanOpen(id)}
   else if(a==='potWizardPick'){potWizardPick()}
+  else if(a==='potImportStage'&&sh&&sh.potImportStages){
+    try{Promise.resolve(confirmPotRulesUpdate(potRulesImportStage(sh.potImportStages,+v))).catch(planImportError)}
+    catch(e){planImportError(e)}
+  }
   else if(a==='potOverviewEdit'&&potSupported(accById(id))){
     if(potPlan(id))potPlanOpen(id,'screen');
     else{sh={id:id,origin:'screen'};potWizardDraft()}
@@ -12128,7 +12175,109 @@ document.addEventListener('change',function(ev){
 });
 function planImportMessage(msg,bad){var el=document.getElementById('pl_msg');if(el){el.textContent=msg;el.hidden=false}if(bad)toast(msg,true)}
 function planImportError(e){planImportMessage(e&&e.message==='notplan'?'Это не файл плана. Резервную копию загружай через «Резервная копия».':e&&e.message==='nosheets'?'Не найдены листы плана.':'Не удалось загрузить файл: '+(e&&e.message||'проверь формат'),true)}
+function isPotRulesUpdate(o){return o&&o.app==='schitalochka-pot-rules'&&o.v===1}
+function preparePotRulesUpdate(o){
+  if(!isPotRulesUpdate(o)||!Array.isArray(o.changes)||!o.changes.length||o.changes.length>80||o.currency!==baseCur())throw Error('Проверь формат и валюту файла пополнений.');
+  var rows=(S.rules||[]).slice(),plans=Object.assign(Object.create(null),S.potPlans||{}),preview=[],seen=new Set(),modes=new Map(),edges=[],days=new Set(),smartChanged=new Set();
+  var activePlans=Object.create(null);
+  Object.keys(plans).forEach(function(id){var p=potPlan(id);if(p)activePlans[id]=p});
+  var own=function(x,k){return Object.prototype.hasOwnProperty.call(x,k)};
+  function account(name,aliases){
+    if(typeof name!=='string'||!name.trim()||name.length>100||aliases&&(!Array.isArray(aliases)||aliases.length>8||aliases.some(function(n){return typeof n!=='string'||!n.trim()||n.length>100})))throw Error('Некорректное имя счёта в файле.');
+    var names=[name].concat(aliases||[]).map(norm);
+    var found=activeAccounts().filter(function(a){return (a.type==='save'||a.type==='debt')&&!isFx(a)&&names.indexOf(norm(a.name))>=0});
+    if(found.length!==1)throw Error(found.length?'Несколько счетов подходят под «'+name+'». Ничего не изменилось.':'Не найден счёт «'+name+'». Ничего не изменилось.');
+    return found[0];
+  }
+  o.changes.forEach(function(r){
+    if(!r||typeof r!=='object'||!['payout','month','bill'].includes(r.kind)||!Number.isFinite(r.amount)||r.amount<.01||r.amount>1e9)throw Error('Проверь суммы и типы пополнений в файле.');
+    var a=account(r.account,r.aliases),manual=r.kind==='payout',key=a.id+'|'+(manual?r.day:'plan'),mode=manual?'manual':'smart';
+    if(seen.has(key)||modes.has(a.id)&&modes.get(a.id)!==mode)throw Error('В файле есть несовместимые или повторяющиеся правила для «'+a.name+'».');
+    seen.add(key);modes.set(a.id,mode);
+    var amt=Math.round(r.amount*100)/100,oldPlan=potPlan(a.id);
+    if(!manual){
+      if(!potSupported(a)||r.kind==='bill'&&(!own(POT_FREQ,r.freq)||!potDate(r.due)||r.due<T||r.due>potDateMax()))throw Error('Проверь счёт, период и ближайшую дату оплаты для «'+a.name+'».');
+      var p={kind:r.kind,amt:amt,since:oldPlan?oldPlan.since:T};
+      if(r.kind==='bill'){p.freq=r.freq;p.due=oldPlan&&oldPlan.kind==='bill'&&oldPlan.freq===r.freq&&potNextDue(oldPlan)===r.due?oldPlan.due:r.due}
+      if(oldPlan&&['kind','amt','since','freq','due'].every(function(k){return p[k]===oldPlan[k]}))return;
+      plans[a.id]=activePlans[a.id]=p;smartChanged.add(a.id);
+      preview.push(a.name+': '+(oldPlan?potPlanText(oldPlan)+' → ':'')+potPlanText(p)+
+        (!oldPlan&&potManualRules(a.id).length?' (новый план вместо будущих ручных пополнений)':''));
+      return;
+    }
+    if(!Number.isInteger(r.day)||r.day<1||r.day>31||own(r,'stop')&&typeof r.stop!=='boolean')throw Error('Проверь день выплаты и условия для «'+a.name+'».');
+    if(oldPlan)throw Error('В «'+a.name+'» уже настроен расчёт по цели. Чтобы импортировать суммы по дням, сначала смени способ в самой копилке.');
+    var hits=rows.filter(function(x){return x.acc===a.id&&+x.day===r.day&&!x.retiredAt});
+    if(hits.length>1)throw Error('В «'+a.name+'» несколько правил на '+r.day+'-е. Импорт не может выбрать вместо тебя.');
+    var prior=hits[0],x=prior?Object.assign({},prior):{acc:a.id,day:r.day,name:a.name,startsAt:potWizardRuleStart(a.id,r.day,null)};
+    x.amt=amt;
+    if(own(r,'after')){
+      if(r.after===null)delete x.after;
+      else x.after=account(r.after,r.afterAliases).id;
+      if(x.after===a.id)throw Error('Копилка не может ждать саму себя.');
+    }
+    if(own(r,'stop')){if(r.stop&&a.type==='save'&&!(a.goal>0))throw Error('Сначала задай цель в копилке «'+a.name+'».');if(r.stop)x.stop=1;else delete x.stop}
+    if(x.after&&(!prior||prior.after!==x.after))edges.push(x);
+    if(prior&&JSON.stringify(x)===JSON.stringify(prior))return;
+    if(prior)rows[rows.indexOf(prior)]=x;else rows.push(x);
+    days.add(r.day);
+    preview.push(a.name+', '+r.day+'-го: '+(prior?money(prior.amt)+' → ':'')+money(amt)+(ruleCond(x)?' · '+ruleCond(x):''));
+  });
+  edges.forEach(function(x){
+    var visited=new Set();
+    function reaches(id){
+      if(id===x.acc)return true;
+      if(visited.has(id))return false;
+      visited.add(id);
+      return rows.some(function(r){return r.acc===id&&r.after&&!r.retiredAt&&(!plans[id]||plans[id].disabled)&&reaches(r.after)});
+    }
+    if(reaches(x.after))throw Error('Копилки ждут друг друга. Проверь условия в файле.');
+  });
+  return {rows:rows,plans:plans,activePlans:activePlans,preview:preview,days:days,smartChanged:smartChanged};
+}
+function potRulesImportStage(o,k){
+  var x=o.stages[k],c=o.milestones;
+  if(!x||!c||typeof c.goalAccount!=='string'||typeof c.debtAccount!=='string'||!(Number.isFinite(c.goal)&&c.goal>0))throw Error('Проверь этапы и цель в файле пополнений.');
+  function milestone(name,type){
+    var a=activeAccounts().filter(function(a){return a.type===type&&!isFx(a)&&norm(a.name)===norm(name)});
+    if(a.length!==1)throw Error('Для этого плана нужен один счёт «'+name+'» подходящего типа.');
+    return a[0];
+  }
+  var goal=milestone(c.goalAccount,'save'),debt=milestone(c.debtAccount,'debt');
+  if(+goal.goal!==c.goal)throw Error('Цель «'+goal.name+'» в приложении должна быть '+money(c.goal)+'. Импорт её не меняет.');
+  var stage=!accReach(goal,accBal(goal))?0:accReach(debt,accBal(debt))?2:1;
+  if(stage!==k)throw Error('По остаткам сейчас подходит этап «'+o.stages[stage].label+'», а не выбранный. Ничего не изменилось.');
+  return {app:o.app,v:o.v,currency:o.currency,changes:x.changes};
+}
+function openPotRulesStages(o){
+  if(!Array.isArray(o.stages)||o.stages.length!==3||o.stages.some(function(x){return !x||typeof x.label!=='string'||!x.label.trim()||x.label.length>90||!Array.isArray(x.changes)}))throw Error('Проверь этапы в файле пополнений.');
+  sh={potImportStages:o};
+  openSheet('<h3>Какой этап плана загрузить?</h3><p class="fine">Приложение проверит цели и остатки, а потом покажет изменения. Когда перейдёшь на следующий этап, открой тот же файл ещё раз.</p>'+
+    o.stages.map(function(x,i){return '<button type="button" class="btn ghost" data-a="potImportStage" data-v="'+i+'">'+esc(x.label)+'</button>'}).join('')+
+    '<button type="button" class="btn ghost" data-a="close">Отмена</button>');
+}
+function confirmPotRulesUpdate(o){
+  var draft=preparePotRulesUpdate(o);
+  if(!draft.preview.length){planImportMessage('Такие пополнения уже настроены. Ничего не изменилось.',false);return}
+  var snapshot=JSON.stringify([T,S.accounts,S.rules,S.potPlans,S.entries,S.cur]);
+  var forecast=potUpcoming(null,null,null,true,draft.rows.map(function(r,i){return r.id?r:Object.assign({id:'draft-import:'+i},r)}),draft.activePlans);
+  var warning=potPlanWarnings(forecast,function(r){return draft.days.has(r.day)||r.items.some(function(i){return draft.smartChanged.has(i.acc)})});
+  var div=document.createElement('div');div.innerHTML=warning;
+  var issues=Array.from(div.querySelectorAll('.pot-plan-warning > *')).map(function(x){return x.textContent});
+  draft.smartChanged.forEach(function(id){var g=forecast.goals[id];if(g&&g.gap>0)issues.unshift('К '+potLongDate(g.date)+' не хватит '+money(g.gap)+' на «'+accName(accById(id))+'».')});
+  var summary='Пополнения из файла\n\n'+(issues.length?issues.join('\n')+'\n\n':'')+draft.preview.join('\n')+'\n\nОперации, остатки, доходы и правила вне списка не изменятся.';
+  return uiConfirm(summary,issues.length?'Сохранить как есть':'Применить','Не менять').then(function(ok){
+    if(!ok){planImportMessage('Загрузка отменена.',false);return}
+    if(snapshot!==JSON.stringify([T,S.accounts,S.rules,S.potPlans,S.entries,S.cur]))throw Error('Данные изменились во время просмотра. Открой файл ещё раз.');
+    var valid=preparePotRulesUpdate(o);
+    snapTake('pre',true);
+    S.rules=valid.rows.map(function(r){return r.id?r:Object.assign({id:uid()},r)});
+    S.potPlans=valid.plans;
+    save();closeSheet();render();toast('Пополнения обновлены. Остальные данные сохранены.');
+  });
+}
 function confirmPlanImport(o){
+ if(isPotRulesUpdate(o))return o.stages?openPotRulesStages(o):confirmPotRulesUpdate(o);
  if(!isPlanFile(o))throw Error('notplan');
  var msg,yes='Заменить';
  if(isIncomeUpdate(o)){prepareIncomeUpdate(o);msg='Обновить только '+o.sources.length+' источника дохода? Операции, остатки, платежи и правила раскладки останутся как есть.';yes='Обновить'}

@@ -1276,6 +1276,7 @@ button[data-a=petPick][aria-busy=true]::before{
 .card.monster:not(.big) .mt .bub::before{content:'';position:absolute;left:-5px;top:10px;width:10px;height:10px;transform:rotate(45deg);background:inherit}
 .monster-panel{display:flex;flex-direction:column;gap:6px;min-width:0}
 .monster-panel>.prog{background-color:var(--surface);padding:6px 8px}
+.plan-payout-home .fine,.plan-payout-home .note{margin:0}.plan-payout-figures{margin:2px 0;display:grid;gap:7px}.plan-payout-figures>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline}.plan-payout-figures dt{font-size:13px;color:var(--muted)}.plan-payout-figures dd{margin:0;text-align:right;font-size:15px;font-weight:800;max-width:44vw;overflow-wrap:anywhere}.plan-payout-figures>div:last-child{padding-top:7px;border-top:1px solid var(--line)}.plan-payout-figures>div:last-child dt,.plan-payout-figures>div:last-child dd{color:var(--ink);font-weight:800}.plan-payout-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.plan-payout-shortcuts .btn{min-height:44px;padding-inline:5px}.plan-import-done{display:flex;align-items:center;gap:8px}.plan-import-done .btn{min-width:44px;min-height:44px}
 .ux-plan-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .ux-plan-nav button{min-width:0;overflow-wrap:anywhere}
 @media (max-width:360px) and (max-height:568px){
@@ -2952,12 +2953,13 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
     }
     if(row.actual)entries.forEach(function(e){if(e.type==='t'&&e.payKey===row.key&&e.from===row.account&&!e.demo&&!e.hist&&!e.skip&&!e.nobal&&isLiveId(e.from)&&!isLiveId(e.to))paid+=potCents(e.amt)});
     carryRows.forEach(function(x){if(x.date===row.date&&(x.c.toPayKey===row.key||(!x.c.toPayKey||x.c.toPayKey===rulePayKey(row.day,row.ym))&&i===dateLast[row.date])){carry+=potCents(x.c.amt);(row.carryItems||(row.carryItems=[])).push(x.c)}});
-    if(includeManual){row.manualCents=legacy+carry;row.shortCents=Math.max(0,legacy+paid+carry-row.gross)}
+    if(includeManual){row.manualCents=legacy+carry;row.paidCents=paid;row.shortCents=Math.max(0,legacy+paid+carry-row.gross)}
     row.room=Math.max(0,row.gross-legacy-paid-carry);
     if(i===dateLast[row.date]){
       var next=rows[i+1]&&rows[i+1].date;
       while(bi<bills.length&&(!next||bills[bi].date<next)){fixed+=bills[bi].amt;bi++}
-      for(var f=dateFirst[row.date];f<=i&&fixed>0;f++){var debit=Math.min(fixed,rows[f].room);rows[f].room-=debit;fixed-=debit}
+      if(includeManual)row.billsCents=fixed;
+      for(var f=dateFirst[row.date];f<=i&&fixed>0;f++){var debit=Math.min(fixed,rows[f].room);rows[f].room-=debit;fixed-=debit;if(includeManual)rows[f].billsFundedCents=debit}
       if(includeManual)row.billShortCents=fixed;
     }
   });
@@ -8632,6 +8634,56 @@ function viewVacationsTab(){
     '<section class="card"><h2>Остатки дней</h2>'+vacYearSegHtml(year,'vacYear')+bal+'</section>'+
     '<section class="card"><h2>Периоды отдыха</h2>'+list+summary+'</section></div>';
 }
+var planImportDone=null;
+function planNearestPayday(){
+  var forecast=potUpcoming(null,null,null,true),rows=forecast.rows;
+  var first=rows.find(function(r){return !r.actual});
+  if(!first)return null;
+  var same=rows.filter(function(r){return r.date===first.date});
+  var next=rows.find(function(r){return r.date>first.date});
+  var result={date:first.date,next:next&&next.date,names:[],gross:0,bills:0,setAside:0,life:0,short:0,all:0,arrived:0};
+  same.forEach(function(r){
+    if(result.names.indexOf(r.name)<0)result.names.push(r.name);
+    result.gross+=r.gross;
+    if(r.actual)result.arrived+=r.gross;
+    result.bills+=r.billsCents||0;
+    var set=(r.manualCents||0)+(r.paidCents||0)+r.items.reduce(function(s,i){return s+potCents(i.amt)},0);
+    if(r.pref.mode==='all')result.all++;
+    result.setAside+=r.pref.mode==='all'?Math.max(set,r.gross-(r.billsFundedCents||0)):set;
+    if(r.pref.mode!=='all')result.life+=r.room;
+    result.short+=(r.shortCents||0)+(r.billShortCents||0);
+  });
+  return result;
+}
+function planUpcomingPayments(){
+  var d=planNearestPayday();
+  var until=d&&d.next?iso(addDays(parse(d.next),-1)):iso(addDays(parse(d&&d.date||T),30));
+  var from=T.slice(0,7),months=Math.min(120,ymDiff(from,until.slice(0,7))+1),rows=[];
+  for(var i=0;i<months;i++){
+    var ym=nextYM(from,i);
+    recurRows(ym).forEach(function(r){
+      var date=itemDate('r',r,ym);
+      if(date>until||(S.planFrom&&date<S.planFrom)||(r.added&&date<r.added)||doneFor('rid',r.id,ym)||markSkipped('r',r.id,ym))return;
+      rows.push({date:date,r:r});
+    });
+  }
+  rows.sort(function(a,b){return a.date.localeCompare(b.date)});
+  openSheet('<h3>Что оплатить</h3><p class="fine">Неотмеченные платежи по '+potLongDate(until)+'.</p>'+
+    (rows.length?'<div class="list">'+rows.map(function(o){var r=o.r,a=accById(r.acc);return '<div class="row"><div class="grow"><div class="t">'+esc(r.name)+'</div><div class="s">'+esc(potLongDate(o.date)+(a?' · '+accName(a):'')+(o.date<T?' · просрочено':''))+'</div></div><strong class="amt">'+mon(recurNative(r),recurCur(r))+'</strong></div>'}).join('')+'</div>':'<p class="fine">На этот период не осталось запланированных платежей.</p>')+
+    '<div class="btns"><button type="button" class="btn ghost" data-a="close">Закрыть</button><button type="button" class="btn" data-a="planPaydayManage">Настройки платежей</button></div>');
+}
+function planNextPayoutCard(){
+  var d=planNearestPayday();
+  var imported=planImportDone?'<div class="plan-import-done note info" role="status"><div class="grow"><b>План из файла применён</b><span>'+esc(planImportDone)+'</span></div><button type="button" class="btn ghost sm" data-a="planImportDismiss" aria-label="Закрыть итог импорта">×</button></div>':'';
+  var links='<div class="plan-payout-shortcuts"><button type="button" class="btn ghost" data-a="planPaydayPayments">Что оплатить</button><button type="button" class="btn ghost" data-a="itab" data-v="save">Что отложить</button></div>';
+  if(!d)return imported+'<section class="card plan-payout-home" aria-label="Ближайшая выплата"><h2>Ближайшая выплата</h2><p class="fine">Пока нет ожидаемой выплаты с суммой. Добавь доход, чтобы увидеть, сколько можно отложить и что останется на жизнь.</p><button type="button" class="btn" data-a="newPlan" data-k="i">Добавить доход</button>'+links+'</section>';
+  function line(label,value){return '<div><dt>'+label+'</dt><dd>'+money(value/100)+'</dd></div>'}
+  return imported+'<section class="card plan-payout-home" aria-label="Ближайшая выплата"><h2>Ближайшая выплата</h2><p class="fine">'+esc(potLongDate(d.date)+' · '+d.names.join(', '))+'</p>'+
+    '<dl class="plan-payout-figures">'+line(d.arrived?'Выплаты за день':'Ожидается',d.gross)+line('На платежи из свободных',d.bills)+line('В копилки и на долги',d.setAside)+line('Останется на жизнь',d.life)+'</dl>'+
+    (d.arrived?'<p class="fine">Из них уже пришло '+money(d.arrived/100)+'.</p>':'')+
+    (d.short?'<p class="note warn">Не хватит '+money(d.short/100)+' на запланированное.</p>':'')+
+    '<p class="fine">Прогноз по расписанию и правилам, без остатка на счетах.'+(d.all?' Для части или всех выплат выбран режим «Всё в копилки».':'')+'</p>'+links+'</section>';
+}
 function viewPlan(){
   var ym=T.slice(0,7);
   if(S.ui&&S.ui.hideVacations&&itab==='vac')itab='pay';
@@ -8673,7 +8725,8 @@ function viewPlan(){
     return '<button type="button" data-a="'+item[2]+'" data-v="'+item[0]+'" aria-pressed="'+active+'" class="'+(active?'on':'')+'">'+MagI(item[3])+'<span>'+item[1]+'</span></button>';
   }).join('');
   var heading=itab==='inc'?'Доходы':itab==='vac'?'Отпуска':'План';
-  var head='<div class="top"><h1>'+heading+'</h1>'+topBtns()+'</div><div class="seg ux-plan-nav" role="group" aria-label="Разделы плана">'+tabs+'</div>';
+  var overview=itab==='pay'&&ptab!=='p'?planNextPayoutCard():'';
+  var head='<div class="top"><h1>'+heading+'</h1>'+topBtns()+'</div>'+overview+'<div class="seg ux-plan-nav" role="group" aria-label="Разделы плана">'+tabs+'</div>';
   if(itab==='inc')return head+viewIncomesTab(incomeViewMonth||ym);
   if(itab==='vac')return head+viewVacationsTab();
   if(itab==='save'){
@@ -11285,7 +11338,7 @@ document.addEventListener('click',function(ev){
   var b=ev.target.closest('[data-a]');
   if(!b){if(ev.target.id==='ov')closeSheet();else if(ev.target.id==='fc-plans-overlay')fcPlansClose();return}
   var a=b.dataset.a,v=b.dataset.v,id=b.dataset.id,k=b.dataset.k;
-  if(a==='tab'){if(!toastEl.querySelector('button'))hideToast();if(v!=='home'&&!NAV.tab){NAV.tab=true;navPush('tab')}else if(v==='home'&&NAV.tab){NAV.tab=false;navBack()}tab=v;window.scrollTo(0,0);render()}
+  if(a==='tab'){if(!toastEl.querySelector('button'))hideToast();if(v==='plan'){itab='pay';ptab='m'}if(v!=='home'&&!NAV.tab){NAV.tab=true;navPush('tab')}else if(v==='home'&&NAV.tab){NAV.tab=false;navBack()}tab=v;window.scrollTo(0,0);render()}
   else if(a==='walletDetail')walletDetailOpen(v,k);
   else if(a==='walletPage')openWalletPage(v);
   else if(a==='walletBack')history.back();
@@ -11293,6 +11346,9 @@ document.addEventListener('click',function(ev){
   else if(a==='mprev'){vym=nextYM(vym,-1);render()}
   else if(a==='mnext'){vym=nextYM(vym,1);render()}
   else if(a==='hf'){hf=v;render()}
+  else if(a==='planPaydayPayments'){planUpcomingPayments()}
+  else if(a==='planPaydayManage'){closeSheet();itab='pay';ptab='p';window.scrollTo(0,0);render()}
+  else if(a==='planImportDismiss'){planImportDone=null;render()}
   else if(a==='ptab'){itab='pay';ptab=v;window.scrollTo(0,0);render()}
   else if(a==='itab'){itab=v;window.scrollTo(0,0);render()}
   else if(a==='toggleHideVac'){
@@ -12563,7 +12619,11 @@ function confirmPotRulesUpdate(o,replaceSmart){
     S.rules=valid.rows.map(function(r){return r.id?r:Object.assign({id:uid()},r)});
     S.potPlans=valid.plans;
     if(updated.added)S.recur=updated.rows.map(function(r){return r.id?r:Object.assign({id:uid()},r)});
-    save();closeSheet();render();toast(updated.added?'План обновлён, добавлено платежей: '+updated.added+'.':'Пополнения обновлены. Остальные данные сохранены.');
+    planImportDone=(valid.preview.length?'Пополнения обновлены. ':'')+
+      (updated.added?'Добавлено платежей: '+updated.added+'. ':'')+
+      (valid.skipped.length?'Часть правил оставили без изменений. ':'')+'Записи, остатки и доходы сохранены.';
+    save();closeSheet();if(!NAV.tab&&tab==='home'){NAV.tab=true;navPush('tab')}
+    tab='plan';itab='pay';ptab='m';window.scrollTo(0,0);render();
   });
 }
 function confirmPlanImport(o){

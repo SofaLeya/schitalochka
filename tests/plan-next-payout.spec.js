@@ -46,24 +46,21 @@ test('Ближайшее показывает реальные события п
   });
   const before=await run(page,()=>JSON.stringify([S.entries,S.accounts,S.rules,S.potPlans,S.recur]));
   await plan(page);
-  const card=page.locator('.plan-timeline');
-  const dates=await card.locator('[data-plan-date]').evaluateAll(el=>el.map(x=>x.dataset.planDate));
-  expect(dates).toEqual([...dates].sort());
-  expect(dates.length).toBeGreaterThan(3);
-  expect(new Set(dates).size).toBe(dates.length);
-  const payday=card.locator('[data-plan-date="2026-12-10"]');
-  await expect(payday.getByRole('heading')).toHaveText('10 декабря 2026');
-  await expect(payday.getByRole('button',{name:/Доход.*Первая выплата/})).toBeVisible();
-  await expect(payday.getByRole('button',{name:/Отложить.*2.400/})).toBeVisible();
-  await payday.getByRole('button',{name:/Отложить/}).click();
+  const next=page.getByRole('region',{name:'Ближайшая выплата'});
+  await expect(page.getByRole('heading',{name:'План по выплатам'})).toBeVisible();
+  await expect(next).toContainText('10 декабря 2026');
+  await expect(next).toContainText(/Поступит22.000/);
+  await expect(next).toContainText(/В копилки и на долги2.400/);
+  await expect(next).toContainText(/Останется на жизнь17.600/);
+  await next.getByRole('button',{name:/Вся раскладка/}).click();
   await expect(page.locator('#ov .sheet')).toContainText('Первая копилка');
+  if(process.env.PLAN_SCREEN_DIR)await page.screenshot({animations:'disabled',path:process.env.PLAN_SCREEN_DIR+'/details-320.png'});
   await page.locator('#ov .sheet').getByRole('button',{name:'Закрыть',exact:true}).click();
-
   const menu=page.getByRole('group',{name:'Разделы плана'});
   await expect(menu.getByRole('button',{name:'Ближайшее'})).toHaveAttribute('aria-pressed','true');
   await expect(menu.getByRole('button',{name:'Календарь'})).toHaveCount(0);
-  if(process.env.PLAN_SCREEN_DIR)await page.screenshot({animations:'disabled',path:process.env.PLAN_SCREEN_DIR+'/near-320.png'});
-  await card.getByRole('button',{name:/Платёж.*Обязательный/}).click();
+  if(process.env.PLAN_SCREEN_DIR){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({animations:'disabled',path:process.env.PLAN_SCREEN_DIR+'/near-320.png'});}
+  await menu.getByRole('button',{name:'Платежи',exact:true}).click();
   await expect(page.getByRole('heading',{name:'К оплате'})).toBeVisible();
   await expect(page.locator('.plan-bills')).toContainText('Копилка «Вторая копилка»');
   await expect(page.locator('.plan-bills')).not.toContainText('Первая выплата');
@@ -80,7 +77,7 @@ test('Ближайшее показывает реальные события п
   await expect(page.locator('#app')).not.toContainText('Автопополнение копилок');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   await menu.getByRole('button',{name:'Ближайшее'}).click();
-  await card.getByRole('button',{name:'Календарь',exact:true}).click();
+  await page.getByRole('button',{name:'Календарь',exact:true}).click();
   await expect(page.locator('.plan-grid')).toBeVisible();
   await page.getByRole('button',{name:/^12 декабря 2026/}).click();
   await expect(page.locator('#ov .sheet')).toContainText('Обязательный');
@@ -118,7 +115,7 @@ test('после импорта видно короткий итог и новы
   await confirm.getByRole('button',{name:/^Применить$|^Сохранить как есть$/}).click();
   const done=page.getByRole('status').filter({hasText:'План из файла применён'});
   await expect(done).toContainText('Пополнения обновлены');
-  await expect(page.locator('.plan-timeline')).toContainText(/Отложить в копилки и на долги.*2.000/);
+  await expect(page.getByRole('region',{name:'Ближайшая выплата'})).toContainText(/В копилки и на долги.*2.000/);
   await done.getByRole('button',{name:'Что осталось без изменений'}).click();
   await expect(page.locator('#ov .sheet')).toContainText('Неизвестный счёт');
   await page.locator('#ov .sheet').getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -148,8 +145,7 @@ test('из Ближайшего открывается конкретная из
   await page.setViewportSize({width:320,height:680});await open(page);
   await run(page,()=>{S.incomes.push({id:'extra',name:'Подработка',day:10,scheduled:'2026-12-10',amt:4600,acc:'m'})});
   await plan(page);
-  const day=page.locator('.plan-timeline-day[data-plan-date="2026-12-10"]');
-  await day.getByRole('button',{name:/Доход.*Подработка/}).click();
+  await page.getByRole('button',{name:/Подработка.*10 декабря/}).and(page.locator('[data-a=planNavigate]')).click();
   const sheet=page.locator('#ov .sheet');
   await expect(sheet.getByRole('heading',{name:'Выплата',exact:true})).toBeVisible();
   await expect(sheet.locator('.income-payment')).toHaveCount(1);
@@ -160,8 +156,8 @@ test('из Ближайшего открывается конкретная из
   await expect(page.locator('.dlg[role=dialog]')).toContainText('Подработка');
   await page.locator('.dlg[role=dialog]').getByRole('button',{name:'Записать'}).click();
   expect(await run(page,()=>S.entries.map(r=>[r.iid,r.date,r.amt]))).toEqual([['extra','2026-12-01',4600]]);
-  await expect(day.getByRole('button',{name:/Доход.*Первая выплата/})).toBeVisible();
-  await expect(day.getByRole('button',{name:/Доход.*Подработка/})).toHaveCount(0);
+  await expect(page.getByRole('region',{name:'Ближайшая выплата'})).toContainText('Первая выплата');
+  await expect(page.getByRole('button',{name:/Подработка.*получено/})).toBeVisible();
 });
 
 test('из Ближайшего открывается точная дата повторяющегося платежа',async({page})=>{
@@ -170,10 +166,74 @@ test('из Ближайшего открывается точная дата п�
     S.recur=[{id:'weekly',name:'Тренировка',amt:500,cat:'other',repeat:{unit:'day',n:7,first:'2026-12-05',from:'2026-12-05'},from:'2026-12',day:5}];
   });
   await plan(page);
-  await page.locator('.plan-timeline-day[data-plan-date="2026-12-12"]').getByRole('button',{name:/Платёж.*Тренировка/}).click();
+  await page.getByRole('button',{name:/Тренировка.*12 декабря/}).click();
   const target=page.locator('.plan-bills article[data-plan-date="2026-12-12"]');
   await expect(target).toBeFocused();
   await expect(target).toBeInViewport();
   await expect(target.getByRole('button',{name:'Оплачено',exact:true})).toBeVisible();
+  expect(await run(page,()=>S.entries)).toEqual([]);
+});
+
+test('месяц и иллюстрированные разделы; текущие ручные правила открываются сразу',async({page})=>{
+  await page.setViewportSize({width:390,height:740});await open(page);
+  await run(page,()=>{S.rules=[{id:'one',acc:'a',amt:970,day:10,name:'В резерв'}];S.incomes.forEach(r=>delete r.scheduled)});
+  await plan(page);
+  const menu=page.getByRole('group',{name:'Разделы плана'});
+  await expect(menu.locator('button .mico')).toHaveCount(6);
+  await expect(page.getByRole('group',{name:'Этапы финансового плана'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Следующий месяц плана'}).click();
+  await expect(page.getByRole('group',{name:'Месяц плана'})).toContainText('Январь 2027');
+  await expect(page.getByRole('region',{name:'Ближайшая выплата'})).toContainText(await run(page,()=>potLongDate(incomeMonthOverview('2027-01').next[0].date)));
+  await page.getByRole('button',{name:'Предыдущий месяц плана'}).click();
+  await expect(page.getByRole('group',{name:'Месяц плана'})).toContainText('Декабрь 2026');
+  for(const [name,heading] of [['Доходы','Доход за месяц на руки'],['Копилки','План пополнений'],['Бюджет','Дневной бюджет'],['Отпуска','Остатки дней']]){
+    await menu.getByRole('button',{name,exact:true}).click();
+    await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    if(process.env.PLAN_SCREEN_DIR)await page.screenshot({animations:'disabled',path:process.env.PLAN_SCREEN_DIR+'/'+name+'-390.png'});
+  }
+  await menu.getByRole('button',{name:'Копилки',exact:true}).click();
+  await page.getByRole('button',{name:'Изменить пополнение: Первая копилка'}).click();
+  const sheet=page.locator('#ov .sheet');
+  await expect(sheet.locator('#pot_manual')).toBeVisible();
+  await expect(sheet.locator('[data-pw=amt]').first()).toHaveValue('970');
+  await expect(sheet.locator('#pot_amt')).toHaveCount(0);
+  expect(await run(page,()=>S.rules.map(r=>[r.id,r.amt]))).toEqual([['one',970]]);
+});
+
+test('настроенные этапы доступны для просмотра, а обязательство без срока не рисуется в календаре',async({page})=>{
+  await page.setViewportSize({width:390,height:740});await open(page);
+  // Stub only the presentation contract; the balance-triggered transitions are tested by the engine.
+  await run(page,()=>{
+    planNamedPhases=()=>({index:1,labels:['Собрать резерв','Закрыть долг','Пополнять цели'],goalId:'a',
+      undated:[{name:'Обязательство без срока',detail:'Точный день ещё не задан'}]});
+  });
+  const state=await run(page,()=>JSON.stringify([S.entries,S.accounts,S.rules,S.potPlans]));
+  await plan(page);
+  const phases=page.getByRole('group',{name:'Этапы финансового плана'});
+  await expect(phases.getByRole('button')).toHaveCount(3);
+  await expect(phases.getByRole('button',{name:'Закрыть долг'})).toHaveAttribute('aria-current','step');
+  if(process.env.PLAN_SCREEN_DIR)await page.screenshot({animations:'disabled',path:process.env.PLAN_SCREEN_DIR+'/phases-390.png'});
+  await phases.getByRole('button',{name:'Пополнять цели'}).click();
+  const sheet=page.locator('#ov .sheet');
+  await expect(sheet).toContainText('Следующий этап');
+  await sheet.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.getByRole('button',{name:'Платежи',exact:true}).click();
+  const undated=page.locator('.plan-bills-undated');
+  await expect(undated).toContainText('Обязательство без срока');
+  await expect(undated.locator('[data-plan-date]')).toHaveCount(0);
+  expect(await run(page,()=>JSON.stringify([S.entries,S.accounts,S.rules,S.potPlans]))).toBe(state);
+});
+
+test('у второй выплаты тоже есть своя раскладка, а не только сведения о доходе',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{S.rules=[{id:'one',acc:'b',amt:970,day:20,name:'Отложить'}]});
+  await plan(page);
+  await page.getByRole('button',{name:/Раскладка · Вторая выплата/}).click();
+  const sheet=page.locator('#ov .sheet');
+  await expect(sheet.getByRole('heading',{name:'Вторая выплата'})).toBeVisible();
+  await expect(sheet).toContainText('Вторая копилка');
+  await expect(sheet).toContainText('970 ₽');
+  await expect(sheet).toContainText(/21.030/);
   expect(await run(page,()=>S.entries)).toEqual([]);
 });

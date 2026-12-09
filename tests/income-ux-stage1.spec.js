@@ -115,7 +115,7 @@ test('income UX: December breakdown, grouped dates, early January, settings and 
   await expect(dialog.getByText('Январская выплата досрочно', { exact: true })).toHaveCount(2);
   await expect(dialog.locator('.income-day').first().getByRole('listitem')).toHaveCount(2);
   await dialog.getByRole('button', { name: 'Закрыть список выплат' }).click();
-  const card = page.getByRole('button', { name: /Маяк/ });
+  const card = page.locator('.income-source-card').filter({ hasText: 'Маяк' });
   await expect(card).toContainText(/70\s000 ₽/);
   await card.locator('.income-source-value').click();
   await expect(page.getByRole('heading', { name: 'Маяк', exact: true })).toBeVisible();
@@ -137,7 +137,7 @@ test('income UX: actual amounts, overdue and skipped entries, all closest payout
   const next = page.locator('.income-next');
   await expect(next.getByRole('heading')).toHaveText('Ближайшие выплаты');
   await expect(next.locator('.income-next-date')).toHaveText('23 декабря');
-  await expect(next.locator('.row .grow')).toHaveText(['Маяк', 'Линия']);
+  await expect(next.locator('div.row:not(.plan-section-head) > .grow')).toHaveText(['Маяк', 'Линия']);
   await expect(next.getByText('Просрочено · 1')).toBeVisible();
   await page.getByRole('button', { name: 'Все выплаты · 6' }).click();
   const dialog = await checkListSum(page, 33000.25, 111000);

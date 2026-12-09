@@ -380,7 +380,7 @@ test('из того же мастера можно сохранить месяч
   await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
   await expect(page.getByText('На жизнь останется')).toBeVisible();
   expect(await run(page,()=>potPlan('b'))).toBe(null);
-  await page.getByRole('button',{name:'Сохранить план'}).click();
+  await page.getByRole('button',{name:/^Сохранить (план|как есть)$/}).click();
   expect(await run(page,()=>potPlan('b'))).toMatchObject({kind:'month',amt:2000});
   await expect(page.getByRole('heading',{name:'Какую копилку пополнять?'})).toBeVisible();
 });
@@ -424,4 +424,58 @@ test('прогноз по выплатам доступен с ручными п
   await showPots(page);
   await page.getByRole('button',{name:'Посмотреть по выплатам'}).click();
   await expect(page.locator('.pot-payout-overview .pot-payout-row').first()).toContainText(/На жизнь останется: 21.500/);
+});
+
+test('предпросмотр ручного правила предупреждает о нехватке на все копилки и платежи, но не меняет правила сам',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{
+    S.rules=[{id:'one',acc:'a',amt:950,day:10,name:'Аванс'},{id:'other',acc:'b',amt:3000,day:10,name:'Другие накопления'}];
+    S.recur=[{id:'r',name:'Обязательный платеж',amt:500,every:1,day:15,acc:'m'}];
+  });
+  await showPots(page);
+  await page.locator('[data-pot-overview="a"]').getByRole('button',{name:/Изменить пополнение/}).click();
+  await page.getByLabel('Сколько отложить').fill('20500');
+  await page.getByRole('button',{name:'Посмотреть итог'}).click();
+  const warning=page.locator('.pot-plan-warning');
+  await expect(warning).toContainText(/Первая выплата.*не хватит 1.500.*на раскладку/);
+  await expect(warning).toContainText(/не хватит 500.*на обязательные платежи/);
+  expect(await run(page,()=>S.rules.map(r=>r.amt))).toEqual([950,3000]);
+  await page.getByRole('button',{name:'Поправить суммы',exact:true}).click();
+  await expect(page.getByLabel('Сколько отложить')).toHaveValue('20500');
+  await page.getByRole('button',{name:'Посмотреть итог'}).click();
+  await page.getByRole('button',{name:'Сохранить как есть',exact:true}).click();
+  expect(await run(page,()=>[S.rules.map(r=>r.amt),S.entries.length])).toEqual([[20500,3000],0]);
+});
+
+test('остаток ниже дневного плана, намеренная раскладка всей выплаты и срок до следующей выплаты',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    S.rules=[{id:'one',acc:'a',amt:21000,day:10}];
+    S.list=[];S.dayLimit=500;S.simple=true;
+    const all=()=>potPlanWarnings(potUpcoming(null,null,null,true),r=>r.day===10);
+    const low=all();
+    S.payoutPrefs={'day:10':{mode:'all'}};
+    const intentional=all();
+    S.rules[0].amt=23000;
+    return {low,intentional,missing:all()};
+  });
+  expect(x.low).toMatch(/На жизнь меньше дневного плана.*10 дней.*1.000.*100.*500/);
+  expect(x.intentional).toBe('');
+  expect(x.missing).toMatch(/не хватит 1.000.*на раскладку/);
+});
+
+test('в расчёте по цели недобранная сумма требует явного сохранения без автоматической подгонки',async({page})=>{
+  await open(page);await showPots(page);
+  await page.getByRole('button',{name:'Настроить пополнение'}).click();
+  await page.getByRole('button',{name:/Вторая копилка Пополнение не настроено/}).click();
+  await page.getByRole('button',{name:/Пусть приложение рассчитает/}).click();
+  await page.getByLabel(/Сколько за месяц, всего со всех выплат/).fill('50000');
+  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await expect(page.getByText(/Не хватит 6.000.*до конца/)).toBeVisible();
+  expect(await run(page,()=>potPlan('b'))).toBe(null);
+  await page.getByRole('button',{name:'Поправить суммы',exact:true}).click();
+  await expect(page.locator('#pot_amt')).toHaveValue('50000');
+  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await page.getByRole('button',{name:'Сохранить как есть',exact:true}).click();
+  expect(await run(page,()=>potPlan('b').amt)).toBe(50000);
 });

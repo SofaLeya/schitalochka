@@ -143,3 +143,37 @@ test('Ближайшее показывает проблему только ко
   await note.getByRole('button',{name:'К доходам'}).click();
   await expect(page.locator('.income-overview')).toBeVisible();
 });
+
+test('из Ближайшего открывается конкретная из выплат на одну дату',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{S.incomes.push({id:'extra',name:'Подработка',day:10,scheduled:'2026-12-10',amt:4600,acc:'m'})});
+  await plan(page);
+  const day=page.locator('.plan-timeline-day[data-plan-date="2026-12-10"]');
+  await day.getByRole('button',{name:/Доход.*Подработка/}).click();
+  const sheet=page.locator('#ov .sheet');
+  await expect(sheet.getByRole('heading',{name:'Выплата',exact:true})).toBeVisible();
+  await expect(sheet.locator('.income-payment')).toHaveCount(1);
+  await expect(sheet.locator('.income-payment')).toContainText('Подработка');
+  await expect(sheet.locator('.income-payment')).not.toContainText('Первая выплата');
+  expect(await run(page,()=>S.entries)).toEqual([]);
+  await sheet.getByRole('button',{name:'Пришло',exact:true}).click();
+  await expect(page.locator('.dlg[role=dialog]')).toContainText('Подработка');
+  await page.locator('.dlg[role=dialog]').getByRole('button',{name:'Записать'}).click();
+  expect(await run(page,()=>S.entries.map(r=>[r.iid,r.date,r.amt]))).toEqual([['extra','2026-12-01',4600]]);
+  await expect(day.getByRole('button',{name:/Доход.*Первая выплата/})).toBeVisible();
+  await expect(day.getByRole('button',{name:/Доход.*Подработка/})).toHaveCount(0);
+});
+
+test('из Ближайшего открывается точная дата повторяющегося платежа',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{
+    S.recur=[{id:'weekly',name:'Тренировка',amt:500,cat:'other',repeat:{unit:'day',n:7,first:'2026-12-05',from:'2026-12-05'},from:'2026-12',day:5}];
+  });
+  await plan(page);
+  await page.locator('.plan-timeline-day[data-plan-date="2026-12-12"]').getByRole('button',{name:/Платёж.*Тренировка/}).click();
+  const target=page.locator('.plan-bills article[data-plan-date="2026-12-12"]');
+  await expect(target).toBeFocused();
+  await expect(target).toBeInViewport();
+  await expect(target.getByRole('button',{name:'Оплачено',exact:true})).toBeVisible();
+  expect(await run(page,()=>S.entries)).toEqual([]);
+});

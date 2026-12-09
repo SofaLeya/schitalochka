@@ -1388,6 +1388,7 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .plan-timeline-day .plan-timeline-row{border:0}
 .plan-timeline-day .plan-timeline-row+.plan-timeline-row{border-top:1px solid color-mix(in srgb,var(--line) 54%,transparent)}
 .plan-attention .row .btn{flex:none}
+.plan-date-item:focus{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
 .income-mark-received.btn{min-height:44px;margin-top:3px}
 .ux-plan-nav button.on{background:color-mix(in srgb,var(--accent) 22%,var(--surface));color:var(--ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
 .plan-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
@@ -8439,9 +8440,11 @@ function vacMoreSheet(pid){
       '<button type="button" class="btn ghost" data-a="close">Закрыть</button></div>'+
     '<button type="button" class="btn ghost" data-a="vacPick" data-id="'+esc(per.id)+'">Подобрать другие даты</button>','vac-sheet');
 }
-function incMonthDetailSheet(ym){
+function incMonthDetailSheet(ym,target){
   ym=ym||incomeViewMonth||T.slice(0,7);
   var month=incomeMonthOverview(ym);
+  var one=target&&month.rows.find(function(p){return p.rowId===target.id&&p.date===target.date});
+  if(one)month={rows:[one],received:0,expected:Number.isFinite(one.amount)?one.amount:0,missing:!Number.isFinite(one.amount)};
   function section(received){
     var groups=new Map();
     month.rows.filter(function(p){return (p.state==='received')===received}).forEach(function(p){
@@ -8465,11 +8468,11 @@ function incMonthDetailSheet(ym){
       '<strong>'+incomeViewMoney(received?month.received:month.expected)+'</strong></h4>'+list+'</section>';
   }
   var content=month.rows.length?section(true)+section(false):'<p class="empty">В этом месяце выплат нет.</p>';
-  openSheet('<header class="wallet-detail-head income-detail-head"><div><h3 id="income-detail-title">Все выплаты</h3>'+
+  openSheet('<header class="wallet-detail-head income-detail-head"><div><h3 id="income-detail-title">'+(one?'Выплата':'Все выплаты')+'</h3>'+
     '<p class="fine">'+incomeMonthTitle(ym)+'</p></div><button type="button" class="wallet-detail-close" data-a="close" aria-label="Закрыть список выплат">×</button></header>'+
     '<div class="wallet-detail-body income-detail-body" role="region" aria-label="Список выплат" tabindex="0">'+content+'</div>'+
-    '<footer class="row income-detail-foot"><div>Итого на руки'+(month.missing?'<p class="fine">Без выплат, для которых нет курса</p>':'')+'</div>'+
-    '<strong class="amt in">'+incomeViewMoney(month.received+month.expected)+'</strong></footer>');
+    (one?'':'<footer class="row income-detail-foot"><div>Итого на руки'+(month.missing?'<p class="fine">Без выплат, для которых нет курса</p>':'')+'</div>'+
+    '<strong class="amt in">'+incomeViewMoney(month.received+month.expected)+'</strong></footer>'));
   var sheet=document.querySelector('#ov .sheet');
   sheet.classList.add('income-detail-sheet');
   sheet.setAttribute('aria-labelledby','income-detail-title');
@@ -8685,7 +8688,7 @@ function planBillList(from,until,includeMarked){
 }
 function planBillRow(o,preview){
   var r=o.r,a=r.acc&&accById(r.acc);
-  return '<article class="plan-date-item" data-plan-date="'+o.date+'"><div class="row"><button type="button" class="grow plan-line-name" data-a="editPlan" data-k="r" data-id="'+esc(r.parent||r.id)+'"><span class="t">'+esc(r.name)+'</span><span class="s">'+esc(potLongDate(o.date)+' · '+(a?(a.type==='save'?'Копилка «':'Счёт «')+accName(a)+'»':'Свободные деньги'))+'</span></button><strong class="amt">'+mon(recurNative(r),recurCur(r))+'</strong></div>'+
+  return '<article class="plan-date-item" data-plan-date="'+o.date+'" data-bill-occurrence="'+esc(r.id)+'" tabindex="-1"><div class="row"><button type="button" class="grow plan-line-name" data-a="editPlan" data-k="r" data-id="'+esc(r.parent||r.id)+'"><span class="t">'+esc(r.name)+'</span><span class="s">'+esc(potLongDate(o.date)+' · '+(a?(a.type==='save'?'Копилка «':'Счёт «')+accName(a)+'»':'Свободные деньги'))+'</span></button><strong class="amt">'+mon(recurNative(r),recurCur(r))+'</strong></div>'+
     (o.skip?'<p class="fine">Пропущено</p>':preview?(o.done?'<p class="fine">Оплачено</p>':''):!o.done&&o.ym>T.slice(0,7)?'':'<div class="btns"><button type="button" class="btn sm'+(o.done?' ghost':'')+'" data-a="toggle" data-k="r" data-id="'+esc(r.id)+'" data-v="'+o.ym+'">'+(o.done?'Отменить оплату':'Оплачено')+'</button>'+
     (!o.done&&o.date<=T?'<button type="button" class="btn sm ghost" data-a="markSkip" data-k="r" data-id="'+esc(r.id)+'" data-v="'+o.ym+'">Не было</button>':'')+'</div>')+'</article>';
 }
@@ -8720,11 +8723,11 @@ function planTimelineForecast(){
     // The income screen matches each manual receipt to its scheduled occurrence.
     incomeMonthOverview(nextYM(first,k)).rows.forEach(function(r){
       if(r.state!=='expected'||r.date<T||r.date>end)return;
-      group(r.date).events.push({name:r.name+(r.label&&r.label!==r.name?' · '+r.label:''),amt:incomeOverviewAmount(r),kind:'Доход',tab:'inc'});
+      group(r.date).events.push({name:r.name+(r.label&&r.label!==r.name?' · '+r.label:''),amt:incomeOverviewAmount(r),kind:'Доход',tab:'inc',id:r.rowId});
     });
   }
   planBillList(T,end,false).forEach(function(o){
-    group(o.date).events.push({name:o.r.name,amt:mon(recurNative(o.r),recurCur(o.r)),kind:'Платёж',tab:'payments'});
+    group(o.date).events.push({name:o.r.name,amt:mon(recurNative(o.r),recurCur(o.r)),kind:'Платёж',tab:'payments',id:o.r.id});
   });
   var forecast=potUpcoming(null,null,null,true).rows.filter(function(r){return !r.actual&&r.date<=end});
   forecast.forEach(function(r){
@@ -8755,7 +8758,7 @@ function planNearestCard(){
   var imported=planImportDone?'<div class="plan-import-done note info" role="status"><div class="grow"><b>План из файла применён</b><span>'+esc(planImportDone.text)+'</span>'+(planImportDone.details.length?'<button type="button" class="btn ghost sm" data-a="planImportReport">Что осталось без изменений</button>':'')+'</div><button type="button" class="btn ghost sm" data-a="planImportDismiss" aria-label="Закрыть итог импорта">×</button></div>':'';
   return imported+planAttention(data.forecast)+'<section class="card plan-timeline"><div class="row"><h2 class="grow">Ближайшие события</h2><button type="button" class="btn ghost sm" data-a="ptab" data-v="m">Календарь</button></div><p class="fine">На ближайший месяц</p>'+
     (shown.length?shown.map(function(d){
-      var rows=d.events.map(function(r){return '<button type="button" class="row plan-timeline-row" data-a="planNavigate" data-v="'+r.tab+'"><span class="grow"><span class="s">'+r.kind+'</span><span class="t">'+esc(r.name)+'</span></span><strong class="amt">'+r.amt+'</strong></button>'}).join('');
+      var rows=d.events.map(function(r){return '<button type="button" class="row plan-timeline-row" data-a="planNavigate" data-v="'+r.tab+'" data-id="'+esc(r.id||'')+'" data-event-date="'+d.date+'"><span class="grow"><span class="s">'+r.kind+'</span><span class="t">'+esc(r.name)+'</span></span><strong class="amt">'+r.amt+'</strong></button>'}).join('');
       var reserve=d.reserve?'<button type="button" class="row plan-timeline-row plan-day-reserve" data-a="'+(d.payouts.length===1?'potPayoutDetail':'planCalendarDay')+'" data-id="'+esc(d.payouts[0].key)+'" data-v="'+d.date+'"><span class="grow">Отложить в копилки и на долги</span><strong class="amt">'+money(d.reserve/100)+'</strong></button>':'';
       return '<section class="plan-timeline-day" data-plan-date="'+d.date+'"><h3>'+esc(potLongDate(d.date))+'</h3>'+rows+reserve+'</section>';
     }).join(''):'<p class="fine">Начни с ближайшего поступления или оплаты. Остальное можно добавить позже.</p><div class="btns"><button type="button" class="btn ghost sm" data-a="newPlan" data-k="i">Добавить доход</button><button type="button" class="btn ghost sm" data-a="newPlan" data-k="r">Добавить платёж</button></div>')+
@@ -11454,7 +11457,15 @@ document.addEventListener('click',function(ev){
   else if(a==='planImportDismiss'){planImportDone=null;render()}
   else if(a==='planImportReport'&&planImportDone){sh={};openSheet('<h3>Что осталось без изменений</h3><div class="list">'+planImportDone.details.map(function(line){return '<p class="fine">'+esc(line)+'</p>'}).join('')+'</div><button class="btn ghost" data-a="close">Закрыть</button>')}
   else if(a==='ptab'){itab=v==='p'?'payments':'calendar';window.scrollTo(0,0);render()}
-  else if(a==='itab'||a==='planNavigate'){itab=v;window.scrollTo(0,0);render()}
+  else if(a==='itab'||a==='planNavigate'){
+    var eventDate=a==='planNavigate'&&id&&b.dataset.eventDate;
+    if(v==='inc'&&eventDate){incMonthDetailSheet(eventDate.slice(0,7),{id:id,date:eventDate});return}
+    itab=v;window.scrollTo(0,0);render();
+    if(v==='payments'&&eventDate){
+      var bill=Array.from(document.querySelectorAll('.plan-bills [data-bill-occurrence]')).find(function(el){return el.dataset.billOccurrence===id&&el.dataset.planDate===eventDate});
+      if(bill){bill.scrollIntoView({block:'center',behavior:'instant'});bill.focus({preventScroll:true})}
+    }
+  }
   else if(a==='toggleHideVac'){
     S.ui=S.ui||{};S.ui.hideVacations=!!b.checked;if(S.ui.hideVacations&&itab==='vac')itab='near';save();render();
   }

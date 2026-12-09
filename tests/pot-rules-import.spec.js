@@ -55,7 +55,7 @@ test('предпросмотр и импорт обновляют только �
   expect(x[0]).toMatchObject({id:'one',amt:1100,after:'debt'});
   expect(x[3]).toMatchObject({acc:'a',day:20,amt:400,startsAt:'2026-12-01'});
   await pickJson(page,file);
-  await expect(dialog).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Готово'}).click();
   expect(await run(page,()=>S.rules)).toEqual(x);
 });
 
@@ -164,4 +164,69 @@ test('сохраняет несколько действующих планов,
   await pickJson(page,file);
   await expect(dialog.getByRole('button',{name:'Готово'})).toBeVisible();
   expect(await snapshot()).toEqual([2,before[1],before[2],1]);
+});
+
+test('явная замена расчёта по цели: предпросмотр, нет дубля из уже разложенной выплаты, старые ID сохранены',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    T='2026-12-10';
+    S.rules=[{id:'one',acc:'a',amt:950,day:25,name:'Старое правило'},{id:'other',acc:'b',amt:300,day:20,name:'Оставить'}];
+    S.potPlans.a={kind:'month',amt:600,since:'2026-12-01'};
+    const key=payKey(incomeRowsForPeriod('2026-12').find(r=>+r.day===10));
+    S.entries=[{id:'past',type:'t',amt:300,date:T,payYm:'2026-12',payKey:key,rule:potSmartId('a',key),from:'m',to:'a'}];
+  });
+  const read=()=>run(page,()=>[S.rules,JSON.stringify(S.potPlans),JSON.stringify(S.entries)]);
+  const before=await read();
+  const file={app:'schitalochka-pot-rules',v:1,currency:'RUB',changes:[
+    {account:'Первая копилка',kind:'payout',day:10,amount:900},
+    {account:'Первая копилка',kind:'payout',day:20,amount:1100}
+  ]};
+  const dialog=page.locator('.dlg[role=dialog]');
+  await pickJson(page,file);
+  await expect(dialog).toContainText('оставим текущий расчёт по цели');
+  await dialog.getByRole('button',{name:'Посмотреть замену правил'}).click();
+  await expect(dialog).toContainText(/600.*→ суммы по дням/);
+  expect(await read()).toEqual(before);
+  await dialog.getByRole('button',{name:'Не менять'}).click();
+  expect(await read()).toEqual(before);
+  await pickJson(page,file);
+  await dialog.getByRole('button',{name:'Посмотреть замену правил'}).click();
+  await dialog.getByRole('button',{name:/Применить замены|Сохранить как есть/}).click();
+  const a=await read();
+  expect(a[2]).toBe(before[2]);
+  expect(a[0][0]).toMatchObject({id:'one',retiredAt:'2026-12-10'});
+  expect(a[0][1]).toEqual(before[0][1]);
+  expect(a[0].slice(2).map(r=>[r.acc,r.day,r.amt,r.startsAt])).toEqual([['a',10,900,'2026-12-11'],['a',20,1100,'2026-12-10']]);
+  expect(JSON.parse(a[1]).a).toMatchObject({kind:'month',amt:600,disabled:true});
+});
+
+test('явная замена ручных правил только указанной копилки отключает лишние дни с сохранением ID',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    S.rules=[{id:'one',acc:'a',amt:950,day:10,name:'Старое правило'},
+      {id:'retire',acc:'a',amt:770,day:25,name:'Лишний день'},{id:'other',acc:'b',amt:300,day:20,name:'Оставить'}];
+  });
+  const file={app:'schitalochka-pot-rules',v:1,currency:'RUB',changes:[{account:'Первая копилка',kind:'payout',day:10,amount:900}]};
+  const dialog=page.locator('.dlg[role=dialog]');
+  await pickJson(page,file);
+  await dialog.getByRole('button',{name:'Посмотреть замену правил'}).click();
+  await expect(dialog).toContainText('больше не действуют прежние правила (1)');
+  await dialog.getByRole('button',{name:/Применить замены|Сохранить как есть/}).click();
+  expect(await run(page,()=>S.rules.map(r=>[r.id,r.amt,r.retiredAt||null]))).toEqual([
+    ['one',900,null],['retire',770,'2026-12-01'],['other',300,null]
+  ]);
+});
+
+test('платежи с длинным месячным интервалом видны в расписании до трёх лет',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    return [24,30,36].map(n=>{
+      const r={name:'Пример',every:n,from:'2026-12',day:31};
+      const next=nextDueYM(r,'2027-01');
+      return [dueIn(r,'2027-01'),next,itemDate('r',r,next)];
+    });
+  });
+  expect(x).toEqual([[false,'2028-12','2028-12-31'],[false,'2029-06','2029-06-30'],[false,'2029-12','2029-12-31']]);
+  await run(page,()=>{sh={k:'r',d:{every:30}};planSheet()});
+  await expect(page.getByLabel('Как часто платить?')).toHaveValue('30');
 });

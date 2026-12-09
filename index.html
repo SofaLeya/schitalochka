@@ -1531,6 +1531,10 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 }
 
 .pot-overview-row.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 7px;align-items:center}.pot-overview-row .cico{align-self:start;margin-top:6px}.pot-overview-meta{grid-column:2/-1;min-width:0}.pot-overview-row .s+.s{margin-top:3px}.pot-overview-edit{min-height:44px}
+.pot-overview-pay{display:flex;align-items:center;gap:8px;min-height:44px;text-align:left;width:100%;color:var(--ink);padding:4px 0}.pot-overview-pay .grow{min-width:0}.pot-overview-pay .s{display:block}
+.pot-account-topups .pot-current-rules{padding:0;border:0;background:none;box-shadow:none}.pot-account-bills .row{width:100%;min-height:48px;text-align:left;gap:8px;padding:8px 0}.pot-account-bills .grow{min-width:0}.pot-account-bills .t{overflow-wrap:anywhere}.pot-account-bills .amt{white-space:nowrap;flex:none}.pot-account-bills .s{display:block}
+.pot-overview-pay .wallet-chevron,.pot-account-bills .wallet-chevron{flex:none;transform:rotate(-45deg)}
+.pot-account-bills details summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 .pot-payout-row{padding:9px 0;overflow-wrap:anywhere}.pot-payout-row+.pot-payout-row{border-top:1px solid var(--line)}
 .pot-plan-row{width:100%;text-align:left;padding-block:10px;min-height:54px}.pot-plan-row .grow,.pot-plan-row .t,.pot-plan-row .s{display:block;min-width:0;overflow-wrap:anywhere}.pot-plans .fine,.pot-preview .fine{margin:0}.pot-preview{padding:12px;margin:9px 0}.pot-advanced{margin:10px 0}.pot-inline-body[hidden]{display:none}.pot-current-rules .row{padding-block:6px;gap:8px}.pot-current-rules .grow{min-width:0;overflow-wrap:anywhere}.pot-current-rules .amt{flex:none}.pot-mode-card{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--surface2)}.pot-wizard-row{min-width:0;margin:0;padding:10px 12px;width:100%;border:1px solid var(--line)}.pot-wizard-row legend{padding:0 6px;font-weight:650}.pot-wizard-condition{margin:0}.pot-wizard-condition>.f{padding:8px 0}
 .dlg .msg.import-preview{display:grid;gap:8px;white-space:normal}
@@ -7739,7 +7743,8 @@ function potPlansCard(){
   });
   var rows=pots.map(function(a){
     var p=potPlan(a.id),rules=p?[]:potManualRules(a.id);
-    if(!p&&!rules.length)return '';
+    var bills=potBillSchedules(a.id);
+    if(!p&&!rules.length&&!bills.length)return '';
     var short=rules.slice(0,2).map(function(r){return '<span class="s">'+(+r.day)+'-го: '+money(r.amt)+
       (ruleCond(r)?' · '+esc(ruleCond(r)):'')+(r.startsAt>T?' · с '+potLongDate(r.startsAt):!ruleOn(r)?' · пока не действует':'')+'</span>'}).join('');
     var next=nextByPot[a.id];
@@ -7747,6 +7752,7 @@ function potPlansCard(){
       '<span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span><span class="t">'+esc(a.name)+'</span>'+
       '<button type="button" class="btn ghost sm pot-overview-edit" data-a="potOverviewEdit" data-id="'+esc(a.id)+'" aria-label="Изменить пополнение: '+esc(a.name)+'">Изменить</button><div class="pot-overview-meta">'+
       (p?'<span class="s">'+esc(potPlanText(p))+'</span>'+(next?'<span class="s">Ближайшее пополнение: '+dlabel(next.date)+' · '+money(next.amt)+'</span>':''):short+(rules.length>2?'<span class="s">Ещё правил: '+(rules.length-2)+'</span>':''))+
+      (bills.length?'<button type="button" class="pot-overview-pay" data-a="accountDetails" data-id="'+esc(a.id)+'" aria-label="Платежи из копилки '+esc(a.name)+'"><span class="grow"><b>Платить · '+bills.length+'</b><span class="s">'+esc(bills[0].r.name+' · '+potLongDate(bills[0].date))+'</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>':'')+
       '</div></div>';
   }).join('');
   return '<section class="card pot-plans plan-hero">'+planSectionHead('piggy','План пополнений')+
@@ -9948,6 +9954,50 @@ function saveIconPicker(a){
   return '<input type="hidden" id="a_ico" value="'+esc(cur)+'"><details class="icod"><summary class="fine" style="cursor:pointer;display:flex;align-items:center;gap:8px"><span class="cico" id="a_icov" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span> Картинка - нажми, чтобы выбрать</summary><div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:8px">'+
     Array.from(new Set(options)).map(function(id){return '<button type="button" class="icob" data-a="saveIcon" data-e="'+esc(id)+'" aria-label="'+esc(isChestIcon(id)?CHEST_ICONS[id]:id)+'" aria-pressed="'+(id===cur)+'" style="font-size:24px;height:46px;border-radius:12px;background:var(--surface2)">'+accArt({ico:id})+'</button>'}).join('')+'</div></details>';
 }
+// Read the same schedule as “Платежи”, not a second set of rules.
+function potBillSchedules(id){
+  return S.recur.filter(function(r){return r.acc===id}).map(function(r){
+    var from=[T,S.planFrom,r.added].filter(Boolean).sort().pop(),custom=recurRepeatOK(r.repeat);
+    function candidate(d){
+      var next=recurNextDate(r,d);
+      return !custom&&next<d?recurNextDate(r,nextYM(d.slice(0,7),1)+'-01'):next;
+    }
+    var date=candidate(from);
+    while(true){
+      var ym=date.slice(0,7),key=custom?recurOccKey(r.id,date):r.id;
+      if(!doneFor('rid',key,ym)&&!markSkipped('r',key,ym))break;
+      date=candidate(iso(addDays(parse(date),1)));
+    }
+    return {r:r,date:date};
+  }).sort(function(a,b){return a.date.localeCompare(b.date)||a.r.name.localeCompare(b.r.name)});
+}
+function potBillRepeatText(r){
+  var x=r.repeat;
+  if(recurRepeatOK(x)){
+    var m=recurRepeatMonth(x);
+    return m===1?'каждый месяц':m===12?'раз в год':recurRepeatLabel(x);
+  }
+  var n=+r.every||1;
+  return n===1?'каждый месяц':n===12?'раз в год':'раз в '+n+' '+plw(n,'месяц','месяца','месяцев');
+}
+function potAccountBills(id){
+  var items=potBillSchedules(id);
+  function row(o){
+    var r=o.r;
+    return '<button type="button" class="row" data-a="editPlan" data-k="r" data-id="'+esc(r.id)+'" data-pot-bill="'+esc(id)+'"><span class="grow"><span class="t">'+esc(r.name)+'</span><span class="s">'+esc(potLongDate(o.date)+' · '+potBillRepeatText(r))+'</span></span><strong class="amt">'+esc(mon(recurNative(r),recurCur(r)))+'</strong><span class="wallet-chevron" aria-hidden="true"></span></button>';
+  }
+  return '<section class="card pot-account-bills" aria-label="Платить"><h2>Платить</h2>'+
+    (!items.length?'<p class="fine">Из этой копилки пока нет запланированных платежей.</p>':
+      '<div class="list">'+items.slice(0,3).map(row).join('')+(items.length>3?'<details><summary>Ещё платежей: '+(items.length-3)+'</summary>'+items.slice(3).map(row).join('')+'</details>':'')+'</div>')+
+    '<button type="button" class="btn ghost" data-a="newPlan" data-k="r" data-pot-bill="'+esc(id)+'">Добавить платёж</button></section>';
+}
+function potAccountTopups(a){
+  if(!potSupported(a))return a.type==='save'?potRuleSummary(a.id):'';
+  var p=potPlan(a.id),rules=potRuleSummary(a.id);
+  return '<section class="card pot-account-topups"><h2>Откладывать</h2>'+
+    (p?'<p class="fine">'+esc(potPlanText(p))+'</p>':rules?'':'<p class="fine">Пополнение с выплат не настроено.</p>')+
+    rules+'<button type="button" class="btn ghost" data-a="potWizardMode" data-id="'+esc(a.id)+'" data-v="account">Настроить пополнение</button></section>';
+}
 function accountDetails(id){
   var a=accById(id);if(!a)return;
   var b=accBalN(a),cur=accCur(a),goal=+a.goal||0,pct=goal?Math.max(0,Math.min(100,b/goal*100)):0;
@@ -9959,8 +10009,7 @@ function accountDetails(id){
     (goal>0?'<div class="row" style="gap:8px;align-items:baseline"><span class="grow fine">Цель '+mon(goal,cur)+'</span><b>'+Math.round(pct)+'%</b></div><div class="bar" role="progressbar" aria-label="Прогресс накопления" aria-valuenow="'+Math.round(pct)+'"><i style="width:'+pct+'%;background:var(--accent)"></i></div><span class="fine">'+(b>=goal?'Цель достигнута!':'Осталось накопить '+mon(goal-b,cur))+'</span>':'')+'</div>'+
     (a.type==='save'||a.type==='debt'?'<div class="btns"><button type="button" class="btn" data-a="accountTransfer" data-id="'+esc(id)+'">'+(a.type==='debt'&&b<0?'Погасить долг':'Пополнить')+'</button>'+
       (a.type==='save'?'<button type="button" class="btn ghost" data-a="accountTransfer" data-v="out" data-id="'+esc(id)+'">Забрать</button>':'')+'</div>':'')+
-    (a.type==='save'?potRuleSummary(id):'')+
-    (potSupported(a)?'<button type="button" class="btn ghost" data-a="potWizardMode" data-id="'+esc(id)+'" data-v="account">Настроить пополнение</button>':'')+
+    (a.type==='save'&&!a.archived?potAccountBills(id):'')+potAccountTopups(a)+
     '<button type="button" class="btn ghost" data-a="editAcc" data-id="'+esc(id)+'">Настройки</button><section class="card"><h2>Последние операции</h2>'+
     (history.length?'<div class="list">'+history.map(function(e){return entryRow(e)}).join('')+'</div>':'<p class="fine">Операций пока нет</p>')+
     '</section>');
@@ -11345,6 +11394,7 @@ function settingsBack(){
   sh={confirm:false};settingsSheet();
 }
 function sheetBack(){
+  if(sh&&sh.potBillBack){accountDetails(sh.potBillBack);return}
   if(NAV.settingsPage){confirmIncomeDiscard(function(){history.back()});return}
   closeSheet();
 }
@@ -11842,10 +11892,18 @@ document.addEventListener('click',function(ev){
   else if(a==='delEntry'){var did=sh.id;closeSheet();delEntryUndo(did)}
   else if(a==='delEntryAll'){var e0=S.entries.filter(function(e){return e.id===sh.id})[0],refs=e0?linkedRefundsOf(e0.id):[],did=sh.id;closeSheet();delEntryUndo(did,refs.map(function(r){return r.id}))}
   else if(a==='delEntryKeepRef'){var did2=sh.id;closeSheet();delEntryUndo(did2)}
-  else if(a==='newPlan'&&k!=='x'){sh={id:null,k:k,d:{name:'',amt:'',day:'',cat:'other',cur:baseCur()}};planSheet()}
+  else if(a==='newPlan'&&k!=='x'){
+    var potBill=k==='r'&&b.dataset.potBill&&accById(b.dataset.potBill);
+    sh={id:null,k:k,d:{name:'',amt:'',day:'',cat:'other',cur:baseCur()}};
+    if(potBill&&potBill.type==='save'&&!potBill.archived){
+      sh.potBillBack=potBill.id;sh.d.acc=potBill.id;sh.d.cur=accCur(potBill);
+      sh.d.repeat={first:'',n:1,unit:'month'};
+    }
+    planSheet();
+  }
   else if(a==='newPlan'&&k==='x'){sh={id:null,k:'x',d:{name:'',amt:'',mon:0,cat:'gift'}};rareSheet()}
   else if(a==='editPlan'&&k==='x'){var rx=rareList().filter(function(e){return e.id===id})[0];if(rx){sh={id:id,k:'x',d:{name:rx.name,amt:rx.amt,mon:rx.mon||0,cat:rx.cat||'other'}};rareSheet()}}
-  else if(a==='editPlan'){var arr=k==='r'?S.recur:S.incomes,r=k==='i'?sourceOwner(id):arr.filter(function(e){return e.id===id})[0];if(r){sh={id:r.id,k:k,d:{name:r.name,amt:r.amt,day:r.day,cat:r.cat||'other',acc:r.acc||'',every:r.every||1,from:r.from||'',repeat:r.repeat?Object.assign({},r.repeat):null,payroll:r.payroll||null,source:r.source?Object.assign({},r.source):null,cur:k==='i'?incomeCur(r):recurCur(r)}};planSheet()}}
+  else if(a==='editPlan'){var arr=k==='r'?S.recur:S.incomes,r=k==='i'?sourceOwner(id):arr.filter(function(e){return e.id===id})[0];if(r){sh={id:r.id,k:k,d:{name:r.name,amt:r.amt,day:r.day,cat:r.cat||'other',acc:r.acc||'',every:r.every||1,from:r.from||'',repeat:r.repeat?Object.assign({},r.repeat):null,payroll:r.payroll||null,source:r.source?Object.assign({},r.source):null,cur:k==='i'?incomeCur(r):recurCur(r)}};if(k==='r'&&r.acc===b.dataset.potBill)sh.potBillBack=r.acc;planSheet()}}
   else if(a==='planCurShow'||a==='planCur'){
     if(sh&&sh.d){
       var pa0=document.getElementById('p_amt'),pd0=document.getElementById('p_day'),pn0=document.getElementById('p_name');
@@ -12668,7 +12726,8 @@ document.addEventListener('submit',function(ev){
     }
     if(sh.id){arr.forEach(function(e){if(e.id===sh.id)updatePlan(e)})}
     else{var o={id:uid(),added:T};updatePlan(o);arr.push(o)}
-    save();closeSheet();render();
+    var returnToPot=sh.potBillBack;
+    save();if(returnToPot){render();accountDetails(returnToPot)}else{closeSheet();render()}
   }else if(document.getElementById('a_name')){
     var ad=readAcc(),nm2=ad.name.trim(),sv=ad.start===''?0:num(ad.start);
     if(!nm2)return showErr('Введи название.');

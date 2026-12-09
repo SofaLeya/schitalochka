@@ -220,7 +220,9 @@ test('настроенные этапы доступны для просмотр
   await sheet.getByRole('button',{name:'Закрыть',exact:true}).click();
   await page.getByRole('button',{name:'Платежи',exact:true}).click();
   const undated=page.locator('.plan-bills-undated');
-  await expect(undated).toContainText('Обязательство без срока');
+  await expect(undated.getByText('Обязательство без срока')).toBeHidden();
+  await undated.locator('summary').click();
+  await expect(undated.getByText('Обязательство без срока')).toBeVisible();
   await expect(undated.locator('[data-plan-date]')).toHaveCount(0);
   expect(await run(page,()=>JSON.stringify([S.entries,S.accounts,S.rules,S.potPlans]))).toBe(state);
 });

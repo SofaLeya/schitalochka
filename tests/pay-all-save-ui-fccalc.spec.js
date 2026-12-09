@@ -123,7 +123,7 @@ test('B4: Prediction excludes fcPlans from pace (no double-count) and keeps expe
  expect(r.planCost).toBeGreaterThan(0);
 });
 
-test('B5: rulesCard radios — life leftover copy and remainder destination',async({page})=>{
+test('B5: separate payout mode sheet explains effect and preserves remainder destination',async({page})=>{
  const r=await probe(page,()=>{
   T='2026-11-25';S.demo=false;S.simple=false;S.irreg=false;S.rare=[];S.planFrom='2026-01-01';
   S.accounts=[{id:'main',type:'main',start:20000,name:'Карта'},{id:'save',type:'save',start:0,name:'Копилка'},{id:'fund',type:'save',start:0,name:'Фонд'}];
@@ -131,21 +131,21 @@ test('B5: rulesCard radios — life leftover copy and remainder destination',asy
   S.rules=[{id:'r5',day:5,acc:'save',amt:1987,name:'Часть'},{id:'r25',day:25,acc:'save',amt:30000,name:'Большая'}];
   S.recur=[];S.entries=[{id:'income',type:'i',iid:'salary',date:T,amt:55000,acc:'main',cat:'salary'}];
   delete S.payAllSave;
-  uiFold('rules',false);
-  const lifeHtml=rulesCard('rulesOnly');
+  potPayoutSettings(5,'mode');
+  const lifeHtml=document.getElementById('ov').innerHTML;
   setPayAllSave(5,true,'rules');
-  const allHtml=rulesCard('rulesOnly');
+  potPayoutSettings(5,'mode');const allHtml=document.getElementById('ov').innerHTML;
   setPayAllSave(5,true,'fund');
-  const fundHtml=rulesCard('rulesOnly');
+  potPayoutSettings(5,'mode');const fundHtml=document.getElementById('ov').innerHTML;
   setPayAllSave(5,false);
   return {
    hasMode:lifeHtml.indexOf('payAllSaveMode')>=0,
-   hasLifeMode:lifeHtml.indexOf('value="life"')>=0,
-   hasAllMode:lifeHtml.indexOf('value="all"')>=0,
-   hasLeftover:lifeHtml.indexOf('на жизнь останется')>=0,
-   lifeChecked:/value="life"[^>]*checked/.test(lifeHtml),
+   hasLifeMode:lifeHtml.indexOf('data-v="life"')>=0,
+   hasAllMode:lifeHtml.indexOf('data-v="all"')>=0,
+   hasLeftover:lifeHtml.indexOf('остальное на жизнь')>=0,
+   lifeChecked:/aria-pressed="true"[^>]*data-v="life"/.test(lifeHtml),
    allHasRest:allHtml.indexOf('pas_r5')>=0,
-   allHasBudget:allHtml.indexOf('Дневной бюджет')>=0,
+   allHasBudget:allHtml.indexOf('дневной бюджет')>=0,
    fundSelected:/value="fund"[^>]*selected/.test(fundHtml),
    noCheckbox:lifeHtml.indexOf('data-a="payAllSave"')<0
   };
@@ -161,7 +161,7 @@ test('B5: rulesCard radios — life leftover copy and remainder destination',asy
  expect(r.noCheckbox).toBe(true);
 });
 
-test('B5b: toggling radios via UI persists payAllSave',async({page})=>{
+test('B5b: toggling payout mode in the sheet persists resolved preference',async({page})=>{
  const r=await probe(page,()=>{
   T='2026-11-25';S.demo=false;S.simple=false;S.irreg=false;S.rare=[];S.planFrom='2026-01-01';S.unameAsked=1;
   S.accounts=[{id:'main',type:'main',start:20000,name:'Карта'},{id:'save',type:'save',start:0,name:'Копилка'},{id:'fund',type:'save',start:0,name:'Фонд'}];
@@ -169,21 +169,21 @@ test('B5b: toggling radios via UI persists payAllSave',async({page})=>{
   S.rules=[{id:'r5',day:5,acc:'save',amt:1987,name:'Часть'},{id:'r25',day:25,acc:'save',amt:30000,name:'Большая'}];
   S.recur=[];S.entries=[{id:'income',type:'i',iid:'salary',date:T,amt:55000,acc:'main',cat:'salary'}];
   delete S.payAllSave;save();
-  uiFold('rules',false);tab='plan';ptab='p';planMoreOpen=true;render();
+  tab='plan';itab='save';render();potPayoutSettings(5,'mode');
   function fire(sel,val){
    var el=document.querySelector(sel);if(!el)return false;
    if(val!=null){el.value=val;if(el.tagName==='SELECT'){/* native change */}else el.checked=true}
    else el.checked=true;
-   el.dispatchEvent(new Event('change',{bubbles:true}));return true;
+   if(el.tagName==='BUTTON')el.click();else el.dispatchEvent(new Event('change',{bubbles:true}));return true;
   }
-  var lifeEl=document.querySelector('input[data-a=payAllSaveMode][data-id="5"][value=life]');
-  var life0=!!(lifeEl&&lifeEl.checked);
-  fire('input[data-a=payAllSaveMode][data-id="5"][value=all]');
-  var onAll=payAllSave(5),hasRest=!!document.querySelector('#pas_r5');
+  var lifeEl=document.querySelector('button[data-a=payAllSaveMode][data-id="5"][data-v=life]');
+  var life0=!!(lifeEl&&lifeEl.getAttribute('aria-pressed')==='true');
+  fire('button[data-a=payAllSaveMode][data-id="5"][data-v=all]');
+  var onAll=resolvePayoutPref(5).mode==='all',hasRest=!!document.querySelector('#pas_r5');
   var sel=document.querySelector('#pas_r5');if(sel){sel.value='fund';sel.dispatchEvent(new Event('change',{bubbles:true}))}
-  var rest=payAllSaveRest(5);
-  fire('input[data-a=payAllSaveMode][data-id="5"][value=life]');
-  return {life0:life0,onAll:onAll,hasRest:hasRest,rest:rest,off:payAllSave(5),found:!!lifeEl};
+  var rest=resolvePayoutPref(5).allRest;
+  fire('button[data-a=payAllSaveMode][data-id="5"][data-v=life]');
+  return {life0:life0,onAll:onAll,hasRest:hasRest,rest:rest,off:resolvePayoutPref(5).mode==='all',found:!!lifeEl};
  });
  expect(r.found).toBe(true);
  expect(r.life0).toBe(true);

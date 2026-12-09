@@ -35,7 +35,7 @@ function seedState(extra) {
   S.g2L = 1;
   closeSheet(true);
   tab = 'home';
-  itab = 'pay';
+  itab = 'near';
   incomeViewMonth = null;
   save();
   render();

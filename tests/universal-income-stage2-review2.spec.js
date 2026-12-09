@@ -91,15 +91,14 @@ test('R2-3: payoutPrefScope persists and patch does not flatten inheritance', as
     const storedOcc = getPayoutPrefAt(occPrefKey(occ));
     const resolved = resolvePayoutPref(25, 'job', occ);
     setPayoutPrefScope(25, occPrefKey(occ));
-    uiFold('rules', false);
-    const html1 = rulesCard('rulesOnly');
-    const selected1 = /id="pas_sc25"[^>]*>[\s\S]*?<option value="([^"]+)" selected/.exec(html1);
+    potPayoutSettings(25,'less');
+    const selected1 = document.getElementById('pas_sc25').value;
     setPayoutPref(occPrefKey(occ), { carryTo: { kind: 'nextLife' } });
     const storedOcc2 = getPayoutPrefAt(occPrefKey(occ));
     const resolved2 = resolvePayoutPref(25, 'job', occ);
     return {
       storedOcc, resolvedAsk: resolved.shortfallPolicy, resolvedMode: resolved.mode,
-      scope: getPayoutPrefScope(25), selected1: selected1 && selected1[1],
+      scope: getPayoutPrefScope(25), selected1,
       storedOcc2, resolved2Ask: resolved2.shortfallPolicy, resolved2Carry: resolved2.carryTo
     };
   });
@@ -193,6 +192,7 @@ test('R2-6 real UI E2E: Пришло → Разложить → carry → second
   await page.reload();
 
   await page.click('[data-a=tab][data-v=plan]');
+  await page.getByRole('button',{name:'Календарь',exact:true}).click();
   await expect(page.locator(`[data-a=toggle][data-k=i][data-id="${ids.a}"]`)).toBeVisible();
   await expect(page.locator(`[data-a=toggle][data-k=i][data-id="${ids.b}"]`)).toBeVisible();
   await markIncome(page, ids.a, 22000);
@@ -201,6 +201,7 @@ test('R2-6 real UI E2E: Пришло → Разложить → carry → second
   expect(afterFirst.entries.filter(e => e.type === 'i').map(e => e.iid)).toEqual([ids.a]);
   expect(afterFirst.entries.filter(e => e.type === 'i')[0].amt).toBe(22000);
 
+  await page.getByRole('button',{name:'Копилки',exact:true}).click();
   await page.click('[data-a=applyP]');
   await expect(page.locator('#po_inc')).toBeVisible();
   await page.fill('#po_inc', '22000');
@@ -223,6 +224,8 @@ test('R2-6 real UI E2E: Пришло → Разложить → carry → second
   expect(mid.carry.every(c => c.toPayKey === sib.v)).toBe(true);
   expect(mid.entries.filter(e => e.type === 'i').map(e => e.iid)).toEqual([ids.a]);
 
+  await page.getByRole('button',{name:'Ближайшее',exact:true}).click();
+  await page.getByRole('button',{name:'Календарь',exact:true}).click();
   await markIncome(page, ids.b, 30000);
   expect((await stored(page)).entries.filter(e => e.type === 'i').map(e => e.iid).sort()).toEqual([ids.a, ids.b].sort());
 
@@ -253,6 +256,7 @@ test('R2-6 real UI E2E: Пришло → Разложить → carry → second
   expect(st2.entries.filter(e => e.type === 'i').length).toBe(2);
 
   await page.click('[data-a=tab][data-v=plan]');
+  await page.getByRole('button',{name:'Календарь',exact:true}).click();
   /* отмеченные доходы в свёрнутом «Отмечено» */
   const marked = page.locator('[data-a=fold][data-v=markedMonth]');
   if (await marked.count()) await marked.click();

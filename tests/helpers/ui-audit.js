@@ -36,7 +36,7 @@ async function seed(page, patch) {
     if (!html.includes(marker)) throw new Error('UI audit seed marker not found');
     // инъекция внутрь IIFE, где живут S/T/render
     const boot = `window.__uiGo=function(t,p,code){
-      if(t!=null)tab=t;if(p!=null)ptab=p;if(code)eval(code);render();
+      if(t!=null)tab=t;if(p!=null)itab=p==='p'?'payments':p==='m'?'calendar':p;if(code)eval(code);render();
     };
     window.__uiAuditSeed=function(){
       T='2026-12-01';

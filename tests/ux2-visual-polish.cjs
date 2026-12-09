@@ -150,9 +150,9 @@ const scenes = [
     await page.getByRole('button', { name: 'Настройки', exact: true }).click();
     await waitSheetReady(page);
   }},
-  { id: 'plan-cal', label: 'План · Календарь', run: async page => { await go(page, 'plan', 'm', () => { itab = 'pay'; }); } },
+  { id: 'plan-cal', label: 'План · Календарь', run: async page => { await go(page, 'plan', 'm'); } },
   { id: 'plan-inc', label: 'План · Доходы', run: async page => { await go(page, 'plan', null, () => { itab = 'inc'; }); } },
-  { id: 'plan-pay', label: 'План · Платежи', run: async page => { await go(page, 'plan', 'p', () => { itab = 'pay'; }); } },
+  { id: 'plan-pay', label: 'План · Платежи', run: async page => { await go(page, 'plan', 'p'); } },
   { id: 'plan-save', label: 'План · Копилки', run: async page => { await go(page, 'plan', null, () => { itab = 'save'; }); } },
   { id: 'plan-vac', label: 'План · Отпуска', run: async page => { await go(page, 'plan', null, () => { itab = 'vac'; }); } },
   { id: 'plan-budget', label: 'План · Бюджет', run: async page => { await go(page, 'plan', null, () => { itab = 'budget'; }); } },
@@ -169,7 +169,7 @@ const scenes = [
     const btn = page.locator('[data-a=payDist], [data-a=distOpen], button:has-text("Разложить")').first();
     if (await btn.count()) { await btn.click(); await waitSheetReady(page); }
     else {
-      await go(page, 'plan', 'm', () => { itab = 'pay'; });
+      await go(page, 'plan', 'm');
       await safeClick(page, '[data-a=payOpen], [data-a=markPay], button:has-text("Пришло")');
       await waitSheetReady(page);
     }

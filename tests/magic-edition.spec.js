@@ -88,7 +88,7 @@ test('Вложенные настройки и все шесть раздело�
   await allImagesLoaded(plan);
   for (const width of [320, 360, 393, 412, 480]) {
     await page.setViewportSize({ width, height: 740 });
-    for (const title of ['Календарь', 'Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет']) {
+    for (const title of ['Ближайшее', 'Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет']) {
       const section = plan.getByRole('button', { name: title, exact: true });
       await section.click();
       await expect(section).toHaveAttribute('aria-pressed', 'true');

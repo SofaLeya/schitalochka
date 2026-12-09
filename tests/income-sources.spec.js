@@ -121,14 +121,20 @@ test('targeted income file preserves current transactions, accounts and savings 
  expect(res).toEqual({rejected:true,unchanged:true,kept:true,repeat:true,rows:[['a',57420],['b',63162],['b~2027-01-10',57420],['c',1000]],actual:51678});
 });
 
+async function openBudgetImport(page){
+ await page.locator('.top [data-a=settings]').click();
+ await page.locator('#ov [data-a=settingsPage][data-v=import]').click();
+ await page.locator('#ov summary').filter({hasText:'Загрузить готовый бюджет'}).click();
+}
 test('JSON plan picker survives screen rerender and imports salary via real file change', async ({page})=>{
  await probe(page,()=>{
    S.incomes=[{id:'a',name:'Аванс',day:25,amt:57420},{id:'b',name:'Остаток',day:10,amt:57420}];
-   S.demo=false;S.simple=false;S.setup=1;S.onb=1;S.entries=[];S.rules=[];S.recur=[];closeSheet();save();tab='plan';ptab='p';planMoreOpen=true;uiFold('plfile',false);render();
+   S.demo=false;S.simple=false;S.setup=1;S.onb=1;S.entries=[];S.rules=[];S.recur=[];closeSheet();save();tab='plan';itab='payments';render();
    window.__planPicker=document.getElementById('pl_file');
    window.__rerenderPlan=()=>render();
  });
  await expect(page.locator('#ov')).toBeHidden();
+ await openBudgetImport(page);
  await expect(page.locator('button[data-a="choosePlanFile"]')).toBeVisible();
  const [picked]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),page.locator('button[data-a="choosePlanFile"]').click()]);
  await page.evaluate(()=>window.__rerenderPlan());
@@ -141,6 +147,7 @@ test('JSON plan picker survives screen rerender and imports salary via real file
  await expect(page.locator('#toast')).toContainText('Настройки доходов обновлены');
  const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).incomes);
  expect(data.find(r=>r.id==='a').source.secondId).toBe('b');
+ await openBudgetImport(page);
  await page.locator('#pl_file').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('broken')});
  await expect(page.locator('#pl_msg')).toContainText('Не удалось загрузить файл');
 });
@@ -148,9 +155,10 @@ test('JSON plan picker survives screen rerender and imports salary via real file
 test('paste JSON fallback validates and applies the same salary update',async ({page})=>{
  await probe(page,()=>{
   S.incomes=[{id:'a',name:'Аванс',day:25,amt:57420},{id:'b',name:'Остаток',day:10,amt:57420}];
-  S.demo=false;S.simple=false;S.setup=1;S.onb=1;S.entries=[];S.rules=[];S.recur=[];closeSheet();save();tab='plan';ptab='p';planMoreOpen=true;uiFold('plfile',false);render();
+  S.demo=false;S.simple=false;S.setup=1;S.onb=1;S.entries=[];S.rules=[];S.recur=[];closeSheet();save();tab='plan';itab='payments';render();
  });
  await expect(page.locator('#ov')).toBeHidden();
+ await openBudgetImport(page);
  await page.getByText('Или вставить JSON текстом',{exact:true}).click();
  const p={kind:'tk',freq:'twice',basis:'month',amount:132000,net:false,tax:13,start:'2026-11-01',dates:[25,10],days:[1,2,3,4,5],hours:8,method:'days',shift:true,share:50};
  const file={app:'schitalochka-income-update',v:1,sources:[{advanceId:'a',finalId:'b',advanceName:'Аванс',finalName:'Остаток',name:'Работа',source:p}]};
@@ -217,32 +225,33 @@ test('history removes automatic rule label, not rule or transaction data',async 
  expect(res.html).toContain('ИИ · по плану');expect(res.html).not.toContain('Claude');expect(res.manual).toBe('на отпуск');expect(res.duplicate).toBe('по плану');expect(res.unchanged).toBe(true);
 });
 
-test('monthly completed payments are collapsed, and extra planning prioritizes savings',async ({page})=>{
+test('completed payments stay collapsed and planning has no duplicate editors',async ({page})=>{
  await probe(page,()=>{
   T='2026-11-25';S.demo=false;S.setup=1;S.onb=1;S.simple=false;S.rucal={};
-  S.incomes=[{id:'salary',name:'Работа',day:25,amt:1000}];S.recur=[];S.rules=[];S.entries=[{id:'income',type:'i',iid:'salary',date:T,amt:1000,cat:'salary',acc:defAcc()}];closeSheet();save();tab='plan';ptab='m';uiFold('markedMonth',true);render();
+  S.incomes=[{id:'salary',name:'Работа',day:25,amt:1000}];
+  S.recur=[{id:'bill',name:'Тестовый платёж',day:23,amt:100,cat:'other'}];
+  S.entries=[{id:'paid',type:'e',rid:'bill',date:'2026-11-23',amt:100,cat:'other',acc:defAcc()}];
+  S.rules=[];closeSheet();save();tab='plan';itab='payments';uiFold('planBillsMarked',true);render();
  });
- const marked=page.locator('[data-a=fold][data-v=markedMonth]');
+ const marked=page.locator('[data-a=fold][data-v=planBillsMarked]');
+ const completed=page.locator('.card').filter({has:marked}).getByRole('button',{name:'Отменить оплату'});
  await expect(marked).toHaveAttribute('aria-expanded','false');
- // The same income can also appear in the previous-month reminders.
- const markedCard=page.locator('.card').filter({has:marked});
- const completedIncome=markedCard.locator('[data-a=editPlan][data-k=i][data-id=salary]');
- await expect(completedIncome).toHaveCount(0);
+ await expect(completed).toHaveCount(0);
  await marked.click();
  await expect(marked).toHaveAttribute('aria-expanded','true');
- await expect(completedIncome).toBeVisible();
- await expect(completedIncome).toContainText('Работа');
- await expect(completedIncome).toContainText('пришло');
+ await expect(completed).toBeVisible();
  await marked.click();
- await expect(marked).toHaveAttribute('aria-expanded','false');
- await expect(completedIncome).toHaveCount(0);
- await page.locator('[data-a=ptab][data-v=p]').click();
- await page.locator('[data-a=planMore]').click();
- const heads=await page.locator('.foldhead .h2like').allTextContents();
- expect(heads.indexOf('Автопополнение копилок')).toBeGreaterThanOrEqual(0);
- expect(heads.indexOf('Автопополнение копилок')).toBeLessThan(heads.indexOf('План по категориям'));
- expect(heads.indexOf('План по категориям')).toBeLessThan(heads.indexOf('Редкие и крупные траты'));
- await expect(page.getByText('План на 3 месяца',{exact:true})).toHaveCount(0);
+ await expect(completed).toHaveCount(0);
+ const app=page.locator('#app');
+ for(const text of ['Ещё планирование','Автопополнение копилок','План по категориям','Загрузить готовый бюджет','Работа']){
+  await expect(app.getByText(text,{exact:true})).toHaveCount(0);
+ }
+ await page.locator('.ux-plan-nav').getByRole('button',{name:'Копилки',exact:true}).click();
+ await expect(app.getByRole('heading',{name:'План пополнений'})).toBeVisible();
+ await page.locator('.ux-plan-nav').getByRole('button',{name:'Бюджет',exact:true}).click();
+ await expect(app.getByText('План по категориям',{exact:true})).toBeVisible();
+ await expect(app.getByText('Редкие и крупные траты',{exact:true})).toBeVisible();
+ await expect(app.getByText('План на 3 месяца',{exact:true})).toHaveCount(0);
 });
 test('new income form shows basic questions and keeps advanced options available',async ({page})=>{
  await probe(page,()=>{sh={id:null,k:'i',d:{name:'',day:'',amt:''}};incomeSourceSheet()});

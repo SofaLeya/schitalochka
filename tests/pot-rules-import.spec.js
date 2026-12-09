@@ -103,3 +103,33 @@ test('этап из плана выбирается явно и проверяе
   await confirm.getByRole('button',{name:'Применить'}).click();
   expect(await run(page,()=>[S.rules.length,S.rules[0].amt])).toEqual([1,700]);
 });
+
+test('импорт добавляет только отсутствующие платежи и сохраняет существующие записи и настройки',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    T='2026-12-09';
+    S.recur=[{id:'exists',name:'Существующий',amt:700,day:25,acc:'a',cat:'other'}];
+    S.entries=[{id:'old',rid:'exists',type:'e',amt:700,date:'2026-11-25',acc:'a'}];
+  });
+  const from=await run(page,()=>[S.recur[0],JSON.stringify(S.entries),JSON.stringify(S.accounts)]);
+  const file={app:'schitalochka-pot-rules',v:1,currency:'RUB',changes:[{account:'Первая копилка',kind:'payout',day:10,amount:200}],payments:[
+    {name:'Новое имя',aliases:['Существующий'],account:'Первая копилка',amount:900,first:'2026-12-25',every:1,cat:'other'},
+    {name:'Регулярный',account:'Первая копилка',amount:800,first:'2026-12-03',every:1,cat:'rent'},
+    {name:'Раз в два месяца',account:'Первая копилка',amount:2500,first:'2026-12-25',every:2,cat:'health'},
+    {name:'Счёт отсутствует',account:'Неизвестный',amount:100,first:'2026-12-18',every:1}
+  ]};
+  const dialog=page.locator('.dlg[role=dialog]');
+  await pickJson(page,file);
+  await expect(dialog).toContainText('Оставить как есть: «Новое имя»');
+  await expect(dialog).toContainText('Не добавлять «Счёт отсутствует»');
+  await expect(dialog).toContainText('3 января 2027');
+  expect(await run(page,()=>S.recur.length)).toBe(1);
+  await dialog.getByRole('button',{name:'Применить'}).click();
+  const after=await run(page,()=>[S.recur[0],JSON.stringify(S.entries),JSON.stringify(S.accounts),S.recur.length,
+    dueIn(S.recur[1],'2026-12'),dueIn(S.recur[1],'2027-01'),dueIn(S.recur[2],'2027-01'),dueIn(S.recur[2],'2027-02')]);
+  expect(after).toEqual(from.concat([3,false,true,false,true]));
+  await pickJson(page,file);
+  await expect(dialog).toContainText('Оставить как есть: «Регулярный»');
+  await dialog.getByRole('button',{name:'Готово'}).click();
+  expect(await run(page,()=>[S.recur.length,S.rules.length])).toEqual([3,1]);
+});

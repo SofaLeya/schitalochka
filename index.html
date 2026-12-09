@@ -12178,7 +12178,7 @@ function planImportError(e){planImportMessage(e&&e.message==='notplan'?'Это �
 function isPotRulesUpdate(o){return o&&o.app==='schitalochka-pot-rules'&&o.v===1}
 function preparePotRulesUpdate(o){
   if(!isPotRulesUpdate(o)||!Array.isArray(o.changes)||!o.changes.length||o.changes.length>80||o.currency!==baseCur())throw Error('Проверь формат и валюту файла пополнений.');
-  var rows=(S.rules||[]).slice(),plans=Object.assign(Object.create(null),S.potPlans||{}),preview=[],seen=new Set(),modes=new Map(),edges=[],days=new Set(),smartChanged=new Set();
+  var rows=(S.rules||[]).slice(),plans=Object.assign(Object.create(null),S.potPlans||{}),preview=[],skipped=new Set(),seen=new Set(),modes=new Map(),edges=[],days=new Set(),smartChanged=new Set();
   var activePlans=Object.create(null);
   Object.keys(plans).forEach(function(id){var p=potPlan(id);if(p)activePlans[id]=p});
   var own=function(x,k){return Object.prototype.hasOwnProperty.call(x,k)};
@@ -12186,12 +12186,13 @@ function preparePotRulesUpdate(o){
     if(typeof name!=='string'||!name.trim()||name.length>100||aliases&&(!Array.isArray(aliases)||aliases.length>8||aliases.some(function(n){return typeof n!=='string'||!n.trim()||n.length>100})))throw Error('Некорректное имя счёта в файле.');
     var names=[name].concat(aliases||[]).map(norm);
     var found=activeAccounts().filter(function(a){return (a.type==='save'||a.type==='debt')&&!isFx(a)&&names.indexOf(norm(a.name))>=0});
-    if(found.length!==1)throw Error(found.length?'Несколько счетов подходят под «'+name+'». Ничего не изменилось.':'Не найден счёт «'+name+'». Ничего не изменилось.');
-    return found[0];
+    return {account:found.length===1?found[0]:null,reason:found.length?'подходит несколько счетов':'нет подходящего активного счёта'};
   }
   o.changes.forEach(function(r){
     if(!r||typeof r!=='object'||!['payout','month','bill'].includes(r.kind)||!Number.isFinite(r.amount)||r.amount<.01||r.amount>1e9)throw Error('Проверь суммы и типы пополнений в файле.');
-    var a=account(r.account,r.aliases),manual=r.kind==='payout',key=a.id+'|'+(manual?r.day:'plan'),mode=manual?'manual':'smart';
+    var match=account(r.account,r.aliases),a=match.account,manual=r.kind==='payout';
+    if(!a){skipped.add('«'+r.account.trim()+'»: '+match.reason+'.');return}
+    var key=a.id+'|'+(manual?r.day:'plan'),mode=manual?'manual':'smart';
     if(seen.has(key)||modes.has(a.id)&&modes.get(a.id)!==mode)throw Error('В файле есть несовместимые или повторяющиеся правила для «'+a.name+'».');
     seen.add(key);modes.set(a.id,mode);
     var amt=Math.round(r.amount*100)/100,oldPlan=potPlan(a.id);
@@ -12206,17 +12207,21 @@ function preparePotRulesUpdate(o){
       return;
     }
     if(!Number.isInteger(r.day)||r.day<1||r.day>31||own(r,'stop')&&typeof r.stop!=='boolean')throw Error('Проверь день выплаты и условия для «'+a.name+'».');
-    if(oldPlan)throw Error('В «'+a.name+'» уже настроен расчёт по цели. Чтобы импортировать суммы по дням, сначала смени способ в самой копилке.');
+    if(oldPlan){skipped.add('«'+a.name+'»: оставим текущий расчёт по цели.');return}
     var hits=rows.filter(function(x){return x.acc===a.id&&+x.day===r.day&&!x.retiredAt});
-    if(hits.length>1)throw Error('В «'+a.name+'» несколько правил на '+r.day+'-е. Импорт не может выбрать вместо тебя.');
+    if(hits.length>1){skipped.add('«'+a.name+'», '+r.day+'-го: уже несколько правил, оставим их как есть.');return}
     var prior=hits[0],x=prior?Object.assign({},prior):{acc:a.id,day:r.day,name:a.name,startsAt:potWizardRuleStart(a.id,r.day,null)};
     x.amt=amt;
     if(own(r,'after')){
       if(r.after===null)delete x.after;
-      else x.after=account(r.after,r.afterAliases).id;
+      else{
+        var dep=account(r.after,r.afterAliases);
+        if(!dep.account){skipped.add('«'+a.name+'»: для условия «'+r.after.trim()+'» '+dep.reason+'.');return}
+        x.after=dep.account.id;
+      }
       if(x.after===a.id)throw Error('Копилка не может ждать саму себя.');
     }
-    if(own(r,'stop')){if(r.stop&&a.type==='save'&&!(a.goal>0))throw Error('Сначала задай цель в копилке «'+a.name+'».');if(r.stop)x.stop=1;else delete x.stop}
+    if(own(r,'stop')){if(r.stop&&a.type==='save'&&!(a.goal>0)){skipped.add('«'+a.name+'»: не задана цель, на которой остановить пополнение.');return}if(r.stop)x.stop=1;else delete x.stop}
     if(x.after&&(!prior||prior.after!==x.after))edges.push(x);
     if(prior&&JSON.stringify(x)===JSON.stringify(prior))return;
     if(prior)rows[rows.indexOf(prior)]=x;else rows.push(x);
@@ -12233,7 +12238,7 @@ function preparePotRulesUpdate(o){
     }
     if(reaches(x.after))throw Error('Копилки ждут друг друга. Проверь условия в файле.');
   });
-  return {rows:rows,plans:plans,activePlans:activePlans,preview:preview,days:days,smartChanged:smartChanged};
+  return {rows:rows,plans:plans,activePlans:activePlans,preview:preview,skipped:Array.from(skipped),days:days,smartChanged:smartChanged};
 }
 function potRulesImportStage(o,k){
   var x=o.stages[k],c=o.milestones;
@@ -12289,7 +12294,7 @@ function previewImportedPayments(items){
 }
 function confirmPotRulesUpdate(o){
   var draft=preparePotRulesUpdate(o),payments=previewImportedPayments(o.payments);
-  if(!draft.preview.length&&!payments.lines.length){planImportMessage('Такие пополнения уже настроены. Ничего не изменилось.',false);return}
+  if(!draft.preview.length&&!draft.skipped.length&&!payments.lines.length){planImportMessage('Такие пополнения уже настроены. Ничего не изменилось.',false);return}
   var snapshot=JSON.stringify([T,S.accounts,S.rules,S.potPlans,S.entries,S.cur,S.recur]);
   var forecast=potUpcoming(null,null,null,true,draft.rows.map(function(r,i){return r.id?r:Object.assign({id:'draft-import:'+i},r)}),draft.activePlans);
   var warning=potPlanWarnings(forecast,function(r){return draft.days.has(r.day)||r.items.some(function(i){return draft.smartChanged.has(i.acc)})});
@@ -12297,7 +12302,9 @@ function confirmPotRulesUpdate(o){
   var issues=Array.from(div.querySelectorAll('.pot-plan-warning > *')).map(function(x){return x.textContent});
   draft.smartChanged.forEach(function(id){var g=forecast.goals[id];if(g&&g.gap>0)issues.unshift('К '+potLongDate(g.date)+' не хватит '+money(g.gap)+' на «'+accName(accById(id))+'».')});
   var summary=(payments.lines.length?'Пополнения и платежи из файла':'Пополнения из файла')+'\n\n'+(issues.length?issues.join('\n')+'\n\n':'')+
-    (draft.preview.length?draft.preview.join('\n')+'\n\n':'')+(payments.lines.length?'Платежи\n'+payments.lines.join('\n')+'\n\n':'')+'Операции, остатки, доходы и существующие платежи не изменятся.';
+    (draft.preview.length?'Обновим пополнения\n'+draft.preview.join('\n')+'\n\n':'')+
+    (draft.skipped.length?'Не трогаем\n'+draft.skipped.join('\n')+'\n\n':'')+
+    (payments.lines.length?'Платежи\n'+payments.lines.join('\n')+'\n\n':'')+'Операции, остатки, доходы и существующие платежи не изменятся.';
   var changed=draft.preview.length||payments.added;
   return uiConfirm(summary,changed?(issues.length?'Сохранить как есть':'Применить'):'Готово','Не менять').then(function(ok){
     if(!ok){planImportMessage('Загрузка отменена.',false);return}

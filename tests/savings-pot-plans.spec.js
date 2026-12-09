@@ -1,0 +1,153 @@
+const {test, expect} = require('@playwright/test');
+async function open(page){
+  await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
+  await page.route(/\/index\.html(?:\?.*)?$/, async route => {
+    const response=await route.fetch(), html=await response.text();
+    const marker='})();\n/* Новая версия на сайте:';
+    if(!html.includes(marker))throw new Error('test injection marker missing');
+    const setup=()=>{
+      T='2026-12-01';S.demo=false;S.simple=false;S.setup=1;S.onb=1;
+      S.planFrom=T;S.rare=[];S.recur=[];S.carry=[];S.ruleZero={};S.payoutPrefs={};S.payAllSave={};S.skips=[];S.entries=[];S.rules=[];S.potPlans={};
+      S.accounts=[{id:'m',type:'main',start:50000,name:'Карта'},{id:'a',type:'save',start:0,name:'Первая копилка'},{id:'b',type:'save',start:0,name:'Вторая копилка'}];
+      S.incomes=[{id:'first',name:'Первая выплата',day:10,scheduled:'2026-12-10',amt:22000,acc:'m'},{id:'second',name:'Вторая выплата',day:20,scheduled:'2026-12-20',amt:22000,acc:'m'}];
+    };
+    await route.fulfill({response,body:html.replace(marker,'window.potTestSetup='+setup+';window.potTest=(f)=>eval(f)();\n'+marker)});
+  });
+  await page.goto('/index.html');
+  await run(page,()=>potTestSetup());
+}
+function run(page,f){return page.evaluate(js=>potTest(js), '('+f.toString()+')')}
+
+test('месячная сумма общая: несколько выплат, уже пополненное и только остаток в прогнозе',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    S.potPlans.a={kind:'month',amt:12345,since:T};
+    S.entries=[{id:'already',type:'t',amt:2345,from:'m',to:'a',date:T}];
+    S.rules=[{id:'legacy',acc:'a',amt:900,day:10,name:'Старое'}];
+    const sched=potUpcoming('2026-12-31');
+    return {got:sched.rows.filter(r=>r.date.startsWith('2026-12')).map(r=>r.items.map(x=>x.amt)),gap:sched.goals.a.gap,
+      forecast:plannedItems(T,30).filter(x=>x.rule).map(x=>x.amt),total:fullPlan().save};
+  });
+  expect(x).toEqual({got:[[5000],[5000]],gap:0,forecast:[5000,5000],total:12345});
+});
+
+test('платёж через год, существующий остаток, год в подписи',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    S.accounts[1].start=1200;S.incomes.forEach(r=>delete r.scheduled);
+    S.potPlans.a={kind:'bill',freq:'12m',due:'2027-12-01',amt:6000,since:T};
+    const s=potUpcoming('2026-12-31');
+    return {g:s.goals.a, by:s.rows.filter(r=>r.date<='2027-12-01').map(r=>r.items[0]?.amt||0),label:potPlanText(S.potPlans.a)};
+  });
+  expect(x.g).toEqual({date:'2027-12-01',need:4800,gap:0});
+  expect(x.by.length).toBe(24);
+  expect(x.by.every(a=>a===200)).toBe(true);
+  expect(x.label).toContain('1 декабря 2027');
+});
+
+test('раз в две недели: собираем несколько оплат даже при одной выплате',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    S.incomes=[{id:'one',name:'Выплата',day:2,scheduled:'2026-12-02',amt:30000,acc:'m'}];
+    S.accounts[1].start=1000;
+    S.potPlans.a={kind:'bill',freq:'14d',due:'2026-12-03',amt:3000,since:T};
+    const a=potUpcoming('2026-12-31');
+    return [a.rows[0].items[0].amt,a.goals.a.gap,potDue(S.potPlans.a,2)];
+  });
+  expect(x).toEqual([8000,0,'2026-12-31']);
+});
+
+test('не хватит к дате: не берём деньги после срока или из другой копилки',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    S.potPlans.a={kind:'bill',freq:'4m',due:'2026-12-11',amt:10000,since:T};
+    S.recur=[{id:'bill',name:'Обязательный платёж',amt:19000,day:11,acc:'m'}];
+    S.rules=[{id:'b',acc:'b',name:'Другая копилка',amt:2500,day:10}];
+    const a=potUpcoming('2026-12-31');
+    return {gap:a.goals.a.gap,first:a.rows[0].items[0].amt,second:a.rows[1].items.length,
+      next:potDue(S.potPlans.a,1)};
+  });
+  expect(x).toEqual({gap:9500,first:500,second:0,next:'2027-04-11'});
+});
+
+test('сохранение только после предпросмотра, история и ручные правила остаются',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{
+    S.rules=[{id:'old',acc:'a',amt:900,day:10,name:'Старое'},{id:'keep',acc:'b',amt:700,day:20,name:'Оставить'}];
+    S.entries=[{id:'history',type:'t',amt:900,from:'m',to:'a',date:'2026-11-10',payYm:'2026-11',rule:'old'}];
+    potPlanOpen('a');
+  });
+  await page.getByRole('button',{name:'Оплачивать'}).click();
+  await page.locator('#pot_amt').fill('4321');
+  await page.locator('#pot_freq').selectOption('12m');
+  await page.locator('#pot_due').fill('2027-12-14');
+  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await expect(page.getByText('Что получится')).toBeVisible();
+  expect(await run(page,()=>!!S.potPlans.a)).toBe(false);
+  await expect(page.getByText('Первая копилка ·').last()).toContainText('14 декабря 2027');
+  expect(await page.locator('#ov .sheet').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+  await page.getByRole('button',{name:'Заменить правила этой копилки'}).click();
+  const result=await run(page,()=>({plan:S.potPlans.a,ruleIds:S.rules.map(r=>r.id),hist:S.entries[0],forecast:plannedItems(T,30).filter(e=>e.rule).map(e=>e.id)}));
+  expect(result.plan).toMatchObject({kind:'bill',amt:4321,freq:'12m',due:'2027-12-14'});
+  expect(result.ruleIds).toEqual(['old','keep']);
+  expect(result.hist).toMatchObject({id:'history',rule:'old',amt:900});
+  expect(result.forecast).toContain('keep');
+  expect(result.forecast).not.toContain('old');
+});
+
+test('подтверждение раскладки пишет один перевод и не предлагает его второй раз',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    S.potPlans.a={kind:'month',amt:6000,since:T};
+    T='2026-12-10';
+    S.entries=[{id:'got',type:'i',iid:'first',date:T,amt:22000,cat:'salary',acc:'m',payYm:'2026-12'}];
+    const pending=pendingPayouts()[0];
+    payoutSheet(pending.day,pending.ym,false,pending.occ);
+    document.querySelector('[data-a="poDo"]').click();
+    return {pending,after:pendingPayouts(),transfer:S.entries.find(e=>e.type==='t'),history:rulesCard('pend')};
+  });
+  expect(x.pending.sum).toBe(3000);
+  expect(x.after).toHaveLength(0);
+  expect(x.transfer).toMatchObject({type:'t',amt:3000,to:'a',payKey:x.pending.occ});
+  expect(x.history).toContain('Разложено');
+});
+
+test('поздняя выплата распределяется с фактического счёта, а не с карты по умолчанию',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    S.accounts.push({id:'salary',type:'main',start:0,name:'Зарплатная карта'});
+    S.potPlans.a={kind:'month',amt:6000,since:T};
+    T='2026-12-11';
+    S.entries=[{id:'late',type:'i',iid:'first',date:T,amt:22000,cat:'salary',acc:'salary',payYm:'2026-12'}];
+    const pending=pendingPayouts()[0];
+    payoutSheet(pending.day,pending.ym,false,pending.occ);
+    document.querySelector('[data-a="poDo"]').click();
+    return S.entries.find(e=>e.type==='t');
+  });
+  expect(x).toMatchObject({from:'salary',to:'a',amt:3000,date:'2026-12-11'});
+});
+
+test('та же ежегодная оплата из копилки не даёт второй резерв в месячном бюджете',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    S.potPlans.a={kind:'bill',freq:'12m',due:'2027-12-11',amt:6000,since:T};
+    S.accounts[1].start=6000;
+    S.recur=[{id:'year',name:'Сервисы',amt:6000,day:11,from:'2027-12',every:12,acc:'a'}];
+    return {save:fullPlan().save,gap:fullPlan().gap,fixed:fullPlan().fixed};
+  });
+  expect(x).toEqual({save:0,gap:0,fixed:0});
+});
+
+test('план появляется на вкладке Копилки, старые параметры закрыты по умолчанию',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    S.rules=[{id:'old',acc:'a',amt:900,day:10,name:'Старое'}];
+    closeSheet();render();const nav=document.querySelector('[data-a="tab"][data-v="plan"]');
+    nav.click();
+  });
+  await page.locator('.ux-plan-nav').getByRole('button',{name:'Копилки',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Что хочу откладывать'})).toBeVisible();
+  expect(await page.locator('.pot-advanced').evaluate(e=>e.open)).toBe(false);
+  await page.getByRole('button',{name:'Первая копилка Ручные правила по выплатам'}).click();
+  await expect(page.locator('#ov h3')).toHaveText('Первая копилка');
+});

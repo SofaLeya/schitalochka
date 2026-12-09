@@ -154,7 +154,7 @@ test('пропуск последнего месяца не закрывает �
     S.recur=[{id:'r',name:'График',amt:400,cat:'other',day:21,repeat:{n:5,unit:'day',first:'2026-11-21',from:'2026-11-21'}}];
     itab='payments';render();
   });
-  const previous = page.locator('.plan-bills').locator('.plan-date-item').filter({hasText:'ноября'});
+  const previous = page.locator('.plan-bills').locator('.plan-date-item[data-plan-date^="2026-11"]');
   await previous.locator('[data-a=markSkip][data-id="r~r~2026-11-21"]').click();
   await expect(previous.locator('[data-a=markSkip][data-id="r~r~2026-11-26"]')).toBeVisible();
   await previous.locator('[data-a=toggle][data-id="r~r~2026-11-26"]').click();

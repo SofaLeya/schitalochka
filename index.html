@@ -1531,6 +1531,19 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 }
 
 .pot-overview-row.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 7px;align-items:center}.pot-overview-row .cico{align-self:start;margin-top:6px}.pot-overview-meta{grid-column:2/-1;min-width:0}.pot-overview-row .s+.s{margin-top:3px}.pot-overview-edit{min-height:44px}
+
+.plan-bill-item.plan-date-item{padding:10px 0;gap:4px}
+.plan-bill-grid{display:grid;grid-template-columns:46px minmax(0,1fr) max-content;gap:8px;align-items:center}
+.plan-bill-date{display:grid;justify-items:center;align-content:center;min-height:44px;padding:4px 3px;border-radius:12px;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.13}
+.plan-bill-date b{font-size:15px}.plan-bill-date span{font-size:11px;color:var(--muted)}.plan-bill-date .plan-bill-year{font-size:10px;margin-top:2px}
+.plan-bill-grid .plan-line-name{min-width:0;min-height:44px;text-align:left;overflow-wrap:anywhere}
+.plan-bill-grid .s{display:block;font-size:12px}.plan-bill-end{display:grid;justify-items:end;gap:2px;max-width:36vw;text-align:right}.plan-bill-end .amt{max-width:100%;overflow-wrap:anywhere}
+.plan-bill-end .btn{min-height:44px;max-width:100%;padding:5px 8px;white-space:normal}
+.plan-bill-actions.btns{margin:0 0 0 54px;gap:6px;justify-content:flex-end}
+.plan-bill-actions .btn{min-height:44px}.plan-bill-status{margin:0 0 0 54px}
+.plan-bills-undated summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;font-weight:700}
+.plan-bills-undated summary .wallet-chevron{transform:rotate(45deg);margin-right:3px}.plan-bills-undated[open] summary .wallet-chevron{transform:rotate(225deg)}
+
 .pot-overview-pay{display:flex;align-items:center;gap:8px;min-height:44px;text-align:left;width:100%;color:var(--ink);padding:4px 0}.pot-overview-pay .grow{min-width:0}.pot-overview-pay .s{display:block}
 .pot-account-topups .pot-current-rules{padding:0;border:0;background:none;box-shadow:none}.pot-account-bills .row{width:100%;min-height:48px;text-align:left;gap:8px;padding:8px 0}.pot-account-bills .grow{min-width:0}.pot-account-bills .t{overflow-wrap:anywhere}.pot-account-bills .amt{white-space:nowrap;flex:none}.pot-account-bills .s{display:block}
 .pot-overview-pay .wallet-chevron,.pot-account-bills .wallet-chevron{flex:none;transform:rotate(-45deg)}
@@ -8818,11 +8831,24 @@ function planBillList(from,until,includeMarked){
   }
   return rows.sort(function(a,b){return a.date.localeCompare(b.date)||a.r.name.localeCompare(b.r.name)});
 }
+function planBillDateBadge(date){
+  var m=['янв.','февр.','мар.','апр.','мая','июн.','июл.','авг.','сент.','окт.','нояб.','дек.'];
+  return '<time class="plan-bill-date" datetime="'+esc(date)+'" aria-label="'+esc(potLongDate(date))+'"><b>'+ +date.slice(8)+'</b><span>'+m[+date.slice(5,7)-1]+'</span>'+
+    (date.slice(0,4)!==T.slice(0,4)?'<span class="plan-bill-year">'+esc(date.slice(0,4))+'</span>':'')+'</time>';
+}
 function planBillRow(o,preview){
   var r=o.r,a=r.acc&&accById(r.acc);
-  return '<article class="plan-date-item" data-plan-date="'+o.date+'" data-bill-occurrence="'+esc(r.id)+'" tabindex="-1"><div class="row"><button type="button" class="grow plan-line-name" data-a="editPlan" data-k="r" data-id="'+esc(r.parent||r.id)+'"><span class="t">'+esc(r.name)+'</span><span class="s">'+esc(potLongDate(o.date)+' · '+(a?(a.type==='save'?'Копилка «':'Счёт «')+accName(a)+'»':'Свободные деньги'))+'</span></button><strong class="amt">'+mon(recurNative(r),recurCur(r))+'</strong></div>'+
-    (o.skip?'<p class="fine">Пропущено</p>':preview?(o.done?'<p class="fine">Оплачено</p>':''):!o.done&&o.ym>T.slice(0,7)?'':'<div class="btns"><button type="button" class="btn sm'+(o.done?' ghost':'')+'" data-a="toggle" data-k="r" data-id="'+esc(r.id)+'" data-v="'+o.ym+'">'+(o.done?'Отменить оплату':'Оплачено')+'</button>'+
-    (!o.done&&o.date<=T?'<button type="button" class="btn sm ghost" data-a="markSkip" data-k="r" data-id="'+esc(r.id)+'" data-v="'+o.ym+'">Не было</button>':'')+'</div>')+'</article>';
+  var source=a&&a.type!=='main'?(a.type==='save'?'Копилка «':'Счёт «')+accName(a)+'»':'Свободные деньги';
+  var actionable=!o.skip&&!preview&&(o.done||o.ym<=T.slice(0,7));
+  var canSkip=actionable&&!o.done&&o.date<=T;
+  var attrs=' data-k="r" data-id="'+esc(r.id)+'" data-v="'+o.ym+'"';
+  var action=actionable?'<button type="button" class="btn sm ghost" data-a="toggle"'+attrs+'>'+(o.done?'Отменить оплату':'Оплачено')+'</button>':'';
+  return '<article class="plan-date-item plan-bill-item" data-plan-date="'+o.date+'" data-bill-occurrence="'+esc(r.id)+'" tabindex="-1">'+
+    '<div class="plan-bill-grid">'+planBillDateBadge(o.date)+
+    '<button type="button" class="plan-line-name" data-a="editPlan" data-k="r" data-id="'+esc(r.parent||r.id)+'"><span class="t">'+esc(r.name)+'</span><span class="s">'+esc(source+' · '+potBillRepeatText(r))+'</span></button>'+
+    '<div class="plan-bill-end"><strong class="amt">'+esc(mon(recurNative(r),recurCur(r)))+'</strong>'+(!canSkip?action:'')+'</div></div>'+
+    (o.skip?'<p class="fine plan-bill-status">Пропущено</p>':preview&&o.done?'<p class="fine plan-bill-status">Оплачено</p>':
+      canSkip?'<div class="btns plan-bill-actions">'+action+'<button type="button" class="btn sm ghost" data-a="markSkip"'+attrs+'>Не было</button></div>':'')+'</article>';
 }
 function planPayments(){
   var start=S.demo?T.slice(0,7)+'-01':nextYM(T.slice(0,7),-1)+'-01';
@@ -8845,8 +8871,9 @@ function planPayments(){
     fcard('recur','Настройки платежей',null,S.recur.length?S.recur.length+' '+plw(S.recur.length,'расписание','расписания','расписаний'):'пока нет',
       S.recur.length?S.recur.map(function(r){return planRow('r',r,T.slice(0,7),1)}).join(''):'<p class="fine">После добавления платежа здесь можно изменить его дату, сумму и повтор.</p>')+
     (marked.length?fcard('planBillsMarked','Отмеченные платежи',null,String(marked.length),marked.map(function(o){return planBillRow(o,false)}).join('')):'')+
-    (undated.length?'<section class="card plan-bills-undated">'+planSectionHead('payments','Без даты')+'<p class="fine">Эти платежи ещё без точного срока и не стоят в календаре.</p><div class="list">'+
-      undated.map(function(o){return '<div class="row"><div class="grow"><div class="t">'+esc(o.name)+'</div>'+(o.detail?'<div class="s">'+esc(o.detail)+'</div>':'')+'</div></div>'}).join('')+'</div></section>':'');
+    (undated.length?'<details class="card plan-bills-undated"><summary><span>Заметки без даты · '+undated.length+'</span><span class="wallet-chevron" aria-hidden="true"></span></summary>'+
+      '<p class="fine">Заметки из старого плана. Они не добавляют платежи в календарь.</p><div class="list">'+
+      undated.map(function(o){return '<div class="row"><div class="grow"><div class="t">'+esc(o.name)+'</div>'+(o.detail?'<div class="s">'+esc(o.detail)+'</div>':'')+'</div></div>'}).join('')+'</div></details>':'');
 }
 function planOverviewData(ym){
   var first=ym+'-01',last=planned(ym,31),income=incomeMonthOverview(ym),matches=new Map();

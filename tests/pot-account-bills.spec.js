@@ -83,3 +83,33 @@ test('из копилки можно править общий платёж и �
   await page.getByRole('button',{name:'Платежи',exact:true}).click();
   await expect(page.locator('.plan-bills')).toContainText('Сервис');
 });
+
+test('«К оплате»: компактные даты слева, просроченное сверху и доступные отметки без переполнения',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await example(page);
+  await run(page,()=>{
+    S.recur.push({id:'overdue',name:'Просроченная плановая оплата',amt:14800,day:8,acc:'s',cat:'other'},
+      {id:'today',name:'Платёж на сегодня',amt:501,day:9,acc:'m',cat:'other'},
+      {id:'far',name:'Двухгодичная подписка с длинным названием',amt:123456,day:28,acc:'s',cat:'other',repeat:{first:'2028-02-28',n:2,unit:'year'}});
+    S.planFrom='2026-12-01';S.markSkip=[];S.recur[1].added=T;
+    itab='payments';render();
+  });
+  const calendar=page.locator('.plan-bills');
+  const late=calendar.locator('[data-bill-occurrence=overdue][data-plan-date="2026-12-08"]'), today=calendar.locator('[data-bill-occurrence=today][data-plan-date="2026-12-09"]');
+  const distant=calendar.locator('[data-plan-date="2028-02-28"]');
+  await expect(calendar.getByRole('heading',{name:'Просрочено · 1',exact:true})).toBeVisible();
+  expect(await late.evaluate((e)=>e.getBoundingClientRect().top)).toBeLessThan(await today.evaluate((e)=>e.getBoundingClientRect().top));
+  await expect(late.locator('time')).toHaveAttribute('datetime','2026-12-08');
+  await expect(distant.locator('time')).toContainText('2028');
+  await expect(distant).toContainText('раз в 2 года');
+  await expect(distant.getByRole('button',{name:'Оплачено',exact:true})).toHaveCount(0);
+  expect(await late.locator('time').evaluate(e=>e.getBoundingClientRect().left)).toBeLessThan(await late.getByRole('button',{name:/Просроченная плановая оплата/}).evaluate(e=>e.getBoundingClientRect().left));
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await expect(late.getByRole('button',{name:'Не было',exact:true})).toBeVisible();
+  await today.getByRole('button',{name:'Оплачено',exact:true}).click();
+  const confirm=page.locator('.dlg[role=dialog]');
+  await expect(confirm).toContainText('Платёж на сегодня');
+  await confirm.getByRole('button',{name:'Записать'}).click();
+  expect(await run(page,()=>S.entries.filter(e=>e.rid==='today').map(e=>[e.date,e.amt]))).toEqual([['2026-12-09',501]]);
+  await distant.getByRole('button',{name:/Двухгодичная подписка/}).click();
+  await expect(sheet(page).locator('#p_repeat_first')).toHaveValue('2028-02-28');
+});

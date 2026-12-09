@@ -11399,7 +11399,7 @@ function settingsSheet(){
      (
       det('Траты из таблицы','<p class="fine" style="margin:0">Своя таблица Excel (.xlsx, .xls) или CSV: нужны хотя бы дата и сумма. Покажу, что получилось, и дам всё проверить перед добавлением.</p><input id="s_xl" type="file" accept=".xlsx,.xls,.csv,.txt"><p class="fine" id="s_xlmsg" hidden></p>')+
       det('Выписка из банка','<p class="fine" style="margin:0">PDF из приложения банка: Альфа, Сбер, ВТБ, ОТП, Т-Банк. Можно несколько файлов. Перед добавлением покажу всё на проверку.</p><input id="s_bk" type="file" accept="application/pdf,.pdf" multiple><p class="fine" id="s_bkmsg" hidden></p>')+
-      det('Загрузить готовый бюджет','<p class="fine" style="margin:0">Таблица Excel по шаблону (листы «Доходы», «Платежи», «Накопления», «Долги») или JSON с планом либо пополнениями копилок. Заменит только то, что есть в файле; записи и остатки копилок не тронет. Включит режим «Планирование». <button type="button" class="fine" style="text-decoration:underline" data-a="xlTpl">Скачать шаблон</button></p><button type="button" data-a="choosePlanFile" class="btn ghost sm" style="align-self:flex-start">Выбрать файл плана</button><details class="f" style="margin-top:8px"><summary class="fine">Или вставить JSON текстом</summary><textarea class="f" id="pl_text" rows="4" placeholder="Вставь содержимое JSON-файла"></textarea><button type="button" data-a="pastePlanJson" class="btn ghost sm">Загрузить JSON</button></details><p class="fine" id="pl_msg" hidden></p>')+
+      det('Загрузить готовый бюджет','<p class="fine" style="margin:0">Таблица Excel по шаблону (листы «Доходы», «Платежи», «Накопления», «Долги») или JSON с планом, пополнениями копилок или расписанием платежей. Заменит только то, что есть в файле; записи и остатки копилок не тронет. Включит режим «Планирование». <button type="button" class="fine" style="text-decoration:underline" data-a="xlTpl">Скачать шаблон</button></p><button type="button" data-a="choosePlanFile" class="btn ghost sm" style="align-self:flex-start">Выбрать файл плана</button><details class="f" style="margin-top:8px"><summary class="fine">Или вставить JSON текстом</summary><textarea class="f" id="pl_text" rows="4" placeholder="Вставь содержимое JSON-файла"></textarea><button type="button" data-a="pastePlanJson" class="btn ghost sm">Загрузить JSON</button></details><p class="fine" id="pl_msg" hidden></p>')+
       det('Записи из текста','<p class="fine" style="margin:0">Для данных из другого приложения (см. «Как пользоваться»). Дописывает к текущим, дублей не будет.</p><input id="s_afile" type="file" accept="*/*"><textarea id="s_add" placeholder="Или вставь текст сюда"></textarea><div class="btns"><button type="button" class="btn ghost" data-a="addRecs">Добавить</button></div><p class="fine" id="s_amsg" hidden></p>'))+'<div class="btns"><button class="btn ghost" data-a="csvOpen">CSV</button><button class="btn ghost" data-a="export">Для ИИ</button></div>');
    section('help','Помощь','',
      '<button type="button" class="btn ghost" data-a="help">Как пользоваться</button>'+(tileBridge()?det('📱 Быстрый ввод на Android',androidQuickHtml(),'плитка «Новая трата»'):''));
@@ -13066,7 +13066,82 @@ function confirmPhasedPotRules(o){
     tab='plan';itab='near';window.scrollTo(0,0);render();
   });
 }
+// An isolated schedule update never replaces the budget or reassigns a bill silently.
+function isBillScheduleImport(o){return o&&o.app==='schitalochka-bill-schedule'&&o.v===1}
+function prepareBillScheduleImport(o){
+  if(o.currency!==baseCur()||!Array.isArray(o.payments)||!o.payments.length||o.payments.length>40)
+    throw Error('Проверь валюту и список платежей в файле.');
+  var rows=S.recur.slice(),changes=[],seen=new Set(),used=new Set();
+  function label(r){return typeof r==='string'&&r.trim()&&r.length<=90}
+  function brief(r,date){return money(recurNative(r))+' · '+potLongDate(date)+' · '+(recurRepeatOK(r.repeat)?recurRepeatLabel(r.repeat):(+r.every>1?'раз в '+r.every+' мес.':'каждый месяц'))}
+  o.payments.forEach(function(r){
+    if(!r||!label(r.name)||!label(r.account)||!Number.isFinite(r.amount)||r.amount<.01||r.amount>1e9||
+      !recurRepeatOK(r.repeat)||r.repeat.first>potDateMax()||
+      r.aliases!=null&&(!Array.isArray(r.aliases)||r.aliases.length>8||!r.aliases.every(label)))
+      throw Error('Проверь название, копилку, сумму, дату и повтор платежа.');
+    var keys=Array.from(new Set([r.name].concat(r.aliases||[]).map(norm)));
+    if(keys.some(function(k){return seen.has(k)}))throw Error('Название платежа повторяется в файле.');
+    keys.forEach(function(k){seen.add(k)});
+    var pots=activeAccounts().filter(function(a){return a.type==='save'&&!isFx(a)&&norm(a.name)===norm(r.account)});
+    if(pots.length!==1)throw Error('Нужна одна действующая копилка «'+r.account+'» в валюте бюджета.');
+    var a=pots[0],rep={first:r.repeat.first,n:r.repeat.n,unit:r.repeat.unit},amount=Math.round(r.amount*100)/100;
+    var matches=S.recur.filter(function(p){return keys.indexOf(norm(p.name))!==-1});
+    if(matches.length>1)throw Error('Найдено несколько похожих платежей «'+r.name+'». Ничего не изменилось.');
+    var old=matches[0];
+    if(old&&(old.acc!==a.id||recurCur(old)!==baseCur()||used.has(old.id)))
+      throw Error('У платежа «'+old.name+'» другой счёт или валюта. Проверь его в разделе «Платежи».');
+    if(old)used.add(old.id);
+    // If dates and amount already match under a different name, do not add a duplicate.
+    if(S.recur.some(function(p){
+      if(p===old||p.acc!==a.id||recurCur(p)!==baseCur()||recurNative(p)!==amount)return false;
+      if(recurRepeatOK(p.repeat))return recurNextDate(p,T)===recurNextDate({repeat:rep},T)&&
+        (recurRepeatMonth(p.repeat)>0?recurRepeatMonth(p.repeat)===recurRepeatMonth(rep):
+          !recurRepeatMonth(rep)&&recurRepeatDays(p.repeat)===recurRepeatDays(rep));
+      var date=recurNextDate({repeat:rep},T);
+      return recurRepeatMonth(rep)===(+p.every||1)&&+p.day===+rep.first.slice(8)&&legacyDue(p,date.slice(0,7));
+    }))throw Error('В копилке «'+a.name+'» уже есть похожее расписание с другим названием. Ничего не изменилось.');
+    var row=Object.assign({},old||{added:T,day:+rep.first.slice(8),cat:'other'},
+      {name:r.name.trim(),acc:a.id,amt:amount});
+    var before=old&&old.repeat;
+    if(!recurRepeatOK(before)||before.first!==rep.first||before.n!==rep.n||before.unit!==rep.unit){
+      if(recurRepeatOK(before)){
+        if((before.from||before.first)<=T)row.repeatPast=(row.repeatPast||[]).concat([before]);
+      }else if(old)row.legacyBefore=T;
+      row.repeat=Object.assign({},rep,{from:T});
+    }
+    if(old&&JSON.stringify(row)===JSON.stringify(old))return;
+    if(old)rows[rows.indexOf(old)]=row;else rows.push(row);
+    var first=recurNextDate(row,T);
+    changes.push({old:old,row:row,text:row.name+' · из «'+a.name+'»: '+brief(row,first),
+      previous:old?old.name+': '+brief(old,recurNextDate(old,T)):null});
+  });
+  return {rows:rows,changes:changes};
+}
+function confirmBillScheduleImport(o){
+  var d=prepareBillScheduleImport(o);
+  if(!d.changes.length){planImportMessage('Такие платежи уже настроены. Ничего не изменилось.',false);return}
+  var snapshot=function(){return JSON.stringify([T,S.accounts,S.recur,S.cur,S.entries,S.skips])},before=snapshot();
+  var note='Пополнения копилок, остатки и история не изменятся. Это расписание, не списание денег.';
+  var title='Загрузить только расписание платежей?',opts={yes:'Сохранить расписание',no:'Отмена'};
+  if(d.changes.length===1){
+    var c=d.changes[0];
+    title=(c.old?'Заменить расписание':'Добавить в расписание')+'? '+c.text+'. '+(c.previous?'Было: '+c.previous+'. ':'')+note;
+  }else{
+    opts.sections=[{label:'Добавить',lines:d.changes.filter(function(c){return !c.old}).map(function(c){return c.text})},
+      {label:'Обновить',lines:d.changes.filter(function(c){return c.old}).map(function(c){return c.previous+' → '+c.text})}];
+    opts.note=note;
+  }
+  return uiAsk(title,opts).then(function(ok){
+    if(!ok){planImportMessage('Загрузка отменена.',false);return}
+    if(before!==snapshot())throw Error('Данные изменились во время просмотра. Открой файл ещё раз.');
+    snapTake('pre',true);S.recur=d.rows.map(function(r){return r.id?r:Object.assign({id:uid()},r)});
+    save();closeSheet();if(!NAV.tab&&tab==='home'){NAV.tab=true;navPush('tab')}
+    tab='plan';itab='payments';window.scrollTo(0,0);render();
+    toast('Расписание сохранено.');
+  });
+}
 function confirmPlanImport(o){
+ if(isBillScheduleImport(o))return confirmBillScheduleImport(o);
  if(isPotRulesUpdate(o))return o.v===2?confirmPhasedPotRules(o):o.stages?openPotRulesStages(o):confirmPotRulesUpdate(o);
  if(!isPlanFile(o))throw Error('notplan');
  var msg,yes='Заменить';

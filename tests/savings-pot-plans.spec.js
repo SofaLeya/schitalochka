@@ -479,3 +479,68 @@ test('в расчёте по цели недобранная сумма треб
   await page.getByRole('button',{name:'Сохранить как есть',exact:true}).click();
   expect(await run(page,()=>potPlan('b').amt)).toBe(50000);
 });
+
+test('свои интервалы: дни и недели считаются по датам, месяцы и годы сохраняют исходное число',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    const dates=(freq,due)=>potNextThreeDue({freq,due});
+    T='2026-12-01';
+    const short=dates('5d','2026-12-27'),long=dates('20d','2026-12-27'),weeks=dates('3w','2026-12-27');
+    const months=dates('30m','2026-12-31'),years=dates('2y','2028-02-29'),years3=dates('3y','2027-01-31');
+    T='2027-02-01';
+    const clipped=dates('1m','2026-12-31');
+    return {short,long,weeks,months,years,years3,clipped,bad:['0d','1.5m','-1w','01d','constructor','121m','11y'].map(potFreqStep)};
+  });
+  expect(x.short).toEqual(['2026-12-27','2027-01-01','2027-01-06']);
+  expect(x.long).toEqual(['2026-12-27','2027-01-16','2027-02-05']);
+  expect(x.weeks).toEqual(['2026-12-27','2027-01-17','2027-02-07']);
+  expect(x.months).toEqual(['2026-12-31','2029-06-30','2031-12-31']);
+  expect(x.years).toEqual(['2028-02-29','2030-02-28','2032-02-29']);
+  expect(x.years3).toEqual(['2027-01-31','2030-01-31','2033-01-31']);
+  expect(x.clipped).toEqual(['2027-02-28','2027-03-31','2027-04-30']);
+  expect(x.bad).toEqual(Array(7).fill(null));
+});
+
+test('320 px: свой интервал, три даты до сохранения, точный прогноз и повторное открытие',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{potPlanOpen('a')});
+  await page.getByRole('button',{name:'Оплачивать'}).click();
+  await page.locator('#pot_amt').fill('600');
+  await page.getByLabel('Как часто').selectOption('custom');
+  await page.getByLabel('Количество').fill('0');
+  await page.getByLabel('Единица интервала').selectOption('w');
+  await page.getByLabel('Ближайшая оплата').fill('2026-12-28');
+  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await expect(page.getByText('Укажи целое число в пределах выбранной единицы интервала.')).toBeVisible();
+  expect(await run(page,()=>S.potPlans.a||null)).toBe(null);
+  await page.getByLabel('Количество').fill('3');
+  await expect(page.locator('#pot_dates')).toHaveText(/28 декабря 2026.*18 января 2027.*8 февраля 2027/);
+  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await expect(page.locator('#pot_dates')).toHaveText(/28 декабря 2026.*18 января 2027.*8 февраля 2027/);
+  expect(await run(page,()=>S.potPlans.a||null)).toBe(null);
+  await page.getByRole('button',{name:/^Сохранить (план|как есть)$/}).click();
+  const saved=await run(page,()=>{
+    var x=potPlan('a'),m=potUpcoming().goals.a.date;potPlanOpen('a');
+    return {x,m};
+  });
+  expect(saved).toEqual({x:{kind:'bill',freq:'3w',due:'2026-12-28',amt:600,since:'2026-12-01'},m:'2026-12-28'});
+  await expect(page.getByLabel('Как часто')).toHaveValue('custom');
+  await expect(page.getByLabel('Количество')).toHaveValue('3');
+  await expect(page.getByLabel('Единица интервала')).toHaveValue('w');
+  expect(await page.locator('#ov .sheet').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+});
+
+test('редактирование суммы существующего плана не переносит исходный день после короткого месяца',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    T='2027-02-01';
+    S.potPlans.a={kind:'bill',freq:'1m',due:'2026-12-31',amt:1234,since:'2026-12-01'};
+    potPlanOpen('a');
+  });
+  await expect(page.getByLabel('Ближайшая оплата')).toHaveValue('2027-02-28');
+  await expect(page.locator('#pot_dates')).toHaveText(/28 февраля 2027.*31 марта 2027.*30 апреля 2027/);
+  await page.locator('#pot_amt').fill('1270');
+  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await page.getByRole('button',{name:/^Сохранить (план|как есть)$/}).click();
+  expect(await run(page,()=>potPlan('a'))).toMatchObject({freq:'1m',due:'2026-12-31',amt:1270});
+});

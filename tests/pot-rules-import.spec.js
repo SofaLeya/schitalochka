@@ -55,7 +55,7 @@ test('предпросмотр и импорт обновляют только �
   expect(x[0]).toMatchObject({id:'one',amt:1100,after:'debt'});
   expect(x[3]).toMatchObject({acc:'a',day:20,amt:400,startsAt:'2026-12-01'});
   await pickJson(page,file);
-  await expect(dialog).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Готово'}).click();
   expect(await run(page,()=>S.rules)).toEqual(x);
 });
 
@@ -69,15 +69,15 @@ test('файл может задать регулярный платёж чер�
   expect(await run(page,()=>[potPlan('a'),S.rules[0].id])).toEqual([{kind:'bill',amt:6000,since:'2026-12-01',freq:'12m',due:'2027-12-01'},'one']);
 });
 
-test('файл с неизвестным счётом, конфликтующими способами или круговым условием не меняет ничего',async({page})=>{
+test('неизвестный счёт пропускается; конфликт в самом файле или цикл не меняют данные',async({page})=>{
   await open(page);
   const x=await run(page,()=>{
-    const f=(changes)=>{try{preparePotRulesUpdate({app:'schitalochka-pot-rules',v:1,currency:'RUB',changes});return 'unexpected'}catch(e){return e.message}};
+    const f=(changes)=>{try{return preparePotRulesUpdate({app:'schitalochka-pot-rules',v:1,currency:'RUB',changes}).skipped.join('; ')}catch(e){return e.message}};
     const r={account:'Первая копилка',kind:'payout',amount:700,day:10};
     return [f([r,{...r,account:'Неизвестно'}]),f([r,{...r,kind:'month'}]),
       f([{...r,after:'Вторая копилка'},{...r,account:'Вторая копилка',after:'Первая копилка'}]),S.rules.length,Object.keys(S.potPlans).length];
   });
-  expect(x[0]).toContain('Не найден счёт');expect(x[1]).toContain('несовместимые');expect(x[2]).toContain('ждут друг друга');expect(x.slice(3)).toEqual([0,0]);
+  expect(x[0]).toContain('нет подходящего активного счёта');expect(x[1]).toContain('несовместимые');expect(x[2]).toContain('ждут друг друга');expect(x.slice(3)).toEqual([0,0]);
 });
 
 test('этап из плана выбирается явно и проверяется по цели и остатку долга',async({page})=>{
@@ -132,4 +132,101 @@ test('импорт добавляет только отсутствующие п
   await expect(dialog).toContainText('Оставить как есть: «Регулярный»');
   await dialog.getByRole('button',{name:'Готово'}).click();
   expect(await run(page,()=>[S.recur.length,S.rules.length])).toEqual([3,1]);
+});
+
+test('сохраняет несколько действующих планов, показывает все пропуски и применяет остальное только после ОК',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{
+    S.accounts.push({id:'c',type:'save',start:0,name:'Третья копилка'});
+    S.rules=[{id:'one',acc:'a',amt:950,day:10,name:'Прежнее'}];
+    S.potPlans.a={kind:'month',amt:600,since:T};
+    S.potPlans.b={kind:'bill',amt:2400,freq:'12m',due:'2027-10-10',since:T};
+  });
+  const snapshot=()=>run(page,()=>[S.rules.length,JSON.stringify(S.rules[0]),JSON.stringify(S.potPlans),S.recur.length]);
+  const before=await snapshot();
+  const file={app:'schitalochka-pot-rules',v:1,currency:'RUB',changes:[
+    {account:'Первая копилка',kind:'payout',day:10,amount:900},
+    {account:'Первая копилка',kind:'payout',day:20,amount:1000},
+    {account:'Вторая копилка',kind:'payout',day:10,amount:400},
+    {account:'Неизвестный',kind:'payout',day:10,amount:200},
+    {account:'Третья копилка',kind:'payout',day:10,amount:300},
+  ],payments:[{name:'Пример',account:'Вторая копилка',amount:200,first:'2027-10-10',every:12}]};
+  await pickJson(page,file);
+  const dialog=page.locator('.dlg[role=dialog]');
+  await expect(dialog).toContainText('Не трогаем');
+  for(const name of ['Первая копилка','Вторая копилка','Неизвестный','Третья копилка','Пример'])await expect(dialog).toContainText(name);
+  expect(await dialog.getByText('Первая копилка', {exact:false}).count()).toBe(1);
+  expect(await snapshot()).toEqual(before);
+  await dialog.getByRole('button',{name:'Не менять'}).click();expect(await snapshot()).toEqual(before);
+  await pickJson(page,file);
+  await dialog.getByRole('button',{name:/^Применить$|^Сохранить как есть$/}).click();
+  expect(await snapshot()).toEqual([2,before[1],before[2],1]);
+  await pickJson(page,file);
+  await expect(dialog.getByRole('button',{name:'Готово'})).toBeVisible();
+  expect(await snapshot()).toEqual([2,before[1],before[2],1]);
+});
+
+test('явная замена расчёта по цели: предпросмотр, нет дубля из уже разложенной выплаты, старые ID сохранены',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    T='2026-12-10';
+    S.rules=[{id:'one',acc:'a',amt:950,day:25,name:'Старое правило'},{id:'other',acc:'b',amt:300,day:20,name:'Оставить'}];
+    S.potPlans.a={kind:'month',amt:600,since:'2026-12-01'};
+    const key=payKey(incomeRowsForPeriod('2026-12').find(r=>+r.day===10));
+    S.entries=[{id:'past',type:'t',amt:300,date:T,payYm:'2026-12',payKey:key,rule:potSmartId('a',key),from:'m',to:'a'}];
+  });
+  const read=()=>run(page,()=>[S.rules,JSON.stringify(S.potPlans),JSON.stringify(S.entries)]);
+  const before=await read();
+  const file={app:'schitalochka-pot-rules',v:1,currency:'RUB',changes:[
+    {account:'Первая копилка',kind:'payout',day:10,amount:900},
+    {account:'Первая копилка',kind:'payout',day:20,amount:1100}
+  ]};
+  const dialog=page.locator('.dlg[role=dialog]');
+  await pickJson(page,file);
+  await expect(dialog).toContainText('оставим текущий расчёт по цели');
+  await dialog.getByRole('button',{name:'Посмотреть замену правил'}).click();
+  await expect(dialog).toContainText(/600.*→ суммы по дням/);
+  expect(await read()).toEqual(before);
+  await dialog.getByRole('button',{name:'Не менять'}).click();
+  expect(await read()).toEqual(before);
+  await pickJson(page,file);
+  await dialog.getByRole('button',{name:'Посмотреть замену правил'}).click();
+  await dialog.getByRole('button',{name:/Применить замены|Сохранить как есть/}).click();
+  const a=await read();
+  expect(a[2]).toBe(before[2]);
+  expect(a[0][0]).toMatchObject({id:'one',retiredAt:'2026-12-10'});
+  expect(a[0][1]).toEqual(before[0][1]);
+  expect(a[0].slice(2).map(r=>[r.acc,r.day,r.amt,r.startsAt])).toEqual([['a',10,900,'2026-12-11'],['a',20,1100,'2026-12-10']]);
+  expect(JSON.parse(a[1]).a).toMatchObject({kind:'month',amt:600,disabled:true});
+});
+
+test('явная замена ручных правил только указанной копилки отключает лишние дни с сохранением ID',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    S.rules=[{id:'one',acc:'a',amt:950,day:10,name:'Старое правило'},
+      {id:'retire',acc:'a',amt:770,day:25,name:'Лишний день'},{id:'other',acc:'b',amt:300,day:20,name:'Оставить'}];
+  });
+  const file={app:'schitalochka-pot-rules',v:1,currency:'RUB',changes:[{account:'Первая копилка',kind:'payout',day:10,amount:900}]};
+  const dialog=page.locator('.dlg[role=dialog]');
+  await pickJson(page,file);
+  await dialog.getByRole('button',{name:'Посмотреть замену правил'}).click();
+  await expect(dialog).toContainText('больше не действуют прежние правила (1)');
+  await dialog.getByRole('button',{name:/Применить замены|Сохранить как есть/}).click();
+  expect(await run(page,()=>S.rules.map(r=>[r.id,r.amt,r.retiredAt||null]))).toEqual([
+    ['one',900,null],['retire',770,'2026-12-01'],['other',300,null]
+  ]);
+});
+
+test('платежи с длинным месячным интервалом видны в расписании до трёх лет',async({page})=>{
+  await open(page);
+  const x=await run(page,()=>{
+    return [24,30,36].map(n=>{
+      const r={name:'Пример',every:n,from:'2026-12',day:31};
+      const next=nextDueYM(r,'2027-01');
+      return [dueIn(r,'2027-01'),next,itemDate('r',r,next)];
+    });
+  });
+  expect(x).toEqual([[false,'2028-12','2028-12-31'],[false,'2029-06','2029-06-30'],[false,'2029-12','2029-12-31']]);
+  await run(page,()=>{sh={k:'r',d:{every:30}};planSheet()});
+  await expect(page.getByLabel('Как часто платить?')).toHaveValue('30');
 });

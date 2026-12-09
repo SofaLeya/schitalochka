@@ -138,16 +138,64 @@ test('та же ежегодная оплата из копилки не даё�
   expect(x).toEqual({save:0,gap:0,fixed:0});
 });
 
-test('план появляется на вкладке Копилки, старые параметры закрыты по умолчанию',async({page})=>{
-  await open(page);
+async function showPots(page){
   await run(page,()=>{
-    S.rules=[{id:'old',acc:'a',amt:900,day:10,name:'Старое'}];
-    closeSheet();render();const nav=document.querySelector('[data-a="tab"][data-v="plan"]');
-    nav.click();
+    closeSheet();render();
+    document.querySelector('[data-a="tab"][data-v="plan"]').click();
   });
   await page.locator('.ux-plan-nav').getByRole('button',{name:'Копилки',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Что хочу откладывать'})).toBeVisible();
+}
+test('копилки без нового плана не растягивают экран, но доступны в выборе и ручных правилах',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{
+    for(let i=0;i<20;i++)S.accounts.push({id:'extra'+i,type:'save',start:0,name:'Резерв '+i});
+    S.rules=[{id:'old',acc:'a',amt:900,day:10,name:'Старое'}];
+  });
+  await showPots(page);
+  const card=page.locator('.pot-plans');
+  await expect(card.getByRole('heading',{name:'Что хочу откладывать'})).toBeVisible();
+  await expect(card.locator('[data-a="potPlanOpen"]')).toHaveCount(0);
   expect(await page.locator('.pot-advanced').evaluate(e=>e.open)).toBe(false);
-  await page.getByRole('button',{name:'Первая копилка Ручные правила по выплатам'}).click();
-  await expect(page.locator('#ov h3')).toHaveText('Первая копилка');
+  const add=card.getByRole('button',{name:'Добавить план'});
+  expect((await add.boundingBox()).y).toBeLessThan(400);
+  await add.click();
+  const sheet=page.locator('#ov .sheet');
+  await expect(sheet.getByText('Для какой копилки?')).toBeVisible();
+  await expect(sheet.locator('[data-a="potPlanOpen"]')).toHaveCount(22);
+  await sheet.getByRole('button',{name:'Первая копилка Ручные правила по выплатам'}).click();
+  await expect(sheet.locator('h3')).toHaveText('Первая копилка');
+  await page.getByRole('button',{name:'Отмена',exact:true}).click();
+  await page.locator('.pot-advanced > summary').click();
+  await expect(page.getByText('Автопополнение копилок')).toBeVisible();
+  expect(await run(page,()=>S.rules.map(x=>x.id))).toEqual(['old']);
+});
+
+test('кнопка добавления выше действующих планов; их можно редактировать',async({page})=>{
+  await page.setViewportSize({width:390,height:780});await open(page);
+  await run(page,()=>{S.potPlans.a={kind:'month',amt:20000,since:T}});
+  await showPots(page);
+  const card=page.locator('.pot-plans'),active=card.locator('[data-a="potPlanOpen"]');
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText('Первая копилка');
+  await expect(active).toContainText('со всех выплат');
+  expect((await card.getByRole('button',{name:'Добавить план'}).boundingBox()).y).toBeLessThan((await active.boundingBox()).y);
+  await active.click();
+  await expect(page.locator('#pot_amt')).toHaveValue('20000');
+  await page.getByRole('button',{name:'Отмена',exact:true}).click();
+  await card.getByRole('button',{name:'Добавить план'}).click();
+  await expect(page.locator('#ov .sheet [data-a="potPlanOpen"]')).toHaveCount(1);
+  await expect(page.locator('#ov .sheet [data-a="potPlanOpen"]')).toContainText('Вторая копилка');
+  expect(await page.locator('#ov .sheet').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+});
+
+test('если все копилки настроены, остаются планы без лишней кнопки',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    S.potPlans.a={kind:'month',amt:1000,since:T};
+    S.potPlans.b={kind:'month',amt:1500,since:T};
+  });
+  await showPots(page);
+  const card=page.locator('.pot-plans');
+  await expect(card.locator('[data-a="potPlanOpen"]')).toHaveCount(2);
+  await expect(card.locator('[data-a="potPlanPick"]')).toHaveCount(0);
 });

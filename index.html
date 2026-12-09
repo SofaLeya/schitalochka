@@ -7890,7 +7890,7 @@ function potWizardManualForm(){
 /* Preview only: compare the payout's remaining cash to the pre-edit daily plan.
    Same-date income shares a spending interval, and intentional all-to-pots
    payouts do not supply a new interval. Never use a preview to write rules. */
-function potPlanWarnings(data,affected){
+function potPlanWarnings(data,affected,options){
   var rows=data.rows,limit=dayLimit(),out=[],dates=Object.create(null),order=[];
   rows.forEach(function(r){
     var d=dates[r.date];
@@ -7904,7 +7904,7 @@ function potPlanWarnings(data,affected){
   var failure=order.find(function(date){var d=dates[date];return d.touched&&(d.billShort>0||d.items.some(function(r){return r.shortCents>0}))});
   if(failure){
     var d=dates[failure],errors=d.items.filter(function(r){return r.shortCents>0});
-    errors.forEach(function(r){
+    if(!options||!options.hidePayoutShortage)errors.forEach(function(r){
       out.push('<b>'+esc(r.name)+' · '+potLongDate(r.date)+': не хватит '+money(r.shortCents/100)+' на раскладку</b>');
     });
     if(d.billShort>0)out.push('<b>'+potLongDate(failure)+': после раскладки не хватит '+money(d.billShort/100)+' на обязательные платежи</b>');
@@ -13041,7 +13041,7 @@ function confirmPhasedPotRules(o){
   var d=preparePhasedPotRules(o),before=JSON.stringify([T,S.accounts,S.rules,S.potPlans,S.entries,S.cur,S.recur,S.planPhase]);
   var newPayments=d.payments.added?d.payments.rows.map(function(r,i){return r.id?r:Object.assign({id:'draft-bill:'+i},r)}):S.recur;
   var f=potUpcoming(null,null,null,true,d.rows.map(function(r,i){return r.id?r:Object.assign({id:'draft-phase:'+i},r)}),d.active,d.cfg,newPayments);
-  var warning=potPlanWarnings(f,function(r){return !!r.phaseLabel});
+  var warning=potPlanWarnings(f,function(r){return !!r.phaseLabel},{hidePayoutShortage:true});
   var div=document.createElement('div');div.innerHTML=warning;
   var issues=Array.from(div.querySelectorAll('.pot-plan-warning > *')).map(function(x){return x.textContent});
   return uiAsk('Загрузить план с этапами?',{

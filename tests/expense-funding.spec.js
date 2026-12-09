@@ -228,7 +228,8 @@ test('скрытое банковское уведомление, ручная �
 
   await page.click('.tabs [data-a=tab][data-v=plan]');
   const ym = await page.evaluate(() => window.fundingTest.getToday().slice(0, 7));
-  await page.locator('[data-a=toggle][data-id=bill]:not([data-v])').click();
+  await page.getByRole('group',{name:'Разделы плана'}).getByRole('button',{name:'Платежи',exact:true}).click();
+  await page.locator('.plan-bills').locator(`[data-a=toggle][data-id=bill][data-v="${ym}"]`).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Записать' }).click();
   await expect(funding(page)).toContainText('Не хватает 39 ₽');
   await chooseAdditional(page, /Подарки.*10 ₽/);

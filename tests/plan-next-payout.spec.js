@@ -50,6 +50,15 @@ test('Ближайшее показывает реальные события п
   const dates=await card.locator('[data-plan-date]').evaluateAll(el=>el.map(x=>x.dataset.planDate));
   expect(dates).toEqual([...dates].sort());
   expect(dates.length).toBeGreaterThan(3);
+  expect(new Set(dates).size).toBe(dates.length);
+  const payday=card.locator('[data-plan-date="2026-12-10"]');
+  await expect(payday.getByRole('heading')).toHaveText('10 декабря 2026');
+  await expect(payday.getByRole('button',{name:/Доход.*Первая выплата/})).toBeVisible();
+  await expect(payday.getByRole('button',{name:/Отложить.*2.400/})).toBeVisible();
+  await payday.getByRole('button',{name:/Отложить/}).click();
+  await expect(page.locator('#ov .sheet')).toContainText('Первая копилка');
+  await page.locator('#ov .sheet').getByRole('button',{name:'Закрыть',exact:true}).click();
+
   const menu=page.getByRole('group',{name:'Разделы плана'});
   await expect(menu.getByRole('button',{name:'Ближайшее'})).toHaveAttribute('aria-pressed','true');
   await expect(menu.getByRole('button',{name:'Календарь'})).toHaveCount(0);
@@ -103,15 +112,34 @@ test('узкий экран: настройки раскладки разнес�
 });
 test('после импорта видно короткий итог и новый прогноз, а не только тост',async({page})=>{
   await open(page);
-  await pickJson(page,{app:'schitalochka-pot-rules',v:1,currency:'RUB',changes:[{account:'Первая копилка',kind:'payout',day:10,amount:2000}]});
+  await pickJson(page,{app:'schitalochka-pot-rules',v:1,currency:'RUB',changes:[{account:'Первая копилка',kind:'payout',day:10,amount:2000},{account:'Неизвестный счёт',kind:'payout',day:10,amount:10}]});
   const confirm=page.locator('.dlg[role=dialog]');
   await expect(confirm).toContainText('Первая копилка');
   await confirm.getByRole('button',{name:/^Применить$|^Сохранить как есть$/}).click();
   const done=page.getByRole('status').filter({hasText:'План из файла применён'});
   await expect(done).toContainText('Пополнения обновлены');
-  await expect(page.locator('.plan-timeline')).toContainText(/В копилки и на долги.*2.000/);
+  await expect(page.locator('.plan-timeline')).toContainText(/Отложить в копилки и на долги.*2.000/);
+  await done.getByRole('button',{name:'Что осталось без изменений'}).click();
+  await expect(page.locator('#ov .sheet')).toContainText('Неизвестный счёт');
+  await page.locator('#ov .sheet').getByRole('button',{name:'Закрыть',exact:true}).click();
   await done.getByRole('button',{name:'Закрыть итог импорта'}).click();
   await expect(done).toHaveCount(0);
   expect(await run(page,()=>S.rules[0].amt)).toBe(2000);
 });
 
+test('Ближайшее показывает проблему только когда она есть, не выдумывает остаток без дохода',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await plan(page);
+  const note=page.locator('.plan-attention');
+  await expect(note).toHaveCount(0);
+  await run(page,()=>{S.rules=[{id:'one',acc:'a',amt:25000,day:10,name:'В резерв'}];render()});
+  await expect(note).toContainText(/не хватит 3.000.*на пополнения/);
+  await note.getByRole('button',{name:'Почему'}).click();
+  await expect(page.locator('#ov .sheet')).toContainText('Первая копилка');
+  await page.locator('#ov .sheet').getByRole('button',{name:'Закрыть',exact:true}).click();
+  await run(page,()=>{S.incomes=[];render()});
+  await expect(note).toContainText('Нет ожидаемой выплаты с известной суммой');
+  await expect(note).not.toContainText('0 ₽');
+  await note.getByRole('button',{name:'К доходам'}).click();
+  await expect(page.locator('.income-overview')).toBeVisible();
+});

@@ -7470,18 +7470,22 @@ function potPlanText(p){
 }
 function potPlansCard(){
   var pots=activeAccounts().filter(potSupported);
-  var rows=pots.map(function(a){
-    var p=potPlan(a.id),has=S.rules.some(function(r){return r.acc===a.id});
-    return '<button type="button" class="row pot-plan-row" data-a="potPlanOpen" data-id="'+esc(a.id)+'"><span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span><span class="grow"><span class="t">'+esc(a.name)+'</span><span class="s">'+esc(p?potPlanText(p):has?'Ручные правила по выплатам':'План не задан')+'</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>';
+  var plannedPots=pots.map(function(a){return {acc:a,plan:potPlan(a.id)}}).filter(function(x){return x.plan});
+  var rows=plannedPots.map(function(x){
+    var a=x.acc;
+    return '<button type="button" class="row pot-plan-row" data-a="potPlanOpen" data-id="'+esc(a.id)+'"><span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span><span class="grow"><span class="t">'+esc(a.name)+'</span><span class="s">'+esc(potPlanText(x.plan))+'</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>';
   }).join('');
-  return '<div class="card pot-plans"><h2>Что хочу откладывать</h2><p class="fine">Нажми на копилку, чтобы поменять сумму или дату</p>'+
-    (rows?'<div class="list">'+rows+'</div><button class="btn" data-a="potPlanPick">＋ Добавить план</button>':'<button class="btn" data-a="newAcc" data-k="save">Создать копилку</button>')+'</div>';
+  return '<div class="card pot-plans"><h2>Что хочу откладывать</h2>'+
+    (!pots.length?'<button class="btn" data-a="newAcc" data-k="save">Создать копилку</button>':
+      plannedPots.length<pots.length?'<button class="btn" data-a="potPlanPick">＋ Добавить план</button>':'')+
+    (rows?'<div class="list">'+rows+'</div>':'')+'</div>';
 }
 function potPlanPick(){
   var pots=activeAccounts().filter(function(a){return potSupported(a)&&!potPlan(a.id)});
   if(!pots.length){openSheet('<h3>Добавить план</h3><p class="fine">У всех копилок уже есть план. Можно создать новую копилку.</p><div class="btns"><button class="btn" data-a="newAcc" data-k="save">Создать копилку</button></div>');return}
   openSheet('<h3>Для какой копилки?</h3><div class="list">'+pots.map(function(a){
-    return '<button class="row pot-plan-row" data-a="potPlanOpen" data-id="'+esc(a.id)+'"><span class="grow">'+esc(a.name)+'</span><span class="wallet-chevron" aria-hidden="true"></span></button>';
+    var manual=S.rules.some(function(r){return r.acc===a.id});
+    return '<button type="button" class="row pot-plan-row" data-a="potPlanOpen" data-id="'+esc(a.id)+'"><span class="grow"><span class="t">'+esc(a.name)+'</span>'+(manual?'<span class="s">Ручные правила по выплатам</span>':'')+'</span><span class="wallet-chevron" aria-hidden="true"></span></button>';
   }).join('')+'</div>');
 }
 function potPlanOpen(id){

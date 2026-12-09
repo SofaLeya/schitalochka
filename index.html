@@ -1478,7 +1478,7 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
   .mico{width:32px;height:32px}
 }
 
-.pot-plan-row{width:100%;text-align:left;padding-block:10px;min-height:54px}.pot-plan-row .grow,.pot-plan-row .t,.pot-plan-row .s{display:block;min-width:0;overflow-wrap:anywhere}.pot-plans .fine,.pot-preview .fine{margin:0}.pot-preview{padding:12px;margin:9px 0}.pot-advanced{margin:10px 0}
+.pot-plan-row{width:100%;text-align:left;padding-block:10px;min-height:54px}.pot-plan-row .grow,.pot-plan-row .t,.pot-plan-row .s{display:block;min-width:0;overflow-wrap:anywhere}.pot-plans .fine,.pot-preview .fine{margin:0}.pot-preview{padding:12px;margin:9px 0}.pot-advanced{margin:10px 0}.pot-inline-body[hidden]{display:none}.pot-current-rules .row{padding-block:6px;gap:8px}.pot-current-rules .grow{min-width:0;overflow-wrap:anywhere}.pot-current-rules .amt{flex:none}
 </style>
 
 <div id="app-update-notice" hidden><span role="status"></span><div class="btns">
@@ -7500,7 +7500,8 @@ function potReadForm(){
 }
 function potPlanForm(){
   var a=accById(sh.id),d=sh.d,monthly=d.kind==='month';
-  openSheet('<h3>'+esc(a.name)+'</h3><p class="fine">Изменить план копилки</p><form id="fm" class="f" autocomplete="off">'+
+  var current=potRuleSummary(a.id),plan=potPlan(a.id);
+  openSheet('<h3>'+esc(a.name)+'</h3>'+current+'<p class="fine">'+(plan?'Изменить план копилки':'Новый план копилки')+'</p><form id="fm" class="f" autocomplete="off">'+
     '<div class="seg" role="group" aria-label="Что сделать"><button type="button" data-a="potPlanKind" data-v="month" aria-pressed="'+monthly+'" class="'+(monthly?'on':'')+'">Накопить</button><button type="button" data-a="potPlanKind" data-v="bill" aria-pressed="'+!monthly+'" class="'+(!monthly?'on':'')+'">Оплачивать</button></div>'+
     '<div class="f"><label for="pot_amt">'+(monthly?'Сколько за месяц, всего со всех выплат':'Сколько за одну оплату')+' ('+esc(sym())+')</label><input id="pot_amt" inputmode="decimal" value="'+esc(d.amt)+'" placeholder="0"></div>'+
     (!monthly?'<div class="f"><label for="pot_freq">Как часто</label><select id="pot_freq">'+Object.keys(POT_FREQ).map(function(k){return '<option value="'+k+'"'+(d.freq===k?' selected':'')+'>'+POT_FREQ[k]+'</option>'}).join('')+'</select></div>'+
@@ -7531,9 +7532,27 @@ function potPlanPreview(){
     '<div class="btns"><button class="btn ghost" data-a="potPlanBack">Назад</button><button class="btn" data-a="potPlanSave">'+(replacing?'Заменить правила этой копилки':'Сохранить план')+'</button></div>');
 }
 
-function rulesCard(part){
+// Fold savings settings in place: rebuilding the screen closes the outer disclosure and clamps scroll.
+function potInlineFold(k,title,sum,note,body,foot){
+  return '<div class="card pot-inline-fold">'+fhead(k,title,sum,note)+
+    '<div class="pot-inline-body"'+(uiFold(k)?' hidden':'')+'>'+(body||'')+'</div>'+(foot||'')+'</div>';
+}
+function potRuleSummary(id){
+  var rules=S.rules.filter(function(r){return r.acc===id}).sort(function(a,b){return a.day-b.day});
+  if(!rules.length)return '';
+  var replaced=!potRuleActive({acc:id},T);
+  return '<section class="card pot-current-rules" aria-label="'+(replaced?'Прежние ручные правила':'Текущие правила по выплатам')+'"><b>'+
+    (replaced?'Прежние ручные правила':'Текущие правила по выплатам')+'</b>'+
+    (replaced?'<p class="fine">Сохранены, но больше не используются для новых выплат.</p>':'')+
+    '<div class="list">'+rules.map(function(r){
+      var status=replaced?'':ruleCond(r),inactive=!replaced&&!ruleOn(r);
+      return '<div class="row"><div class="grow"><div class="t">'+esc(r.name||'Пополнение')+'</div><div class="s">'+(+r.day)+'-го с выплаты'+(status?' · '+esc(status):'')+(inactive?' · сейчас не действует':'')+'</div></div><strong class="amt">'+money(r.amt)+'</strong></div>';
+    }).join('')+'</div></section>';
+}
+function rulesCard(part,inPlace){
+  var fc=inPlace?potInlineFold:fcard;
   var hasSave=activeAccounts().some(function(x){return x.type!=='main'});
-  if(!S.rules.length&&!Object.keys(S.potPlans||{}).length)return part==='pend'||part==='factOnly'?'':fcard('rules','Автопополнение копилок',null,'Правил пока нет','<p class="fine">Сколько откладывать в копилки с каждой выплаты. В день выплаты приложение предложит разложить деньги одной кнопкой.</p>'+(hasSave?'<div class="btns"><button class="btn" data-a="newRule">Добавить правило</button></div>':'<p class="fine">Сначала заведи копилку на главной.</p>'));
+  if(!S.rules.length&&!Object.keys(S.potPlans||{}).length)return part==='pend'||part==='factOnly'?'':fc('rules','Автопополнение копилок',null,'Правил пока нет','<p class="fine">Сколько откладывать в копилки с каждой выплаты. В день выплаты приложение предложит разложить деньги одной кнопкой.</p>'+(hasSave?'<div class="btns"><button class="btn" data-a="newRule">Добавить правило</button></div>':'<p class="fine">Сначала заведи копилку на главной.</p>'));
   var pend=pendingPayouts(),st=planStats(),h='';
   var donePo=(function(){var ym=T.slice(0,7),o=[];var days={};S.rules.forEach(function(r){days[r.day]=1});Object.keys(days).forEach(function(d){var dt=payDateIn(ym,+d);if(dt>T)return;var tr=S.entries.filter(function(x){return x.type==='t'&&x.rule&&S.rules.some(function(r){return r.id===x.rule&&+r.day===+d&&ruleEntryForPeriod(x,r,ym)})});if(tr.length&&!pend.some(function(p){return p.day===+d&&p.ym===ym}))o.push({day:+d,ym:ym,date:dt,sum:tr.reduce(function(a,x){return a+x.amt},0),n:tr.length})});return o.sort(function(a,b){return a.date<b.date?1:-1})})();
   var smartDone={};
@@ -7604,12 +7623,12 @@ function rulesCard(part){
       '</div></details>'+
       '</div></details>'}).join('')+'</div>'+
     '<div class="btns"><button class="btn ghost sm" data-a="newRule">Добавить правило</button><button class="btn ghost sm" data-a="recon">Сверить с банком</button></div>';
-  h+=fcard('rules','Автопополнение копилок',money(tot)+' в месяц',S.rules.length+' '+plw(S.rules.length,'правило','правила','правил')+' · '+days.length+' '+plw(days.length,'выплата','выплаты','выплат'),body);
+  h+=fc('rules','Автопополнение копилок',money(tot)+' в месяц',S.rules.length+' '+plw(S.rules.length,'правило','правила','правил')+' · '+days.length+' '+plw(days.length,'выплата','выплаты','выплат'),body);
   if(part==='rulesOnly')return h;
   if(part==='factOnly')h='';
   var ids=Object.keys(st);
   if(ids.length){var miss=0;ids.forEach(function(id){var x=st[id];if(x.plan>x.fact)miss+=x.plan-x.fact});
-    h+=fcard('pf','План и пополнения',null,(miss>0?'не хватает '+money(miss):'всё по плану')+' · с '+dlabel(S.planFrom),'<div class="list">'+ids.map(function(id){
+    h+=fc('pf','План и пополнения',null,(miss>0?'не хватает '+money(miss):'всё по плану')+' · с '+dlabel(S.planFrom),'<div class="list">'+ids.map(function(id){
       var a=accById(id);if(!a)return '';var x=st[id],m=x.plan-x.fact;
       return '<div class="row"><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">в копилке '+accMoney(a)+' · отложено '+money(x.fact)+' из '+money(x.plan)+'</div></div>'+(m>0?'<span class="chip late">не хватает '+money(m)+'</span>':'<span class="chip ok">по плану</span>')+'</div>'}).join('')+'</div>')}
   return h;
@@ -8256,7 +8275,11 @@ function viewPlan(){
   var head='<div class="top"><h1>'+heading+'</h1>'+topBtns()+'</div><div class="seg ux-plan-nav" role="group" aria-label="Разделы плана">'+tabs+'</div>';
   if(itab==='inc')return head+viewIncomesTab(incomeViewMonth||ym);
   if(itab==='vac')return head+viewVacationsTab();
-  if(itab==='save')return head+potPlansCard()+rulesCard('pend')+'<details class="fold pot-advanced"><summary>Дополнительно · правила по выплатам</summary>'+rulesCard('rulesOnly')+rulesCard('factOnly')+'</details>'+myPiggiesLink();
+  if(itab==='save'){
+    var wasOpen=(document.getElementById('pot_advanced')||{}).open;
+    return head+potPlansCard()+rulesCard('pend')+'<details id="pot_advanced" class="fold pot-advanced"'+(wasOpen?' open':'')+'><summary>Дополнительно · правила по выплатам</summary>'+
+      rulesCard('rulesOnly',true)+rulesCard('factOnly',true)+'</details>'+myPiggiesLink();
+  }
   if(itab==='budget')return head+'<div class="card"><h2>Дневной бюджет</h2><strong class="ux-value">'+(dayLimit()>0?money(dayLimit()):'Не задан')+'</strong><button class="btn" data-a="planOpen">Настроить дневной бюджет</button></div>'+climCard()+rareCard;
   head+=recurFxBanner();
   if(ptab!=='p'){
@@ -9203,6 +9226,7 @@ function accountDetails(id){
     (goal>0?'<div class="row" style="gap:8px;align-items:baseline"><span class="grow fine">Цель '+mon(goal,cur)+'</span><b>'+Math.round(pct)+'%</b></div><div class="bar" role="progressbar" aria-label="Прогресс накопления" aria-valuenow="'+Math.round(pct)+'"><i style="width:'+pct+'%;background:var(--accent)"></i></div><span class="fine">'+(b>=goal?'Цель достигнута!':'Осталось накопить '+mon(goal-b,cur))+'</span>':'')+'</div>'+
     (a.type==='save'||a.type==='debt'?'<div class="btns"><button type="button" class="btn" data-a="accountTransfer" data-id="'+esc(id)+'">'+(a.type==='debt'&&b<0?'Погасить долг':'Пополнить')+'</button>'+
       (a.type==='save'?'<button type="button" class="btn ghost" data-a="accountTransfer" data-v="out" data-id="'+esc(id)+'">Забрать</button>':'')+'</div>':'')+
+    (a.type==='save'?potRuleSummary(id):'')+
     '<button type="button" class="btn ghost" data-a="editAcc" data-id="'+esc(id)+'">Настройки</button><section class="card"><h2>Последние операции</h2>'+
     (history.length?'<div class="list">'+history.map(function(e){return entryRow(e)}).join('')+'</div>':'<p class="fine">Операций пока нет</p>')+
     '</section>');
@@ -11235,7 +11259,14 @@ document.addEventListener('click',function(ev){
     ro.on=!ro.on;remSet(ro);remSync();settingsSheet();toast(ro.on?'Напоминание включено':'Напоминание выключено')}
   else if(a==='ydOut'){ydOut()}
   else if(a==='goPlanTab'){closeSheet();if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';itab='pay';ptab='p';window.scrollTo(0,0);render()}
-  else if(a==='fold'){uiFold(v,!uiFold(v));refreshWalletOrRender()}
+  else if(a==='fold'){
+    var shut=!uiFold(v),fold=b.closest('.pot-inline-fold');
+    uiFold(v,shut);
+    if(fold){
+      var body=fold.querySelector('.pot-inline-body'),chev=b.querySelector('.chev');
+      body.hidden=shut;b.setAttribute('aria-expanded',String(!shut));if(chev)chev.classList.toggle('open',!shut);
+    }else refreshWalletOrRender();
+  }
   else if(a==='xlNext'){if(sh&&sh.xl)xlNext()}
   else if(a==='xlTpl'){xlTemplate()}
   else if(a==='tplGo'){var tg=tpls().filter(function(x){return x.id===id})[0];if(tg){var dt=newDraft('e');dt.note=tg.note||'';dt.cat=tg.cat||'other';dt.amt=tg.amt?String(tg.amt):'';dt.manual=true;dt.date=petDay();dt.tpl=tg.id;if(tg.half){dt.split=true;dt.splitAmt=''}sh={id:null,d:dt};entrySheet()}}

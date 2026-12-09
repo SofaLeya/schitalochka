@@ -199,3 +199,69 @@ test('если все копилки настроены, остаются пла
   await expect(card.locator('[data-a="potPlanOpen"]')).toHaveCount(2);
   await expect(card.locator('[data-a="potPlanPick"]')).toHaveCount(0);
 });
+
+test('вложенные правила и пополнения раскрываются без пересоздания экрана и потери позиции',async({page})=>{
+  await page.setViewportSize({width:320,height:580});await open(page);
+  await run(page,()=>{
+    S.rules=[{id:'one',acc:'a',amt:950,day:1,name:'Обычное правило'}];
+    for(let i=0;i<16;i++){
+      const id='extra'+i;S.accounts.push({id,type:'save',start:0,name:'Резерв '+i});
+      S.potPlans[id]={kind:'month',amt:250,since:T};
+    }
+  });
+  await showPots(page);
+  const outer=page.locator('.pot-advanced');
+  await outer.locator(':scope > summary').click();
+  const header=outer.locator('[data-a="fold"][data-v="rules"]');
+  await header.scrollIntoViewIfNeeded();
+  const before=await header.evaluate(e=>{e.dataset.testMounted='1';return {y:e.getBoundingClientRect().top,scroll:window.scrollY}});
+  expect(before.scroll).toBeGreaterThan(200);
+  await header.click();
+  await expect(header).toHaveAttribute('data-test-mounted','1');
+  expect(await outer.evaluate(e=>e.open)).toBe(true);
+  await expect(outer.getByText('Правила этой выплаты').first()).toBeVisible();
+  expect(Math.abs((await header.boundingBox()).y-before.y)).toBeLessThan(3);
+  const pf=outer.locator('[data-a="fold"][data-v="pf"]');
+  await pf.click();
+  await expect(pf).toHaveAttribute('aria-expanded','true');
+  await expect(header).toHaveAttribute('aria-expanded','true');
+  await pf.click();
+  await expect(pf).toHaveAttribute('aria-expanded','false');
+  expect(await outer.evaluate(e=>e.open)).toBe(true);
+});
+
+test('правила видны в самой копилке и в новом плане; не меняются при просмотре',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{
+    S.rules=[
+      {id:'one',acc:'a',amt:875,day:5,name:'Аванс'},
+      {id:'two',acc:'a',amt:1125,day:20,name:'Остаток'},
+      {id:'other',acc:'b',amt:700,day:20,name:'Другая копилка'}
+    ];
+    accountDetails('a');
+  });
+  const sheet=page.locator('#ov .sheet'),rules=sheet.getByRole('region',{name:'Текущие правила по выплатам'});
+  await expect(rules).toContainText('5-го с выплаты');
+  await expect(rules).toContainText('875');
+  await expect(rules).toContainText('20-го с выплаты');
+  await expect(rules).not.toContainText('Другая копилка');
+  await run(page,()=>potPlanOpen('a'));
+  await expect(rules).toContainText('Остаток');
+  await expect(sheet.getByText('Новый план копилки')).toBeVisible();
+  await expect(sheet.locator('#pot_amt')).toHaveValue('');
+  await expect(rules).toContainText('875');
+  expect(await run(page,()=>[S.rules.map(x=>x.amt),Object.keys(S.potPlans)])).toEqual([[875,1125,700],[]]);
+  expect(await sheet.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+});
+
+test('заменённые ручные правила показаны как прежние, а не действующие',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    S.rules=[{id:'old',acc:'a',amt:800,day:1,name:'Старое'}];
+    S.potPlans.a={kind:'month',amt:600,since:T};
+    accountDetails('a');
+  });
+  const sheet=page.locator('#ov .sheet');
+  await expect(sheet.getByRole('region',{name:'Прежние ручные правила'})).toContainText('не используются');
+  await expect(sheet.getByRole('region',{name:'Текущие правила по выплатам'})).toHaveCount(0);
+});

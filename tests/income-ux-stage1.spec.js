@@ -66,7 +66,7 @@ function seedIncome(scenario) {
   }
   closeSheet(true);
   tab = 'home';
-  itab = 'pay';
+  itab = 'near';
   incomeViewMonth = null;
   save();
   render();
@@ -162,6 +162,7 @@ test('income UX: actual amounts, overdue and skipped entries, all closest payout
 
 test('income UX: confirming a payment in the existing flow moves it to received', async ({ page }) => {
   await openIncome(page);
+  await page.getByRole('button', { name: 'Ближайшее', exact: true }).click();
   await page.getByRole('button', { name: 'Календарь', exact: true }).click();
   await page.locator('[data-a=toggle][data-id=linerest]').click();
   const confirm = page.locator('.dlg');

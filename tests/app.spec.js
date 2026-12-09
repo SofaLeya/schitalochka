@@ -1163,6 +1163,7 @@ test('гибкая раскладка: пришло меньше - суммы п
   });
   await page.reload();
   await page.click('[data-a=tab][data-v=plan]');
+  await page.getByRole('group',{name:'Разделы плана'}).getByRole('button',{name:'Копилки',exact:true}).click();
   await page.click('[data-a=applyP]');
   await expect(page.locator('#po_inc')).toHaveValue('1600');
   // сразу предлагает уложиться в пришедшее: 1500*0.8=1200, 500*0.8=400

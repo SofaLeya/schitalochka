@@ -26,10 +26,17 @@ const patch = (page, o) => page.evaluate(o => {
 }, o);
 const stored = page => page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')));
 
-async function markPrishlo(page, name, amt){
+async function openIncomePayments(page){
   await page.click('[data-a=tab][data-v=plan]');
-  // Current-month «Пришло» has no data-v; overdue previous-month rows set data-v=YYYY-MM.
-  const btn = page.locator('.row', {hasText: name}).locator('[data-a=toggle][data-k=i]:not([data-v])').first();
+  await page.getByRole('group',{name:'Разделы плана'}).getByRole('button',{name:'Доходы',exact:true}).click();
+  await page.getByRole('button',{name:/Все выплаты/}).click();
+  return page.getByRole('region',{name:'Список выплат'});
+}
+async function markPrishlo(page, name, amt, scheduled){
+  const list=await openIncomePayments(page);
+  let rows=list.locator('.income-day');
+  if(scheduled)rows=rows.filter({has:page.locator('time[datetime="'+scheduled+'"]')});
+  const btn=rows.locator('.income-payment').filter({hasText:name}).getByRole('button',{name:'Пришло',exact:true});
   await expect(btn).toBeVisible();
   await btn.click();
   const dlg = page.locator('.dlg');
@@ -56,7 +63,7 @@ test('UI: Пришло writes today as cash date, not scheduled payday', async (
   await page.reload();
   // Dec 10 2026 is Thursday (workday) — scheduled stays 2026-12-10
   const scheduled = '2026-12-10';
-  await markPrishlo(page, 'Зарплата');
+  await markPrishlo(page, 'Зарплата', 50000, scheduled);
   const st = await stored(page);
   const got = st.entries.find(e => e.type === 'i' && e.note === 'Зарплата');
   expect(got).toBeTruthy();
@@ -84,15 +91,7 @@ test('UI: Пришло on holiday-shifted payday still uses today, keeps payYm',
   await page.reload();
   // Jan 1 2027 holiday → scheduled 2026-12-30 (look-ahead row; Dec-1 same name also exists)
   const scheduled = '2026-12-30';
-  await page.click('[data-a=tab][data-v=plan]');
-  const btn = page.locator('.row', {hasText: 'Январская'}).filter({hasText: /перенос|30/}).locator('[data-a=toggle][data-k=i]:not([data-v])').first();
-  await expect(btn).toBeVisible();
-  await btn.click();
-  const dlg = page.locator('.dlg');
-  await expect(dlg).toBeVisible();
-  await dlg.locator('input').fill('50000');
-  await dlg.locator('button.yes').click();
-  await expect(dlg).toHaveCount(0);
+  await markPrishlo(page, 'Январская', 50000, scheduled);
   const st = await stored(page);
   const got = st.entries.filter(e => e.type === 'i' && /Январская/.test(e.note || '')).pop();
   expect(got).toBeTruthy();

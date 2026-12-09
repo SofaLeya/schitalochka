@@ -132,7 +132,7 @@ test('stage2: carry create/pay/partial/rebind and not income', async ({ page }) 
   expect(r.exportCarry).toBe(3);
 });
 
-test('stage2: strategies and modes in rulesCard HTML', async ({ page }) => {
+test('stage2: strategies and modes live in separate payout settings steps', async ({ page }) => {
   const r = await probe(page, () => {
     T = '2026-11-25'; S.demo = false; S.simple = false; S.planFrom = '2026-01-01';
     S.accounts = [{ id: 'main', type: 'main', start: 20000, name: 'Карта' }, { id: 'save', type: 'save', start: 0, name: 'Копилка' }, { id: 'fund', type: 'save', start: 0, name: 'Фонд' }];
@@ -140,38 +140,26 @@ test('stage2: strategies and modes in rulesCard HTML', async ({ page }) => {
     S.rules = [{ id: 'r25', day: 25, acc: 'save', amt: 30000, name: 'Большая' }];
     S.recur = []; S.entries = [];
     delete S.payAllSave; S.payoutPrefs = {};
-    uiFold('rules', false);
-    const lifeHtml = rulesCard('rulesOnly');
+    const sheet=()=>document.getElementById('ov');
+    potPayoutSettings(25,'menu');
+    const menu=sheet().textContent;
+    potPayoutSettings(25,'mode');
+    const life=sheet().querySelector('[data-v="life"]').getAttribute('aria-pressed');
+    const budget=sheet().textContent.includes('дневной бюджет');
     setPayoutPref(dayPrefKey(25), { mode: 'all', allRest: 'fund', shortfallPolicy: 'priority', surplusPolicy: 'rules' });
-    const allHtml = rulesCard('rulesOnly');
-    return {
-      seg: lifeHtml.indexOf('Часть') >= 0 && lifeHtml.indexOf('Всё в копилки') >= 0,
-      lifeLine: lifeHtml.indexOf('на жизнь останется') >= 0,
-      leftover: lifeHtml.indexOf('на жизнь останется') >= 0,
-      hasMode: lifeHtml.indexOf('payAllSaveMode') >= 0,
-      hasLife: lifeHtml.indexOf('value="life"') >= 0,
-      hasAll: lifeHtml.indexOf('value="all"') >= 0,
-      budgetTip: lifeHtml.indexOf('Дневной бюджет') >= 0,
-      shortfall: lifeHtml.indexOf('Если пришло меньше') >= 0 && lifeHtml.indexOf('carryNext') >= 0,
-      surplus: lifeHtml.indexOf('Если пришло больше') >= 0,
-      collapseRules: lifeHtml.indexOf('Правила этой выплаты') >= 0,
-      allRest: allHtml.indexOf('pas_r25') >= 0,
-      fundSel: /value="fund"[^>]*selected/.test(allHtml),
-      noTech: lifeHtml.indexOf('S.carry') < 0 && lifeHtml.indexOf('toPayKey') < 0
-    };
+    potPayoutSettings(25,'mode');
+    const all=sheet().querySelector('[data-v="all"]').getAttribute('aria-pressed');
+    const dest=sheet().querySelector('#pas_r25').value;
+    potPayoutSettings(25,'less');
+    const short=sheet().querySelector('#pas_sf25').value;
+    potPayoutSettings(25,'more');
+    const surplus=sheet().querySelector('[data-a="payoutSurplus"][aria-pressed="true"]').dataset.v;
+    return {menu,life,budget,all,dest,short,surplus};
   });
-  expect(r.seg).toBe(true);
-  expect(r.lifeLine).toBe(true);
-  expect(r.hasMode).toBe(true);
-  expect(r.hasLife).toBe(true);
-  expect(r.hasAll).toBe(true);
-  expect(r.budgetTip).toBe(true);
-  expect(r.shortfall).toBe(true);
-  expect(r.surplus).toBe(true);
-  expect(r.collapseRules).toBe(true);
-  expect(r.allRest).toBe(true);
-  expect(r.fundSel).toBe(true);
-  expect(r.noTech).toBe(true);
+  expect(r.menu).toContain('Если пришло больше');
+  expect(r.menu).toContain('Если пришло меньше');
+  expect(r.menu).not.toContain('Правила этой выплаты');
+  expect(r).toMatchObject({life:'true',budget:true,all:'true',dest:'fund',short:'priority',surplus:'rules'});
 });
 
 test('stage2: day budget counts carry once across months', async ({ page }) => {
@@ -300,6 +288,7 @@ test('stage2 UI sheet: applyP creates carry with toPayKey', async ({ page }) => 
   });
   await page.reload();
   await page.click('[data-a=tab][data-v=plan]');
+  await page.getByRole('button',{name:'Копилки',exact:true}).click();
   await page.click('[data-a=applyP]');
   await expect(page.locator('#po_inc')).toHaveValue('1600');
   await page.locator('#po_short').selectOption('carryNext');

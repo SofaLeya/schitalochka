@@ -96,7 +96,7 @@ test('UI: income currency button keeps form fields; receipt locks historical rat
       const future = incomeBaseExpected(S.incomes[0], '2027-01');
       return { before: before, still: e && e.amt, future: future, oa: e && e.oa, oc: e && e.oc };
     };
-    closeSheet(); save(); tab = 'plan'; ptab = 'p'; render();
+    closeSheet(); save(); tab = 'plan'; itab = 'near'; render();
   });
   await page.locator('[data-a=newPlan][data-k=i]').click();
   await startIncome(page, 'own');

@@ -18,7 +18,7 @@ async function openBill(page) {
 
 async function openIncome(page) {
   await seed(page, () => { S.incomes = []; });
-  await go(page, 'plan', 'p');
+  await go(page, 'plan', 'inc');
   await page.locator('[data-a=newPlan][data-k=i]').click();
   await startIncome(page);
   await expect(page.locator('#is_amount')).toBeVisible();

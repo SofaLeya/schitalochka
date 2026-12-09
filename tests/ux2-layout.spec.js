@@ -200,8 +200,8 @@ test('новая навигация открывает план, анализ и
   await standardWallet(page);
   await page.locator('#tabs [data-v=plan]').click();
   const plan = page.getByRole('group', { name: 'Разделы плана' });
-  await expect(plan.getByRole('button')).toHaveText(['Календарь', 'Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет']);
-  for (const name of ['Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет', 'Календарь']) {
+  await expect(plan.getByRole('button')).toHaveText(['Ближайшее', 'Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет']);
+  for (const name of ['Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет', 'Ближайшее']) {
     await plan.getByRole('button', { name, exact: true }).click();
     expect(await pageOverflowX(page), name).toBe(false);
   }

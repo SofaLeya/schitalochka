@@ -157,9 +157,9 @@ test('копилки без нового плана не растягивают 
   await expect(card.locator('[data-pot-overview]')).toHaveCount(1);
   await expect(card.locator('[data-pot-overview]')).toContainText('10-го:');
   await expect(card.getByText('Резерв 19')).toHaveCount(0);
-  expect(await page.locator('.pot-advanced').evaluate(e=>e.open)).toBe(false);
+  await expect(page.locator('.pot-advanced')).toHaveCount(0);
   const add=card.getByRole('button',{name:'Настроить пополнение'});
-  expect((await add.boundingBox()).y).toBeLessThan(400);
+  expect((await add.boundingBox()).height).toBeGreaterThan(36);
   await add.click();
   const sheet=page.locator('#ov .sheet');
   await expect(sheet.getByText('Какую копилку пополнять?')).toBeVisible();
@@ -170,8 +170,10 @@ test('копилки без нового плана не растягивают 
   await sheet.locator('form').getByRole('button',{name:'Назад',exact:true}).click();
   await sheet.getByRole('button',{name:'Назад',exact:true}).click();
   await sheet.getByRole('button',{name:'Закрыть',exact:true}).click();
-  await card.getByRole('button',{name:'Посмотреть по выплатам'}).click();
-  await expect(page.getByText('Автопополнение копилок')).toBeVisible();
+  await page.getByRole('button',{name:'Настройки раскладки по выплатам'}).click();
+  await expect(sheet.getByRole('heading',{name:'Настройки раскладки'})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:/Выплата 10-го/})).toBeVisible();
+  await expect(sheet.getByText('Если пришло меньше')).toHaveCount(0);
   expect(await run(page,()=>S.rules.map(x=>x.id))).toEqual(['old']);
 });
 
@@ -208,7 +210,7 @@ test('если все копилки настроены, настройки ос
   await expect(card.locator('[data-a="potWizardPick"]')).toHaveCount(1);
 });
 
-test('вложенные правила и пополнения раскрываются без пересоздания экрана и потери позиции',async({page})=>{
+test('настройки выплаты открываются отдельно и не меняют правила при просмотре',async({page})=>{
   await page.setViewportSize({width:320,height:580});await open(page);
   await run(page,()=>{
     S.rules=[{id:'one',acc:'a',amt:950,day:1,name:'Обычное правило'}];
@@ -217,25 +219,20 @@ test('вложенные правила и пополнения раскрыва
       S.potPlans[id]={kind:'month',amt:250,since:T};
     }
   });
+  const state=()=>run(page,()=>JSON.stringify([S.rules,S.entries,S.payoutPrefs,S.potPlans]));
+  const before=await state();
   await showPots(page);
-  const outer=page.locator('.pot-advanced');
-  await outer.locator(':scope > summary').click();
-  const header=outer.locator('[data-a="fold"][data-v="rules"]');
-  await header.scrollIntoViewIfNeeded();
-  const before=await header.evaluate(e=>{e.dataset.testMounted='1';return {y:e.getBoundingClientRect().top,scroll:window.scrollY}});
-  expect(before.scroll).toBeGreaterThan(200);
-  await header.click();
-  await expect(header).toHaveAttribute('data-test-mounted','1');
-  expect(await outer.evaluate(e=>e.open)).toBe(true);
-  await expect(outer.getByText('Правила этой выплаты').first()).toBeVisible();
-  expect(Math.abs((await header.boundingBox()).y-before.y)).toBeLessThan(3);
-  const pf=outer.locator('[data-a="fold"][data-v="pf"]');
-  await pf.click();
-  await expect(pf).toHaveAttribute('aria-expanded','true');
-  await expect(header).toHaveAttribute('aria-expanded','true');
-  await pf.click();
-  await expect(pf).toHaveAttribute('aria-expanded','false');
-  expect(await outer.evaluate(e=>e.open)).toBe(true);
+  await page.getByRole('button',{name:'Настройки раскладки по выплатам'}).click();
+  const sheet=page.locator('#ov .sheet');
+  await sheet.getByRole('button',{name:/Выплата 1-го/}).click();
+  await expect(sheet.getByText('Если пришло больше',{exact:true})).toBeVisible();
+  await expect(sheet.getByText('Для кого настройка',{exact:true})).toHaveCount(0);
+  await sheet.getByRole('button',{name:'Если пришло меньше'}).click();
+  await expect(sheet.getByLabel('Для кого настройка')).toBeVisible();
+  expect(await sheet.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+  await sheet.getByRole('button',{name:'Назад',exact:true}).click();
+  await expect(sheet.getByText('Если пришло больше',{exact:true})).toBeVisible();
+  expect(await state()).toBe(before);
 });
 
 test('правила видны в самой копилке и в новом плане; не меняются при просмотре',async({page})=>{
@@ -401,11 +398,14 @@ test('главный экран: ручные правила и цели ряд�
   await expect(a).toContainText(/10-го: 950/);await expect(a).toContainText(/20-го: 1.200/);
   await expect(b).toContainText(/3.000.*в месяц/);await expect(b).not.toContainText(/7.777/);
   await expect(b).toContainText(/Ближайшее пополнение:.*1.500/);
-  await page.getByRole('button',{name:'Посмотреть по выплатам'}).click();
   const forecast=page.locator('.pot-payout-overview');
-  await expect(forecast.getByRole('heading',{name:'Ближайшие выплаты'})).toBeVisible();
-  await expect(forecast.locator('.pot-payout-row').first()).toContainText(/На жизнь останется: 19.550/);
-  await expect(forecast.locator('.pot-payout-row').first()).toContainText(/на долги: 2.450/);
+  await expect(forecast.getByRole('heading',{name:'Будущие пополнения'})).toBeVisible();
+  const upcoming=forecast.locator('[data-a=potPayoutDetail]').first();
+  await expect(upcoming).toContainText(/2.450/);
+  await upcoming.click();
+  const detail=page.locator('#ov .sheet');
+  await expect(detail.locator('dd').last()).toHaveText(/19.550/);
+  await detail.getByRole('button',{name:'Закрыть',exact:true}).click();
   expect(await read()).toEqual(before);
   await a.getByRole('button',{name:/Изменить пополнение/}).click();
   await expect(page.getByLabel('Сколько отложить').first()).toHaveValue('950');
@@ -422,8 +422,10 @@ test('прогноз по выплатам доступен с ручными п
   await open(page);
   await run(page,()=>{S.rules=[{id:'one',acc:'a',amt:500,day:10,name:'С выплаты'}]});
   await showPots(page);
-  await page.getByRole('button',{name:'Посмотреть по выплатам'}).click();
-  await expect(page.locator('.pot-payout-overview .pot-payout-row').first()).toContainText(/На жизнь останется: 21.500/);
+  const upcoming=page.locator('.pot-payout-overview [data-a=potPayoutDetail]').first();
+  await expect(upcoming).toContainText(/500/);
+  await upcoming.click();
+  await expect(page.locator('#ov .sheet dd').last()).toHaveText(/21.500/);
 });
 
 test('предпросмотр ручного правила предупреждает о нехватке на все копилки и платежи, но не меняет правила сам',async({page})=>{

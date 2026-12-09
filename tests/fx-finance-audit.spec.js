@@ -687,7 +687,7 @@ test('FX16 UI: receive EUR income onto EUR card via Пришло — native +1k,
         free: balance()
       };
     };
-    closeSheet(); save(); tab = 'plan'; ptab = 'm'; render();
+    closeSheet(); save(); tab = 'plan'; itab = 'calendar'; render();
   });
   await page.locator('[data-a=toggle][data-k=i]').first().click();
   await expect(page.locator('#f_amt')).toBeVisible();

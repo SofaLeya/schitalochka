@@ -85,10 +85,11 @@ test('Вложенные настройки и все шесть раздело�
   await page.locator('#tabs').getByText('План', { exact: true }).click();
   const plan = page.getByRole('group', { name: 'Разделы плана' });
   await expect(plan.getByRole('button')).toHaveCount(6);
-  await allImagesLoaded(plan);
+  // План использует компактные текстовые вкладки; картинки всё ещё проверяются в настройках ниже.
+  await expect(plan.locator('img')).toHaveCount(0);
   for (const width of [320, 360, 393, 412, 480]) {
     await page.setViewportSize({ width, height: 740 });
-    for (const title of ['Календарь', 'Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет']) {
+    for (const title of ['Ближайшее', 'Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет']) {
       const section = plan.getByRole('button', { name: title, exact: true });
       await section.click();
       await expect(section).toHaveAttribute('aria-pressed', 'true');

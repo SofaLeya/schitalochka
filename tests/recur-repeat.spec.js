@@ -10,7 +10,7 @@ async function open(page){
       S.planFrom=T;S.rare=[];S.recur=[];S.carry=[];S.ruleZero={};S.payoutPrefs={};S.payAllSave={};S.skips=[];S.markSkip=[];S.entries=[];S.rules=[];S.potPlans={};
       S.accounts=[{id:'m',type:'main',start:50000,name:'Карта'},{id:'a',type:'save',start:10000,name:'Резерв'}];
       S.incomes=[{id:'first',name:'Первая выплата',day:10,scheduled:'2026-12-10',amt:22000,acc:'m'}];
-      closeSheet(); tab='plan'; ptab='p'; render();
+      closeSheet(); tab='plan'; itab='payments'; render();
     };
     await route.fulfill({response,body:html.replace(marker,'window.repeatTestSetup='+setup+';window.repeatTest=(f)=>eval(f)();\n'+marker)});
   });
@@ -47,7 +47,6 @@ test('живой редактор и календарь: отдельно опл
   await expect(page.locator('#p_repeat_preview')).toContainText('1 декабря 2026 · 6 декабря 2026 · 11 декабря 2026');
   await page.locator('#fm button[type=submit]').click();
   await expect(page.locator('#ov .sheet')).toBeHidden();
-  await page.getByRole('button',{name:'Календарь',exact:true}).click();
   const occ = (iso,action='toggle') => page.locator('[data-a='+action+'][data-id$="~r~'+iso+'"]');
   await expect(occ('2026-12-06')).toHaveText('Оплачено');
   for(const d of ['2026-12-01','2026-12-06']){
@@ -57,7 +56,7 @@ test('живой редактор и календарь: отдельно опл
   expect(await run(page,()=>S.entries.map(e=>[e.rid,e.recurOn,e.date]))).toEqual(await run(page,()=>[
     [S.recur[0].id,'2026-12-01','2026-12-01'],[S.recur[0].id,'2026-12-06','2026-12-01']
   ]));
-  await page.locator('[data-a=fold][data-v=markedMonth]').click();
+  await page.locator('[data-a=fold][data-v=planBillsMarked]').click();
   await occ('2026-12-01').click();
   expect(await run(page,()=>S.entries.map(e=>e.recurOn))).toEqual(['2026-12-06']);
   await occ('2026-12-01','markSkip').first().click();
@@ -72,7 +71,7 @@ test('переключение старого правила на точные �
     T='2026-12-09';S.planFrom='2026-10-01';S.recur=[{id:'r',name:'Прежний платёж',amt:400,cat:'other',day:5}];
     S.entries=[{id:'old',rid:'r',type:'e',amt:400,date:'2026-12-07',cat:'other',acc:'m'}];render()
   });
-  await page.locator('[data-a=editPlan][data-id=r]').click();
+  await page.locator('.plan-bills [data-a=editPlan][data-id=r]').first().click();
   await page.selectOption('#p_every','custom');
   await page.fill('#p_repeat_n','20');
   await page.selectOption('#p_repeat_unit','day');
@@ -110,7 +109,7 @@ test('перенос даты вперёд сохраняет уже отмеч�
     S.recur=[{id:'r',name:'Старый интервал',amt:400,cat:'other',day:1,repeat:{n:5,unit:'day',first:'2026-12-01',from:'2026-12-01'}}];
     S.entries=[{id:'pre',rid:'r',recurOn:'2026-12-11',type:'e',amt:400,date:'2026-12-08',cat:'other',acc:'m'}];render()
   });
-  await page.locator('[data-a=editPlan][data-id=r]').click();
+  await page.locator('.plan-bills [data-a=editPlan][data-id=r]').first().click();
   await page.fill('#p_repeat_n','20');await page.fill('#p_repeat_first','2026-12-15');
   await page.locator('#fm button[type=submit]').click();
   expect(await run(page,()=>[
@@ -137,7 +136,7 @@ test('оплата в другой валюте привязана к своей
   await run(page,()=>{
     S.cur='RUB';S.mrate={USD:100};RT=null;
     S.recur=[{id:'fx',name:'Платёж в долларах',amt:4,cur:'USD',cat:'other',day:1,repeat:{n:5,unit:'day',first:T,from:T}}];
-    ptab='m';render();
+    itab='payments';render();
   });
   const button = d => page.locator('[data-a=toggle][data-id="fx~r~'+d+'"]');
   await button('2026-12-01').click();
@@ -153,9 +152,9 @@ test('пропуск последнего месяца не закрывает �
   await run(page,()=>{
     S.planFrom='2026-11-01';
     S.recur=[{id:'r',name:'График',amt:400,cat:'other',day:21,repeat:{n:5,unit:'day',first:'2026-11-21',from:'2026-11-21'}}];
-    ptab='m';render();
+    itab='payments';render();
   });
-  const previous = page.locator('.ux-prev-card');
+  const previous = page.locator('.plan-bills').locator('.plan-date-item').filter({hasText:'ноября'});
   await previous.locator('[data-a=markSkip][data-id="r~r~2026-11-21"]').click();
   await expect(previous.locator('[data-a=markSkip][data-id="r~r~2026-11-26"]')).toBeVisible();
   await previous.locator('[data-a=toggle][data-id="r~r~2026-11-26"]').click();
@@ -171,14 +170,14 @@ test('отмена отметки точной даты отвязывает с�
   await run(page,()=>{
     S.recur=[{id:'r',name:'Платёж',amt:400,cat:'other',day:1,repeat:{n:5,unit:'day',first:T,from:T}}];
     S.entries=[{id:'existing',type:'e',amt:400,date:T,note:'Трата из выписки',cat:'other',acc:'m'}];
-    ptab='m';render();
+    itab='payments';render();
   });
   const button = page.locator('[data-a=toggle][data-id="r~r~2026-12-01"]');
   await button.click();
   await page.locator('.dlg[role=dialog]').getByRole('button',{name:'Привязать её'}).click();
   expect(await run(page,()=>[S.entries.length,S.entries[0].rid,S.entries[0].recurOn]))
     .toEqual([1,'r','2026-12-01']);
-  await page.locator('[data-a=fold][data-v=markedMonth]').click();
+  await page.locator('[data-a=fold][data-v=planBillsMarked]').click();
   await button.click();
   expect(await run(page,()=>S.entries)).toEqual([{id:'existing',type:'e',amt:400,date:'2026-12-01',note:'Трата из выписки',cat:'other',acc:'m'}]);
   await expect(button).toHaveText('Оплачено');

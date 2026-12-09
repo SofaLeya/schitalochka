@@ -230,3 +230,26 @@ test('платежи с длинным месячным интервалом в�
   await run(page,()=>{sh={k:'r',d:{every:30}};planSheet()});
   await expect(page.getByLabel('Как часто платить?')).toHaveValue('30');
 });
+
+test('на узком экране импорт показывает короткую сводку и открывает только один список',async({page})=>{
+  await page.setViewportSize({width:320,height:600});
+  await open(page);
+  const changes=Array.from({length:25},(_,i)=>({account:'Первая копилка',kind:'payout',day:i+1,amount:10}));
+  changes.push({account:'Несуществующая копилка',kind:'payout',day:10,amount:10});
+  const before=await run(page,()=>JSON.stringify([S.accounts,S.rules,S.entries,S.incomes]));
+  const pending=importFile(page,changes);
+  const dialog=page.getByRole('dialog');
+  const changesHeading=dialog.getByText('Обновим пополнения · 25',{exact:true});
+  const skippedHeading=dialog.getByText('Не трогаем · 1',{exact:true});
+  await expect(changesHeading).toBeVisible();
+  expect(await dialog.locator('details[open]').count()).toBe(0);
+  expect((await dialog.locator('.box').boundingBox()).height).toBeLessThan(430);
+  await changesHeading.click();
+  await expect(dialog.locator('details[open] li')).toHaveCount(25);
+  await skippedHeading.click();
+  await expect(dialog.locator('details[open] li')).toHaveCount(1);
+  await expect(dialog.getByText(/нет подходящего активного счёта/)).toBeVisible();
+  await dialog.getByRole('button',{name:'Не менять'}).click();
+  await pending;
+  expect(await run(page,()=>JSON.stringify([S.accounts,S.rules,S.entries,S.incomes]))).toBe(before);
+});

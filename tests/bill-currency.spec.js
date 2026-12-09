@@ -104,7 +104,7 @@ test('UI: currency switch keeps category, account, every and from', async ({ pag
     S.recur = [];
     S.entries = [];
     S.incomes = [{ id: 'sal', name: 'Зарплата', amt: 2000, day: 25 }];
-    closeSheet(); save(); tab = 'plan'; ptab = 'p'; render();
+    closeSheet(); save(); tab = 'plan'; itab = 'payments'; render();
   });
   await page.locator('[data-a=newPlan][data-k=r]').click();
   await page.fill('#p_name', 'Ипотека');
@@ -154,7 +154,7 @@ test('UI: approx FX bill stays in fixed plan and shows warning', async ({ page }
         missing: recurRateMissing('RUB')
       };
     };
-    closeSheet(); save(); tab = 'plan'; ptab = 'p'; render();
+    closeSheet(); save(); tab = 'plan'; itab = 'payments'; render();
   });
   await expect(page.locator('[data-fx=approx]')).toBeVisible();
   await expect(page.locator('[data-fx=approx]')).toContainText(/примерн/i);

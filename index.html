@@ -1478,6 +1478,8 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
   .mico{width:32px;height:32px}
 }
 
+.pot-overview-row.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 7px;align-items:center}.pot-overview-row .cico{align-self:start;margin-top:6px}.pot-overview-meta{grid-column:2/-1;min-width:0}.pot-overview-row .s+.s{margin-top:3px}.pot-overview-edit{min-height:44px}
+.pot-payout-row{padding:9px 0;overflow-wrap:anywhere}.pot-payout-row+.pot-payout-row{border-top:1px solid var(--line)}
 .pot-plan-row{width:100%;text-align:left;padding-block:10px;min-height:54px}.pot-plan-row .grow,.pot-plan-row .t,.pot-plan-row .s{display:block;min-width:0;overflow-wrap:anywhere}.pot-plans .fine,.pot-preview .fine{margin:0}.pot-preview{padding:12px;margin:9px 0}.pot-advanced{margin:10px 0}.pot-inline-body[hidden]{display:none}.pot-current-rules .row{padding-block:6px;gap:8px}.pot-current-rules .grow{min-width:0;overflow-wrap:anywhere}.pot-current-rules .amt{flex:none}.pot-mode-card{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--surface2)}.pot-wizard-row{min-width:0;margin:0;padding:10px 12px;width:100%;border:1px solid var(--line)}.pot-wizard-row legend{padding:0 6px;font-weight:650}.pot-wizard-condition{margin:0}.pot-wizard-condition>.f{padding:8px 0}
 </style>
 
@@ -2865,11 +2867,11 @@ function potAlready(row,acc,entries){
     return potTransfer(e,acc)&&(e.rule===id||e.payKey===row.key||(e.rule&&!potIsSmart(e.rule)&&S.rules.some(function(r){return r.id===e.rule&&+r.day===row.day&&ruleEntryForPeriod(e,r,row.ym)})));
   });
 }
-function potUpcoming(end,overrideAcc,override){
+function potUpcoming(end,overrideAcc,override,includeManual){
   var plans=Object.create(null),out={rows:[],goals:Object.create(null)};
   Object.keys(S.potPlans||{}).forEach(function(a){var p=potPlan(a);if(p)plans[a]=p});
   if(overrideAcc)plans[overrideAcc]=override;
-  var ids=Object.keys(plans);if(!ids.length)return out;
+  var ids=Object.keys(plans);if(!ids.length&&!includeManual)return out;
   var baseEnd=iso(addDays(parse(T),62));
   end=end&&end>baseEnd?end:baseEnd;
   ids.forEach(function(a){var p=plans[a];if(p.kind!=='month'){var d=potNextDue(p);if(d>end)end=d}});
@@ -2916,6 +2918,7 @@ function potUpcoming(end,overrideAcc,override){
     }
     if(row.actual)entries.forEach(function(e){if(e.type==='t'&&e.payKey===row.key&&e.from===row.account&&!e.demo&&!e.hist&&!e.skip&&!e.nobal&&isLiveId(e.from)&&!isLiveId(e.to))paid+=potCents(e.amt)});
     carryRows.forEach(function(x){if(x.date===row.date&&(x.c.toPayKey===row.key||(!x.c.toPayKey||x.c.toPayKey===rulePayKey(row.day,row.ym))&&i===dateLast[row.date])){carry+=potCents(x.c.amt);(row.carryItems||(row.carryItems=[])).push(x.c)}});
+    if(includeManual)row.manualCents=legacy+carry;
     row.room=Math.max(0,row.gross-legacy-paid-carry);
     if(i===dateLast[row.date]){
       var next=rows[i+1]&&rows[i+1].date;
@@ -7471,17 +7474,40 @@ function potPlanText(p){
 }
 function potPlansCard(){
   var pots=activeAccounts().filter(potSupported);
-  var plannedPots=pots.map(function(a){return {acc:a,plan:potPlan(a.id)}}).filter(function(x){return x.plan});
-  var rows=plannedPots.map(function(x){
-    var a=x.acc;
-    return '<button type="button" class="row pot-plan-row" data-a="potPlanOpen" data-id="'+esc(a.id)+'"><span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span><span class="grow"><span class="t">'+esc(a.name)+'</span><span class="s">'+esc(potPlanText(x.plan))+'</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>';
+  var smart=pots.some(function(a){return potPlan(a.id)});
+  var payouts=smart||S.rules.some(function(r){return !r.retiredAt})||(S.carry||[]).length;
+  var nextByPot=Object.create(null);
+  if(smart)potUpcoming().rows.forEach(function(r){
+    r.items.forEach(function(i){if(!nextByPot[i.acc])nextByPot[i.acc]={date:r.date,amt:i.amt}});
+  });
+  var rows=pots.map(function(a){
+    var p=potPlan(a.id),rules=p?[]:potManualRules(a.id);
+    if(!p&&!rules.length)return '';
+    var short=rules.slice(0,2).map(function(r){return '<span class="s">'+(+r.day)+'-го: '+money(r.amt)+
+      (ruleCond(r)?' · '+esc(ruleCond(r)):'')+(r.startsAt>T?' · с '+potLongDate(r.startsAt):!ruleOn(r)?' · пока не действует':'')+'</span>'}).join('');
+    var next=nextByPot[a.id];
+    return '<div class="row pot-plan-row pot-overview-row" data-pot-overview="'+esc(a.id)+'">'+
+      '<span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span><span class="t">'+esc(a.name)+'</span>'+
+      '<button type="button" class="btn ghost sm pot-overview-edit" data-a="potOverviewEdit" data-id="'+esc(a.id)+'" aria-label="Изменить пополнение: '+esc(a.name)+'">Изменить</button><div class="pot-overview-meta">'+
+      (p?'<span class="s">'+esc(potPlanText(p))+'</span>'+(next?'<span class="s">Ближайшее пополнение: '+dlabel(next.date)+' · '+money(next.amt)+'</span>':''):short+(rules.length>2?'<span class="s">Ещё правил: '+(rules.length-2)+'</span>':''))+
+      '</div></div>';
   }).join('');
-  var manual=pots.filter(function(a){return !potPlan(a.id)&&potManualRules(a.id).length}).length;
-  return '<div class="card pot-plans"><h2>Что хочу откладывать</h2>'+
-    (!pots.length?'<button class="btn" data-a="newAcc" data-k="save">Создать копилку</button>':
-      '<button class="btn" data-a="potWizardPick">Настроить пополнение</button>')+
-    (manual?'<button class="btn ghost sm" data-a="potWizardShowRules">Действующие правила по выплатам · '+manual+'</button>':'')+
-    (rows?'<div class="list">'+rows+'</div>':'')+'</div>';
+  return '<section class="card pot-plans"><h2>План пополнений</h2>'+
+    (!rows?'<p class="fine">Выбери копилку и задай сумму с каждой выплаты или цель. Приложение покажет, что получится, до сохранения.</p>':'')+
+    (!pots.length?'<button type="button" class="btn" data-a="newAcc" data-k="save">Создать копилку</button>':
+      '<button type="button" class="btn" data-a="potWizardPick">Настроить пополнение</button>')+
+    (payouts?'<button type="button" class="btn ghost sm" data-a="potWizardShowRules">Посмотреть по выплатам</button>':'')+
+    (rows?'<div class="list">'+rows+'</div>':'')+'</section>';
+}
+function potPayoutOverview(){
+  var rows=potUpcoming(null,null,null,true).rows.slice(0,3);
+  if(!rows.length)return '<p class="fine">Нет ближайших выплат с указанной суммой. Добавь ожидаемый доход во вкладке «Доходы».</p>';
+  return '<div class="card pot-payout-overview"><h2>Ближайшие выплаты</h2><p class="fine">Оценка по расписанию и текущим правилам. Суммы могут измениться.</p><div class="list">'+rows.map(function(r){
+    var all=r.pref.mode==='all',setAside=(r.manualCents||0)/100+r.items.reduce(function(s,i){return s+i.amt},0);
+    return '<div class="pot-payout-row"><div class="t">'+esc(potLongDate(r.date)+' · '+r.name)+'</div><div class="s">Сумма выплаты: '+money(r.gross/100)+'</div>'+
+      '<div class="s">'+(all?'Вся выплата в копилки':'По правилам в копилки и на долги: '+money(setAside))+'</div>'+
+      '<div class="s">На жизнь останется: <strong>'+money(all?0:r.room/100)+'</strong></div></div>';
+  }).join('')+'</div></div>';
 }
 function potManualRules(id){
   return S.rules.filter(function(r){return r.acc===id&&!r.retiredAt}).sort(function(a,b){return a.day-b.day});
@@ -7502,9 +7528,9 @@ function potWizardMode(id,origin){
   sh={potMode:true,id:id,origin:origin||'picker'};
   var p=potPlan(id),rules=potManualRules(id);
   openSheet('<h3>'+esc(a.name)+'</h3><p class="fine">Как пополнять копилку?</p>'+
-    '<button type="button" class="row pot-plan-row pot-mode-card" data-a="potWizardManual" data-id="'+esc(id)+'"><span class="grow"><span class="t">По дням выплат</span><span class="s">Например, 800 ₽ с выплаты 5-го и 1 200 ₽ с выплаты 20-го.</span>'+
+    '<button type="button" class="row pot-plan-row pot-mode-card" data-a="potWizardManual" data-id="'+esc(id)+'"><span class="grow"><span class="t">Задам суммы сама</span><span class="s">Например, 800 ₽ с выплаты 5-го и 1 200 ₽ с выплаты 20-го.</span>'+
     (rules.length&&!p?'<span class="s">Уже настроено · '+rules.length+'</span>':'')+'</span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
-    '<button type="button" class="row pot-plan-row pot-mode-card" data-a="potWizardSmart" data-id="'+esc(id)+'"><span class="grow"><span class="t">Рассчитать по цели</span><span class="s">Например, 2 000 ₽ в месяц со всех выплат или 6 000 ₽ к дате оплаты.</span>'+
+    '<button type="button" class="row pot-plan-row pot-mode-card" data-a="potWizardSmart" data-id="'+esc(id)+'"><span class="grow"><span class="t">Пусть приложение рассчитает</span><span class="s">Например, 2 000 ₽ в месяц со всех выплат или 6 000 ₽ к дате оплаты.</span>'+
     (p?'<span class="s">'+esc(potPlanText(p))+'</span>':'')+'</span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
     '<button type="button" class="btn ghost" data-a="potWizardBack">Назад</button>');
 }
@@ -7513,6 +7539,7 @@ function potWizardBack(){
   var id=sh.id,origin=sh.origin||sh.wizardOrigin||'picker';
   if(!sh.potMode){potWizardMode(id,origin);return}
   if(origin==='account'){accountDetails(id);return}
+  if(origin==='screen'){closeSheet();return}
   potWizardPick();
 }
 function potWizardDays(){
@@ -7564,7 +7591,7 @@ function potWizardManualForm(){
       (suggested.length?'<optgroup label="Из расписания">'+dayOpts(suggested,r.day)+'</optgroup>':'')+
       '<optgroup label="Другие числа">'+dayOpts(others,r.day)+'</optgroup></select></div>'+
       '<div class="f"><label for="pw_amt_'+i+'">Сколько отложить</label><input id="pw_amt_'+i+'" data-pw="amt" inputmode="decimal" value="'+esc(r.amt)+'" placeholder="0 '+esc(sym())+'"></div>'+
-      '<details class="fold pot-wizard-condition"'+(r.open?' open':'')+'><summary>Условия · необязательно'+(r.after||r.stop?' · настроены':'')+'</summary>'+
+      '<details class="fold pot-wizard-condition"'+(r.open?' open':'')+'><summary>'+(r.after||r.stop?'Условия · настроены':'Добавить условие')+'</summary>'+
       '<div class="f"><label for="pw_after_'+i+'">Когда начать</label><select id="pw_after_'+i+'" data-pw="after"><option value="">Сразу</option>'+
       (missing?'<option value="'+esc(r.after)+'" selected>Прежнее условие · счёт вне списка</option>':'')+
       targets.map(function(t){return '<option value="'+esc(t.id)+'"'+(t.id===r.after?' selected':'')+'>'+esc(t.type==='debt'?'Когда закрою долг «'+t.name+'»':'Когда накоплю в «'+t.name+'»')+'</option>'}).join('')+'</select></div>'+
@@ -7577,7 +7604,7 @@ function potWizardManualForm(){
     '<button type="button" class="btn ghost" data-a="potWizardAdd">＋ Ещё выплата</button>'+
     '<p class="fine">По всем строкам за месяц: <strong id="pot_manual_total">'+potWizardTotal(sh.rows)+'</strong>. Условные правила сработают только при выполнении условий.</p>'+
     '<p class="fine" id="f_err" style="color:var(--out)" hidden></p>'+
-    '<div class="btns"><button type="button" class="btn ghost" data-a="potWizardBack">Назад</button><button type="submit" class="btn">Посмотреть итог</button></div></form>');
+    '<div class="btns"><button type="button" class="btn ghost" data-a="potWizardBack">'+(sh.origin==='screen'?'Сменить способ':'Назад')+'</button><button type="submit" class="btn">Посмотреть итог</button></div></form>');
 }
 function potWizardManualReview(){
   potWizardRead();
@@ -7649,15 +7676,21 @@ function potWizardManualSave(){
   if(p)S.potPlans[id]=Object.assign({},p,{disabled:true});
   if(!S.planFrom&&draft.length)S.planFrom=T;
   save();render();
-  if(origin==='account')accountDetails(id);else potWizardPick();
+  if(origin==='account')accountDetails(id);else if(origin==='screen')closeSheet();else potWizardPick();
   undoSnap(snap,'Пополнение сохранено');
 }
+document.addEventListener('toggle',function(e){
+  if(e.target.id!=='pot_advanced'||!e.target.open)return;
+  var dest=e.target.querySelector('#pot_payout_forecast');
+  if(dest&&!dest.hasChildNodes())dest.innerHTML=potPayoutOverview();
+},true);
 function potWizardShowRules(){
   var outer=document.getElementById('pot_advanced');
   if(!outer)return;
+  var dest=outer.querySelector('#pot_payout_forecast');
+  if(dest&&!dest.hasChildNodes())dest.innerHTML=potPayoutOverview();
   outer.open=true;
-  var header=outer.querySelector('[data-a="fold"][data-v="rules"]');
-  if(header&&header.getAttribute('aria-expanded')==='false')header.click();
+  outer.querySelector('summary').focus({preventScroll:true});
   outer.scrollIntoView({block:'start'});
 }
 function potPlanOpen(id,wizardOrigin){
@@ -7679,7 +7712,7 @@ function potPlanForm(){
     (!monthly?'<div class="f"><label for="pot_freq">Как часто</label><select id="pot_freq">'+Object.keys(POT_FREQ).map(function(k){return '<option value="'+k+'"'+(d.freq===k?' selected':'')+'>'+POT_FREQ[k]+'</option>'}).join('')+'</select></div>'+
     '<div class="f"><label for="pot_due">Когда платить</label><input id="pot_due" type="date" min="'+T+'" max="'+potDateMax()+'" value="'+esc(d.due||'')+'"><span class="fine">Укажи полную дату ближайшей оплаты. Можно и через год.</span></div>':'')+
     '<p class="fine">Уже в копилке: '+accMoney(a)+'</p><p class="fine" id="f_err" style="color:var(--out)" hidden></p>'+
-    '<div class="btns"><button type="button" class="btn ghost" data-a="'+(sh.wizardOrigin?'potWizardBack':'close')+'">'+(sh.wizardOrigin?'Назад':'Отмена')+'</button><button type="submit" class="btn">Посмотреть раскладку</button></div></form>');
+    '<div class="btns"><button type="button" class="btn ghost" data-a="'+(sh.wizardOrigin?'potWizardBack':'close')+'">'+(sh.wizardOrigin==='screen'?'Сменить способ':sh.wizardOrigin?'Назад':'Отмена')+'</button><button type="submit" class="btn">Посмотреть раскладку</button></div></form>');
 }
 function potDateMax(){return planned(nextYM(T.slice(0,7),107),31)}
 function potPlanPreview(){
@@ -8449,8 +8482,8 @@ function viewPlan(){
   if(itab==='vac')return head+viewVacationsTab();
   if(itab==='save'){
     var wasOpen=(document.getElementById('pot_advanced')||{}).open;
-    return head+potPlansCard()+rulesCard('pend')+'<details id="pot_advanced" class="fold pot-advanced"'+(wasOpen?' open':'')+'><summary>Дополнительно · правила по выплатам</summary>'+
-      rulesCard('rulesOnly',true)+rulesCard('factOnly',true)+'</details>'+myPiggiesLink();
+    return head+potPlansCard()+rulesCard('pend')+'<details id="pot_advanced" class="fold pot-advanced"'+(wasOpen?' open':'')+'><summary>По выплатам</summary>'+
+      '<div id="pot_payout_forecast">'+(wasOpen?potPayoutOverview():'')+'</div>'+rulesCard('rulesOnly',true)+rulesCard('factOnly',true)+'</details>'+myPiggiesLink();
   }
   if(itab==='budget')return head+'<div class="card"><h2>Дневной бюджет</h2><strong class="ux-value">'+(dayLimit()>0?money(dayLimit()):'Не задан')+'</strong><button class="btn" data-a="planOpen">Настроить дневной бюджет</button></div>'+climCard()+rareCard;
   head+=recurFxBanner();
@@ -11324,6 +11357,10 @@ document.addEventListener('click',function(ev){
   
   else if(a==='potPlanOpen'){potPlanOpen(id)}
   else if(a==='potWizardPick'){potWizardPick()}
+  else if(a==='potOverviewEdit'&&potSupported(accById(id))){
+    if(potPlan(id))potPlanOpen(id,'screen');
+    else{sh={id:id,origin:'screen'};potWizardDraft()}
+  }
   else if(a==='potWizardShowRules'){potWizardShowRules()}
   else if(a==='potWizardMode'){
     if(v==='account'&&NAV.walletPage&&sh&&sh.accountDetails){NAV.walletReturn=function(){accountDetails(id)};NAV.walletNest=true}

@@ -11505,7 +11505,11 @@ document.addEventListener('click',function(ev){
       }
       if(!isR)restoreCarriesForIncome(item,period);
       S.entries=S.entries.filter(function(e){
-        if(isR)return !recurEntryFor(e,id,ym);
+        if(isR){
+          if(!recurEntryFor(e,id,ym))return true;
+          if(ro&&e.recurLinked){delete e.rid;delete e.recurOn;delete e.recurLinked;return true}
+          return false;
+        }
         if(e[f]!==id)return true;
         if(!isR&&(e.payYm===period||incomeIidMatch(e.iid,item)&&(e.date===T||(item.scheduled&&e.date===item.scheduled)||e.date.slice(0,7)===ym||e.date.slice(0,7)===period)))return false;
         return true;
@@ -11563,7 +11567,7 @@ document.addEventListener('click',function(ev){
     if(!cands.length){addNew();return}
     cands.sort(function(a1,b1){var da=Math.abs(a1.amt-expected)-Math.abs(b1.amt-expected);return da||Math.abs(diffDays(a1.date,pd))-Math.abs(diffDays(b1.date,pd))});
     var c=cands[0];
-    uiConfirm('Уже есть запись «'+(c.note||(CMAP[c.cat]||CMAP.other).name)+'» на '+money(c.amt)+' за '+c.date.split('-').reverse().slice(0,2).join('.')+'. Это '+(isR?'оплата платежа':'поступление')+' «'+item.name+'»?','Привязать её','Записать новую').then(function(y){if(y){c[f]=isR?recurId:id;if(ro)c.recurOn=ro;if(!isR)c.payYm=period;save();render();after(c.amt)}else addNew()});
+    uiConfirm('Уже есть запись «'+(c.note||(CMAP[c.cat]||CMAP.other).name)+'» на '+money(c.amt)+' за '+c.date.split('-').reverse().slice(0,2).join('.')+'. Это '+(isR?'оплата платежа':'поступление')+' «'+item.name+'»?','Привязать её','Записать новую').then(function(y){if(y){c[f]=isR?recurId:id;if(ro){c.recurOn=ro;c.recurLinked=1}if(!isR)c.payYm=period;save();render();after(c.amt)}else addNew()});
   }
   else if(a==='markSkip'){if(markSkipped(k,id,v))return;var skipKey=k+':'+id+':'+v;if(!S.markSkip)S.markSkip=[];S.markSkip.push(skipKey);save();render();if(k==='r'&&id.indexOf('~r~')>=0)toast('Платёж пропущен',false,function(){S.markSkip=(S.markSkip||[]).filter(function(x){return x!==skipKey});save();render()})}
   else if(a==='dlBackup'){var m0=document.getElementById('s_msg0');

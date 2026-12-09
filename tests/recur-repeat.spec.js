@@ -165,3 +165,21 @@ test('пропуск последнего месяца не закрывает �
     .toEqual(['2026-11-26','2026-11-26','r:r~r~2026-11-21:2026-11']);
   await expect(page.locator('[data-a=toggle][data-id="r~r~2026-12-01"]')).toHaveText('Оплачено');
 });
+
+test('отмена отметки точной даты отвязывает существующую трату, а не удаляет её',async({page})=>{
+  await open(page);
+  await run(page,()=>{
+    S.recur=[{id:'r',name:'Платёж',amt:400,cat:'other',day:1,repeat:{n:5,unit:'day',first:T,from:T}}];
+    S.entries=[{id:'existing',type:'e',amt:400,date:T,note:'Трата из выписки',cat:'other',acc:'m'}];
+    ptab='m';render();
+  });
+  const button = page.locator('[data-a=toggle][data-id="r~r~2026-12-01"]');
+  await button.click();
+  await page.locator('.dlg[role=dialog]').getByRole('button',{name:'Привязать её'}).click();
+  expect(await run(page,()=>[S.entries.length,S.entries[0].rid,S.entries[0].recurOn]))
+    .toEqual([1,'r','2026-12-01']);
+  await page.locator('[data-a=fold][data-v=markedMonth]').click();
+  await button.click();
+  expect(await run(page,()=>S.entries)).toEqual([{id:'existing',type:'e',amt:400,date:'2026-12-01',note:'Трата из выписки',cat:'other',acc:'m'}]);
+  await expect(button).toHaveText('Оплачено');
+});

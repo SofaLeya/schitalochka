@@ -79,7 +79,14 @@ test('хаб Плана: ближайшая выплата без расклад
   await expect(page.locator('.plan-bills')).toContainText('Копилка «Вторая копилка»');
   await expect(page.locator('.plan-bills')).not.toContainText('Первая выплата');
   await expect(page.getByRole('heading',{name:'Настройки платежей'})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Добавить платёж',exact:true})).toBeVisible();
+  const addBill=page.locator('.plan-bills > button.plan-bills-add');
+  await expect(addBill).toBeVisible();
+  const headBox=await page.getByRole('heading',{name:'К оплате'}).boundingBox();
+  const addBox=await addBill.boundingBox();
+  const firstBill=await page.locator('.plan-bills [data-bill-occurrence]').first().boundingBox();
+  expect(addBox.y).toBeGreaterThan(headBox.y-4);
+  expect(addBox.y+addBox.height).toBeLessThan(firstBill.y+1);
+  expect(addBox.y-headBox.y).toBeLessThan(72);
   if(process.env.PLAN_SCREEN_DIR)await page.screenshot({animations:'disabled',path:process.env.PLAN_SCREEN_DIR+'/payments-320.png'});
   await expect(page.getByRole('heading',{name:'Позже',exact:true})).toBeVisible();
   await expect(page.locator('[data-plan-date="2028-07-25"]')).toContainText('Реже');
@@ -180,6 +187,84 @@ test('весь маленький аванс в копилки без трево
   const sheet=page.locator('#ov .sheet');
   await expect(sheet).toContainText('Вся выплата в копилки');
   await expect(sheet).not.toContainText(/Останется на жизнь\s*0/);
+});
+
+test('аванс с платежом и копилкой не зовётся «весь в копилки»',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{
+    S.incomes=[{id:'adv',name:'Аванс',day:25,scheduled:'2026-12-25',amt:2000,acc:'m'}];
+    S.payoutPrefs={};
+    S.rules=[{id:'one',acc:'a',amt:1000,day:25,name:'В резерв'}];
+    S.recur=[{id:'bill',name:'Обязательный',day:25,amt:1000,acc:'m',cat:'other'}];
+  });
+  await plan(page);
+  const next=page.getByRole('region',{name:'Ближайшая выплата'});
+  await expect(next).toContainText(/2.000/);
+  await expect(next).not.toContainText(/Весь аванс|Вся выплата по плану в копилки/);
+  await expect(next).toContainText(/На платежи 1.000/);
+  await expect(next).toContainText(/в копилки 1.000/);
+  await expect(next).not.toContainText(/на жизнь\s*0/);
+  await next.getByRole('button',{name:/Как разложится/}).click();
+  const sheet=page.locator('#ov .sheet');
+  await expect(sheet).toContainText('На обязательные платежи');
+  await expect(sheet).toContainText('В копилки и на долги');
+  await expect(sheet).toContainText(/1.000/);
+  await expect(sheet).not.toContainText('Вся выплата в копилки');
+  await expect(sheet).not.toContainText(/Останется на жизнь\s*0/);
+  if(process.env.PLAN_SCREEN_DIR)await page.screenshot({animations:'disabled',path:process.env.PLAN_SCREEN_DIR+'/split-advance-320.png'});
+});
+
+test('входы Доходы/Платежи/Копилки не прячутся за предупреждением',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{S.rules=[{id:'one',acc:'a',amt:25000,day:10,name:'В резерв'}];render()});
+  await plan(page);
+  const next=page.getByRole('region',{name:'Ближайшая выплата'});
+  const menu=page.getByRole('group',{name:'Разделы плана'});
+  const warn=page.locator('.plan-attention');
+  await expect(warn).toBeVisible();
+  const nextBox=await next.boundingBox();
+  const menuBox=await menu.boundingBox();
+  const warnBox=await warn.boundingBox();
+  expect(menuBox.y).toBeGreaterThan(nextBox.y);
+  expect(menuBox.y).toBeLessThan(warnBox.y);
+  expect(menuBox.y+menuBox.height).toBeLessThan(680);
+  if(process.env.PLAN_SCREEN_DIR){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({animations:'disabled',path:process.env.PLAN_SCREEN_DIR+'/hub-warn-320.png'});}
+});
+
+
+test('скрины 390: сплит аванса, кнопка у заголовка и входы над предупреждением',async({page})=>{
+  const dir=process.env.PLAN_SCREEN_DIR||'docs/screenshots/plan-hub';
+  await page.setViewportSize({width:390,height:740});await open(page);
+  await run(page,()=>{
+    S.incomes=[{id:'adv',name:'Аванс',day:25,scheduled:'2026-12-25',amt:2000,acc:'m'}];
+    S.payoutPrefs={};
+    S.rules=[{id:'one',acc:'a',amt:1000,day:25,name:'В резерв'}];
+    S.recur=[{id:'bill',name:'Обязательный',day:25,amt:1000,acc:'m',cat:'other'}];
+  });
+  await plan(page);
+  await expect(page.getByRole('region',{name:'Ближайшая выплата'})).toContainText(/На платежи 1.000/);
+  await page.screenshot({animations:'disabled',path:dir+'/split-advance-hub-390.png'});
+  await page.getByRole('button',{name:/Как разложится/}).click();
+  await expect(page.locator('#ov .sheet')).toContainText('На обязательные платежи');
+  await page.screenshot({animations:'disabled',path:dir+'/split-advance-detail-390.png'});
+  await page.locator('#ov .sheet').getByRole('button',{name:'Закрыть',exact:true}).click();
+  await run(page,()=>{
+    S.incomes=[{id:'first',name:'Первая выплата',day:10,scheduled:'2026-12-10',amt:22000,acc:'m'},{id:'second',name:'Вторая выплата',day:20,scheduled:'2026-12-20',amt:22000,acc:'m'}];
+    S.recur=[
+      {id:'past',name:'Интернет',amt:700,day:28,importStart:'2026-11'},
+      {id:'direct',name:'Обязательный',amt:2000,day:12},
+      {id:'fromPot',name:'Из резерва',amt:100,day:13,acc:'b'},
+      {id:'later',name:'Реже',amt:400,day:25,every:30,from:'2028-07',importStart:'2028-07'}
+    ];
+    S.rules=[{id:'one',acc:'a',amt:900,day:10,name:'В резерв'}];
+    itab='payments';render();
+  });
+  await expect(page.locator('.plan-bills > button.plan-bills-add')).toBeVisible();
+  await page.screenshot({animations:'disabled',path:dir+'/payments-390.png'});
+  await run(page,()=>{itab='near';S.rules=[{id:'one',acc:'a',amt:25000,day:10,name:'В резерв'}];render()});
+  await expect(page.locator('.plan-attention')).toBeVisible();
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.screenshot({animations:'disabled',path:dir+'/hub-warn-390.png'});
 });
 
 test('ближайшая выплата может быть уже в следующем месяце',async({page})=>{

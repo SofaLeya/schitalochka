@@ -613,3 +613,31 @@ test('новый вид только с правилами: история св�
   expect(await sheet.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
   expect(await run(page,()=>JSON.stringify([S.rules,S.entries,S.payoutPrefs,S.recur,S.potPlans]))).toBe(before);
 });
+
+for(const width of [320,390]){
+  test(`карточка копилки: день и неразрывная сумма пополнения при ${width} px`,async({page})=>{
+    await page.setViewportSize({width,height:740});await open(page);
+    const before=await run(page,()=>{
+      S.rules=[{id:'one',acc:'a',amt:17500,day:10,name:'Первое пополнение'},
+        {id:'two',acc:'a',amt:15750,day:25,name:'Второе пополнение'}];
+      return JSON.stringify(S.rules);
+    });
+    await showPots(page);
+    const card=page.locator('.pot-hub-card').filter({hasText:'Первая копилка'});
+    const rows=card.locator('.pot-hub-saving-rule');
+    await expect(card.getByText('Откладывать',{exact:true})).toHaveCount(1);
+    await expect(rows.locator('.s')).toHaveText(['С выплаты 10-го','С выплаты 25-го']);
+    await expect(rows.locator('.amt')).toHaveText(['17 500 ₽','15 750 ₽']);
+    expect(await rows.evaluateAll(items=>items.every(row=>{
+      const [label,amount]=row.children,box=row.getBoundingClientRect();
+      const l=label.getBoundingClientRect(),a=amount.getBoundingClientRect();
+      const range=document.createRange();range.selectNodeContents(amount);
+      return range.getClientRects().length===1 && l.right<=a.left && a.right<=box.right+1 &&
+        Math.abs(a.right-box.right)<=1 && row.scrollWidth<=row.clientWidth+1;
+    }))).toBe(true);
+    await expect(page.locator('.pot-hub-card').filter({hasText:'Вторая копилка'}).getByText('Вручную',{exact:true})).toBeVisible();
+    await expect(card.getByRole('button',{name:'Настроить',exact:true})).toBeVisible();
+    expect(await run(page,()=>JSON.stringify(S.rules))).toBe(before);
+    if(process.env.POT_SCREEN_DIR)await card.screenshot({path:`${process.env.POT_SCREEN_DIR}/kopilki-${width}.png`,animations:'disabled'});
+  });
+}

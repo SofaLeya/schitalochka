@@ -155,14 +155,17 @@ test('stage1: dayLimit unchanged by ledger/stats; UI tabs render', async ({ page
   expect(core.rows).toEqual(['job']);
   expect(core.d1).toEqual(core.d0);
   await expect(page.locator('#ov')).toBeHidden();
-  await expect(page.locator('.seg button.on', { hasText: 'Доходы' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Доходы', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Источники' })).toBeVisible();
 
+  await page.getByRole('button', { name: 'Назад к плану' }).click();
+  await page.locator('details.plan-more summary').click();
   await page.locator('[data-a=itab][data-v=vac]').click();
   await expect(page.getByText('Периоды отдыха')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Добавить отпуск' })).toBeVisible();
 
   await page.setViewportSize({ width: 320, height: 568 });
+  await page.getByRole('button', { name: 'Назад к плану' }).click();
   await page.locator('[data-a=itab][data-v=inc]').click();
   const clipped = await page.evaluate(() => {
     const app = document.getElementById('app');

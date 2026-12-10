@@ -200,10 +200,19 @@ test('новая навигация открывает план, анализ и
   await standardWallet(page);
   await page.locator('#tabs [data-v=plan]').click();
   const plan = page.getByRole('group', { name: 'Разделы плана' });
-  await expect(plan.getByRole('button')).toHaveText(['Ближайшее', 'Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет']);
-  for (const name of ['Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет', 'Ближайшее']) {
+  await expect(plan.getByRole('button')).toHaveText(['Доходы', 'Платежи', 'Копилки']);
+  for (const name of ['Доходы', 'Платежи', 'Копилки']) {
     await plan.getByRole('button', { name, exact: true }).click();
     expect(await pageOverflowX(page), name).toBe(false);
+    await page.getByRole('button', { name: 'Назад к плану' }).click();
+  }
+  const more = page.locator('details.plan-more');
+  await more.locator('summary').click();
+  for (const name of ['Дневной бюджет', 'Отпуска']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    expect(await pageOverflowX(page), name).toBe(false);
+    await page.getByRole('button', { name: 'Назад к плану' }).click();
+    await more.locator('summary').click();
   }
   await page.locator('#tabs [data-v=an]').click();
   await page.getByRole('button', { name: 'Категории', exact: true }).click();

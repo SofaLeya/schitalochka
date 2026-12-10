@@ -246,11 +246,15 @@ test('completed payments stay collapsed and planning has no duplicate editors',a
  for(const text of ['Ещё планирование','Автопополнение копилок','План по категориям','Загрузить готовый бюджет','Работа']){
   await expect(app.getByText(text,{exact:true})).toHaveCount(0);
  }
+ const back=page.getByRole('button',{name:'Назад к плану'});
+ if(await back.count()) await back.click();
  await page.locator('.ux-plan-nav').getByRole('button',{name:'Копилки',exact:true}).click();
  await expect(app.getByRole('heading',{name:'План пополнений'})).toBeVisible();
- await page.locator('.ux-plan-nav').getByRole('button',{name:'Бюджет',exact:true}).click();
- await expect(app.getByText('План по категориям',{exact:true})).toBeVisible();
- await expect(app.getByText('Редкие и крупные траты',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Назад к плану'}).click();
+ await page.locator('details.plan-more summary').click();
+ await page.getByRole('button',{name:'Дневной бюджет',exact:true}).click();
+ await expect(app.getByText('План по категориям',{exact:true}).first()).toBeVisible();
+ await expect(app.getByText('Редкие и крупные траты',{exact:true}).first()).toBeVisible();
  await expect(app.getByText('План на 3 месяца',{exact:true})).toHaveCount(0);
 });
 test('new income form shows basic questions and keeps advanced options available',async ({page})=>{

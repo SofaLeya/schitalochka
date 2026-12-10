@@ -532,8 +532,9 @@ for(const dest of ['rules','bonus']){
     await page.evaluate(dest=>window.setForecastDestination(dest),dest);
     await page.locator('.pot-configured-next [data-a="potPayoutDetail"]').first().click();
     const sheet=page.locator('#ov .sheet'), money=sheet.locator('.plan-payout-lines .row strong');
-    await expect(sheet).toContainText(/В копилки и на долги1.250/);
-    await expect(sheet).toContainText('Останется на жизнь0 ₽');
+    await expect(sheet).toContainText(/1.250/);
+    await expect(sheet).toContainText('Вся выплата в копилки');
+    await expect(sheet).not.toContainText(/Останется на жизнь\s*0/);
     if(dest==='rules'){
       await expect(money).toHaveText(['938 ₽','312 ₽']);
       await expect(sheet.locator('.plan-payout-lines')).toContainText('По правилу + остаток');

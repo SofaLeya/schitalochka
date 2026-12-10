@@ -1381,6 +1381,33 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .ux-plan-nav{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;background:transparent;padding:0}
 .ux-plan-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;padding:4px 2px;border-radius:13px;background:var(--surface);color:var(--muted);font-size:clamp(10px,3.35vw,13px);font-weight:700;line-height:1.15;text-align:center}
 .ux-plan-nav .mico{width:26px;height:26px;flex:none}
+.plan-hub-shortcuts{margin:2px 0 4px}
+.plan-sub-top{display:flex;align-items:center;gap:6px;min-height:44px}
+.plan-sub-top h1{flex:1;min-width:0;margin:0}
+.plan-sub-back{width:44px;min-height:44px;flex:none;font-size:24px;line-height:1;color:var(--muted);background:transparent;border:0}
+.plan-hub-next{display:grid;gap:2px}
+.plan-hub-next .plan-hub-amount{font-size:clamp(28px,9vw,36px);font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:2px 0}
+.plan-hub-next .plan-hub-status{display:block;margin:0 0 8px;color:var(--muted);font-size:13px;line-height:1.35}
+.plan-hub-next .plan-hub-how{width:100%;min-height:48px;justify-content:space-between}
+.plan-hub-events-head{display:flex;align-items:center;gap:8px;margin:4px 0 0}
+.plan-hub-events-head h2{margin:0;flex:1;font-size:16px}
+.plan-hub-events{display:grid;gap:0}
+.plan-hub-events .plan-next-detail{border-top:1px solid var(--line)}
+.plan-hub-events .plan-next-detail:first-child{border-top:0}
+.plan-more{border-radius:14px;background:var(--surface);border:1px solid var(--line);padding:0 12px}
+.plan-more>summary{display:flex;align-items:center;gap:10px;min-height:48px;cursor:pointer;list-style:none;font-weight:700}
+.plan-more>summary::-webkit-details-marker{display:none}
+.plan-more>summary .mico{width:26px;height:26px}
+.plan-more>summary .plan-more-chev{margin-left:auto;color:var(--muted);font-size:18px;transform:translateY(-1px)}
+.plan-more[open]>summary .plan-more-chev{transform:rotate(180deg)}
+.plan-more .plan-more-links{display:grid;gap:0;padding-bottom:8px}
+.plan-more .plan-more-links button{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 2px;background:none;border:0;border-top:1px solid var(--line);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.plan-more .plan-more-links .mico{width:26px;height:26px}
+.plan-more .plan-more-links .wallet-chevron{margin-left:auto}
+.pot-hub-block{display:grid;gap:2px;padding:6px 0;border-top:1px solid var(--line)}
+.pot-hub-block:first-child{border-top:0;padding-top:0}
+.pot-hub-block .s{display:block}
+.pot-hub-block b{font-weight:700}
 .plan-other-payout{border-bottom:1px solid var(--line);padding-bottom:4px}
 .plan-other-payout .btn{min-height:44px;margin-inline-start:32px}
 .plan-hero{position:relative;overflow:hidden;padding:15px!important;background:radial-gradient(ellipse at 92% 6%,color-mix(in srgb,var(--accent) 25%,var(--surface)),transparent 62%),var(--surface);border:1px solid color-mix(in srgb,var(--accent) 33%,var(--line))}
@@ -5799,7 +5826,7 @@ function payDays(){
 function tipBtn(id,label){return '<button type="button" class="ibtn" data-a="tip" data-v="'+id+'" aria-label="'+esc(label||'Подсказка')+'" aria-controls="tip_'+id+'" aria-expanded="false">i</button>'}
 function tipBox(id,html){return '<div class="tipbox fine" id="tip_'+id+'" hidden>'+html+'</div>'}
 var PLAN_CONTEXT_HELP={
-  near:['План по выплатам','Здесь видно, что ждём и что нужно сделать скоро. «Календарь» показывает те же события по дням.'],
+  near:['План','Здесь ближайшая выплата и следующие даты. «Календарь» показывает те же события по дням. Месяцы листаются в календаре.'],
   calendar:['Календарь','Точки отмечают выплаты, платежи и пополнения копилок. Нажми на день, чтобы увидеть его события.'],
   income:['Доходы','Здесь задаются суммы и даты поступлений. «Пришло» отмечает, что деньги уже получены; прогноз сам их не записывает.'],
   bills:['Платежи','Это даты списаний, а не даты пополнения копилок. В платеже можно указать сумму, повтор и счёт или копилку, откуда будешь платить.'],
@@ -8070,14 +8097,17 @@ function potPlansCard(configured){
     var p=potPlan(a.id),rules=p?[]:potManualRules(a.id);
     var bills=potBillSchedules(a.id);
     if(!p&&!rules.length&&!bills.length)return '';
-    var short=rules.slice(0,2).map(function(r){return '<span class="s">'+(+r.day)+'-го: '+money(r.amt)+
+    var short=rules.slice(0,2).map(function(r){return '<span class="s">Откладывать · с выплаты '+(+r.day)+'-го · '+money(r.amt)+
       (ruleCond(r)?' · '+esc(ruleCond(r)):'')+(r.startsAt>T?' · с '+potLongDate(r.startsAt):!ruleOn(r)?' · пока не действует':'')+'</span>'}).join('');
     var next=nextByPot[a.id];
+    var saveBlock=p?'<span class="s">Откладывать · '+esc(potPlanText(p))+'</span>'+(next?'<span class="s">Ближайшее пополнение: '+dlabel(next.date)+' · '+money(next.amt)+'</span>':''):
+      (short||'<span class="s">Вручную</span>')+(rules.length>2?'<span class="s">Ещё правил: '+(rules.length-2)+'</span>':'');
     return '<div class="row pot-plan-row pot-overview-row" data-pot-overview="'+esc(a.id)+'">'+
       '<span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span><span class="t">'+esc(a.name)+'</span>'+
       '<button type="button" class="btn ghost sm pot-overview-edit" data-a="potOverviewEdit" data-id="'+esc(a.id)+'" aria-label="Изменить пополнение: '+esc(a.name)+'">Изменить</button><div class="pot-overview-meta">'+
-      (p?'<span class="s">'+esc(potPlanText(p))+'</span>'+(next?'<span class="s">Ближайшее пополнение: '+dlabel(next.date)+' · '+money(next.amt)+'</span>':''):short+(rules.length>2?'<span class="s">Ещё правил: '+(rules.length-2)+'</span>':''))+
-      (bills.length?'<button type="button" class="pot-overview-pay" data-a="accountDetails" data-id="'+esc(a.id)+'" aria-label="Платежи из копилки '+esc(a.name)+'"><span class="grow"><b>Платить · '+bills.length+'</b><span class="s">'+esc(bills[0].r.name+' · '+potLongDate(bills[0].date))+'</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>':'')+
+      (bills.length?'<div class="pot-hub-block"><b>Платить</b><button type="button" class="pot-overview-pay" data-a="editPlan" data-k="r" data-id="'+esc(bills[0].r.id)+'" aria-label="Платёж '+esc(bills[0].r.name)+'"><span class="grow"><span class="s">'+esc(bills[0].r.name+' · '+potLongDate(bills[0].date)+' · '+potBillRepeatText(bills[0].r))+'</span></span><strong class="amt">'+esc(mon(recurNative(bills[0].r),recurCur(bills[0].r)))+'</strong></button>'+
+        (bills.length>1?'<button type="button" class="btn ghost sm" data-a="accountDetails" data-id="'+esc(a.id)+'">Ещё платежи · '+bills.length+'</button>':'')+'</div>':'')+
+      '<div class="pot-hub-block"><b>Откладывать</b>'+saveBlock+'</div>'+
       '</div></div>';
   }).join('');
   if(configured)return '<div class="pot-plans">'+(rows?'<div class="list">'+rows+'</div>':'<p class="fine">Нет заданных сумм по копилкам.</p>')+'</div>';
@@ -8110,11 +8140,30 @@ function potConfiguredModes(forecast){
 }
 function potConfiguredOverview(){
   var forecast=potConfiguredRows(),first=forecast[0],modes=potConfiguredModes(forecast),records=rulesCard('configured');
+  var pots=activeAccounts().filter(potSupported);
+  var potCards=pots.map(function(a){
+    var bills=potBillSchedules(a.id),p=potPlan(a.id),rules=potManualRules(a.id);
+    var pay=bills.length?'<div class="pot-hub-block"><b>Платить</b>'+bills.slice(0,2).map(function(o){
+      return '<button type="button" class="row" data-a="editPlan" data-k="r" data-id="'+esc(o.r.id)+'"><span class="grow"><span class="t">'+esc(o.r.name)+'</span><span class="s">'+esc(potLongDate(o.date)+' · '+potBillRepeatText(o.r))+'</span></span><strong class="amt">'+esc(mon(recurNative(o.r),recurCur(o.r)))+'</strong></button>';
+    }).join('')+(bills.length>2?'<span class="s">Ещё платежей: '+(bills.length-2)+'</span>':'')+'</div>':'';
+    var saveLines=[];
+    if(p)saveLines.push('<span class="s">'+esc(potPlanText(p))+'</span>');
+    rules.slice(0,2).forEach(function(r){saveLines.push('<span class="s">Откладывать · с выплаты '+r.day+'-го · '+money(r.amt)+'</span>')});
+    if(!p&&!rules.length)saveLines.push('<span class="s">Вручную</span>');
+    var save='<div class="pot-hub-block"><b>Откладывать</b>'+saveLines.join('')+
+      '<button type="button" class="btn ghost sm" data-a="potOverviewEdit" data-id="'+esc(a.id)+'">Настроить</button></div>';
+    return '<section class="card pot-hub-card"><div class="row"><span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span><b class="grow t">'+esc(a.name)+'</b><button type="button" class="btn ghost sm" data-a="accountDetails" data-id="'+esc(a.id)+'">Открыть</button></div>'+pay+save+'</section>';
+  }).join('');
+  var status='';
+  if(first){
+    var need=planPotPayoutAmount(first),all=first.pref.mode==='all',room=all?0:first.room,short=first.shortCents||0;
+    if(short>0)status='<p class="fine">По правилам нужно '+money(need/100)+' · не хватает '+money(short/100)+'</p>';
+    else if(all||(need>0&&room<=0))status='<p class="fine">Вся выплата в копилки</p>';
+    else if(need>0)status='<div class="pot-configured-figures"><div><span>В копилки и на долги</span><strong>'+money(need/100)+'</strong></div><div><span>Останется с выплаты</span><strong>'+money(room/100)+'</strong></div></div>';
+  }
   var next='<section class="card plan-hero pot-configured-next" aria-label="Ближайшая выплата">'+planSectionHead('income','Ближайшая выплата','payout')+
-    (first?'<div class="row"><div class="grow"><b class="t">'+esc(first.name)+'</b><span class="s">'+esc(potLongDate(first.date))+'</span></div></div>'+
-      '<div class="pot-configured-figures"><div><span>В копилки и на долги</span><strong>'+money(planPotPayoutAmount(first)/100)+'</strong></div>'+
-      '<div><span>Останется с выплаты</span><strong>'+money((first.pref.mode==='all'?0:first.room)/100)+'</strong></div></div>'+
-      '<button class="btn pot-configured-action" data-a="potPayoutDetail" data-id="'+esc(first.key)+'" data-plan-date="'+first.date+'">Посмотреть раскладку</button>':
+    (first?'<div class="row"><div class="grow"><b class="t">'+esc(first.name)+'</b><span class="s">'+esc(potLongDate(first.date))+'</span></div></div>'+status+
+      '<button class="btn pot-configured-action" data-a="potPayoutDetail" data-id="'+esc(first.key)+'" data-plan-date="'+first.date+'">Как разложится</button>':
       '<p class="fine">'+(forecast.length?'Пока нет будущих выплат с пополнениями.':'Нет ожидаемых выплат с суммой.')+'</p>'+
       '<button class="btn ghost sm" data-a="planNavigate" data-v="inc">К доходам</button>')+'</section>';
   var rules='<section class="card pot-configured-rules">'+
@@ -8122,7 +8171,7 @@ function potConfiguredOverview(){
     '<span class="grow"><b class="t">Мои правила</b><span class="s">Уже настроены · посмотреть и изменить</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
     modes.slice(0,2).map(function(g){return '<div class="fine pot-configured-mode"><b>'+esc(g.label)+'</b> · '+esc(g.mode)+'</div>'}).join('')+'</section>';
   var extras=rulesCard('factOnly');
-  return '<div class="pot-configured">'+planInfoHeading('pots','<h2 class="pot-configured-heading">Копилки</h2>')+records.pending+next+rules+records.history+
+  return '<div class="pot-configured">'+planInfoHeading('pots','<h2 class="pot-configured-heading">Копилки</h2>')+records.pending+(potCards||next)+(!potCards?'' : next)+rules+records.history+
     '<button class="btn ghost sm" data-a="potConfiguredFuture">Все будущие пополнения</button>'+
     (extras?'<details class="fold pot-configured-stats"><summary>Сводка пополнений</summary>'+planInfoHeading('stats','<span class="fine">Как читать сводку</span>')+extras+'</details>':'')+myPiggiesLink()+'</div>';
 }
@@ -8197,7 +8246,7 @@ function potWizardPick(mode){
     (pots.length?'<div class="list">'+pots.map(function(a){
       var smart=potPlan(a.id),n=potManualRules(a.id).length;
       return '<button type="button" class="row pot-plan-row" data-a="potWizardMode"'+(mode==='manual'?' data-v="configuredManual"':'')+' data-id="'+esc(a.id)+'"><span class="grow"><span class="t">'+esc(a.name)+'</span><span class="s">'+
-        (smart?esc(potPlanText(smart)):n?'Действующие правила по выплатам · '+n:'Пополнение не настроено')+'</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>';
+        (smart?esc(potPlanText(smart)):n?'Действующие правила по выплатам · '+n:'Вручную')+'</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>';
     }).join('')+'</div>':'<p class="fine">Сначала создай копилку в основной валюте.</p>')+
     '<div class="btns"><button type="button" class="btn ghost" data-a="newAcc" data-k="save">Создать копилку</button><button type="button" class="btn ghost" data-a="close">Закрыть</button></div>');
 }
@@ -8688,9 +8737,9 @@ function incomeMonthOverview(ym){
     var rank=entry.payYm?(exact?0:4)+dateRank:dateRank*2+(exact?0:1);
     return rank+Math.min(365,Math.abs(diffDays(entry.date,p.date)))/366;
   }
-  function append(amount,date,period,src,label,state,rowId){
+  function append(amount,date,period,src,label,state,rowId,nominal){
     rows.push({amount:amount,date:date,period:period,name:src&&src.name||label,label:src?label:'',
-      state:state,early:period>date.slice(0,7),rowId:rowId||''});
+      state:state,early:period>date.slice(0,7),rowId:rowId||'',nominal:nominal||''});
   }
   var plannedRows=schedule(ym);
   (S.entries||[]).forEach(function(entry){
@@ -8717,7 +8766,7 @@ function incomeMonthOverview(ym){
     var amount=incomeBaseExpected(row,p.period);
     if(amount===0)return;
     var src=sourceOwner(sourceRootId(row));
-    append(amount,p.date,p.period,src,incomePaymentLabel(row,src),p.date<T?'overdue':'expected',row.id);
+    append(amount,p.date,p.period,src,incomePaymentLabel(row,src),p.date<T?'overdue':'expected',row.id,row.nominal&&row.nominal!==p.date?row.nominal:'');
   });
   rows.sort(function(a,b){return a.date.localeCompare(b.date)});
   var received=0,expected=0,early=[],overdue=0,missing=false,next=[];
@@ -8987,7 +9036,7 @@ function incMonthDetailSheet(ym,target){
           var status={received:'Получено',expected:'Ожидается',overdue:'Просрочено'}[p.state];
           return '<li class="row income-payment" data-status="'+p.state+'"><div class="grow">'+
             '<strong class="t">'+esc(p.name)+'</strong>'+(p.label&&p.label!==p.name?'<div class="s">'+esc(p.label)+'</div>':'')+
-            (p.early?'<div class="income-early">'+incomeEarlyLabel(p.period,1)+'</div>':'')+'</div>'+
+            (p.nominal&&p.nominal!==p.date?'<div class="income-early">'+esc(dlabel(p.date)+' вместо '+dlabel(p.nominal))+'</div>':p.early?'<div class="income-early">'+incomeEarlyLabel(p.period,1)+'</div>':'')+'</div>'+
             '<div class="income-payment-value"><strong class="amt'+(received?' in':'')+'">'+incomeOverviewAmount(p)+'</strong>'+
             '<div class="income-status">'+status+'</div>'+(p.rowId?'<button type="button" class="btn ghost sm income-mark-received" data-a="toggle" data-k="i" data-id="'+esc(p.rowId)+'" data-v="'+ym+'" data-income-detail="1">Пришло</button>':'')+'</div></li>';
         }).join('')+'</ul></div>';
@@ -9252,9 +9301,7 @@ function planPayments(){
     (future.length?'<h3>Предстоит</h3>'+future.map(function(o){return planBillRow(o,false)}).join(''):!today.length&&!late.length?'<p class="fine">До этой даты неоплаченных платежей нет.</p>':'')+
     (later.length&&(long.length<later.length)&&planBillsMonths<119?'<button type="button" class="btn ghost" data-a="planBillsLater" data-v="'+esc(later[0].date)+'">Показать следующие даты</button>':'')+
     (long.length?'<h3>Позже</h3>'+long.map(function(o){return planBillRow(o,true)}).join(''):'')+
-    '<button type="button" class="btn" data-a="newPlan" data-k="r">Добавить платёж</button></section>'+billStashCard()+
-    fcard('recur','Настройки платежей',null,S.recur.length?S.recur.length+' '+plw(S.recur.length,'расписание','расписания','расписаний'):'пока нет',
-      S.recur.length?S.recur.map(function(r){return planRow('r',r,T.slice(0,7),1)}).join(''):'<p class="fine">После добавления платежа здесь можно изменить его дату, сумму и повтор.</p>')+
+    '<button type="button" class="btn" data-a="newPlan" data-k="r">Добавить платёж</button></section>'+
     (marked.length?fcard('planBillsMarked','Отмеченные платежи',null,String(marked.length),marked.map(function(o){return planBillRow(o,false)}).join('')):'')+
     (undated.length?'<details class="card plan-bills-undated"><summary><span>Заметки без даты · '+undated.length+'</span><span class="wallet-chevron" aria-hidden="true"></span></summary>'+
       '<p class="fine">Заметки из старого плана. Они не добавляют платежи в календарь.</p><div class="list">'+
@@ -9299,11 +9346,14 @@ function planSectionHead(icon,title,help){
     (help?planInfoButton(help):'')+'</div>'+(help?planInfoText(help):'');
 }
 function planSummaryRows(r){
-  var all=r.pref.mode==='all',set=planPotPayoutAmount(r),fixed=r.billsFundedCents||0;
+  var all=r.pref.mode==='all',set=planPotPayoutAmount(r),fixed=r.billsFundedCents||0,room=all?0:r.room;
+  var life=all||(set>0&&room<=0)
+    ?'<div><dt>На жизнь</dt><dd>Вся выплата в копилки</dd></div>'
+    :'<div><dt>Останется на жизнь</dt><dd class="plan-living">'+money(room/100)+'</dd></div>';
   return '<dl class="plan-payout-figures"><div><dt>Поступит</dt><dd>'+money(r.gross/100)+'</dd></div>'+
     (fixed>0?'<div><dt>На обязательные платежи</dt><dd>'+money(fixed/100)+'</dd></div>':'')+
-    (set>0?'<div><dt>В копилки и на долги</dt><dd>'+money(set/100)+'</dd></div>':'')+
-    '<div><dt>Останется на жизнь</dt><dd class="plan-living">'+money((all?0:r.room)/100)+'</dd></div></dl>';
+    (!all&&set>0?'<div><dt>В копилки и на долги</dt><dd>'+money(set/100)+'</dd></div>':'')+
+    life+'</dl>'+(all?'<p class="fine">Переводы ещё не записаны.</p>':'');
 }
 function planPayoutItemLines(r){
   var rules=(r.manualItems||[]).map(function(i){return {acc:i.acc,name:i.name,cents:potCents(i.amt),kind:'По правилу'}}),
@@ -9349,51 +9399,114 @@ function planAttention(forecast){
   }else return '';
   return '<section class="note '+(short||late.length?'warn':'info')+' plan-attention"><div class="row"><strong class="grow">'+esc(msg)+'</strong><button type="button" class="btn ghost sm" data-a="'+action+'" data-v="'+target+'" data-id="'+esc(id)+'">'+label+'</button></div></section>';
 }
+function planIncomeShiftNote(o){
+  var nominal=o.nominal||'';
+  if(o.row&&o.row.nominal&&o.row.nominal!==o.date)nominal=o.row.nominal;
+  if(nominal&&nominal!==o.date)return 'Досрочно, вместо '+dlabel(nominal);
+  if(o.early&&o.period)return 'Досрочно, вместо периода '+incomeMonthTitle(o.period);
+  return '';
+}
+function planNearestStatus(first,r){
+  if(!r){
+    if(!Number.isFinite(first.amount))return 'Нет суммы или курса для расчёта';
+    return '';
+  }
+  var need=planPotPayoutAmount(r),all=r.pref.mode==='all',room=all?0:r.room,short=r.shortCents||0;
+  if(short>0)return 'По правилам нужно '+money(need/100)+' · не хватает '+money(short/100);
+  if(all||(need>0&&room<=0&&r.gross>0)){
+    var label=(first.label&&first.label!==first.name)?first.label:first.name;
+    return /аванс/i.test(label||'')?'Весь аванс по плану в копилки':'Вся выплата по плану в копилки';
+  }
+  if(need>0)return 'В копилки '+money(need/100)+' · на жизнь '+money(room/100);
+  return '';
+}
+function planNearestPayout(){
+  for(var i=0;i<6;i++){
+    var ym=nextYM(T.slice(0,7),i),d=planOverviewData(ym);
+    var future=d.incoming.filter(function(o){return o.state==='expected'&&o.date>=T});
+    if(future.length)return {ym:ym,data:d,first:future[0],incoming:d.incoming};
+  }
+  var cur=planOverviewData(T.slice(0,7));
+  return {ym:T.slice(0,7),data:cur,first:null,incoming:cur.incoming};
+}
+function planHubEvents(limit,skip){
+  var out=[],seen=Object.create(null);
+  for(var i=0;i<5&&out.length<limit;i++){
+    var ym=nextYM(T.slice(0,7),i),d=planOverviewData(ym);
+    d.incoming.forEach(function(o){
+      if(o.state!=='expected'||o.date<T)return;
+      if(skip&&skip.rowId&&o.rowId===skip.rowId&&o.date===skip.date)return;
+      if(skip&&!skip.rowId&&o.date===skip.date&&o.name===skip.name)return;
+      var key='i:'+o.date+':'+o.rowId+':'+o.name;if(seen[key])return;seen[key]=1;
+      var note=planIncomeShiftNote(o);
+      out.push({kind:'income',date:o.date,name:o.name,sub:note,amount:Number.isFinite(o.amount)?incomeOverviewAmount(o):null,ref:o});
+    });
+    d.bills.forEach(function(o){
+      if(o.date<T)return;
+      var root=o.r.parent||o.r.id;if(seen['bill:'+root])return;seen['bill:'+root]=1;
+      var key='r:'+o.date+':'+o.r.id;if(seen[key])return;seen[key]=1;
+      var a=o.r.acc&&accById(o.r.acc);
+      var source=a&&a.type!=='main'?(a.type==='save'?'Из копилки «':'Со счёта «')+accName(a)+'»':'Из свободных денег';
+      out.push({kind:'bill',date:o.date,name:o.r.name,sub:source,amount:mon(recurNative(o.r),recurCur(o.r)),ref:o});
+    });
+  }
+  out.sort(function(a,b){return a.date.localeCompare(b.date)||a.name.localeCompare(b.name)});
+  return out.slice(0,limit);
+}
+function planHubEventButton(ev){
+  var shortDate=dlabel(ev.date);
+  if(ev.kind==='income'){
+    return '<button type="button" class="plan-next-detail" data-a="planNavigate" data-v="inc" data-id="'+esc(ev.ref.rowId||'')+'" data-event-date="'+ev.date+'" data-plan-date="'+ev.date+'"><span class="grow"><span class="t">'+esc(shortDate+' · '+ev.name)+'</span>'+
+      (ev.sub?'<span class="s">'+esc(ev.sub)+'</span>':'')+'</span>'+(ev.amount!=null?'<strong class="amt">'+ev.amount+'</strong>':'')+'<span class="wallet-chevron" aria-hidden="true"></span></button>';
+  }
+  return '<button type="button" class="plan-next-detail" data-a="planNavigate" data-v="payments" data-id="'+esc(ev.ref.r.id)+'" data-event-date="'+ev.date+'"><span class="grow"><span class="t">'+esc(shortDate+' · '+ev.name)+'</span>'+
+    (ev.sub?'<span class="s">'+esc(ev.sub)+'</span>':'')+'</span><strong class="amt">'+ev.amount+'</strong><span class="wallet-chevron" aria-hidden="true"></span></button>';
+}
 function planNearestCard(){
-  var ym=planOverviewMonth||T.slice(0,7),d=planOverviewData(ym),phase=d.phases;
-  var days=+d.last.slice(8),progress=ym<T.slice(0,7)?100:ym>T.slice(0,7)?0:Math.round(+T.slice(8)/days*100);
-  var incoming=d.incoming,future=incoming.filter(function(o){return o.state==='expected'});
-  var first=future[0],r=first&&first.payout,siblings=incoming.filter(function(o){return o!==first});
+  var pack=planNearestPayout(),d=pack.data,phase=d.phases,first=pack.first,r=first&&first.payout;
   var imported=planImportDone?'<div class="plan-import-done note info" role="status"><div class="grow"><b>План из файла применён</b><span>'+esc(planImportDone.text)+'</span>'+(planImportDone.details.length?'<button type="button" class="btn ghost sm" data-a="planImportReport">Что осталось без изменений</button>':'')+'</div><button type="button" class="btn ghost sm" data-a="planImportDismiss" aria-label="Закрыть итог импорта">×</button></div>':'';
   var phaseBar=phase?'<p class="fine">Текущий этап · '+esc(phase.labels[phase.index])+'</p><div class="plan-phase-row" role="group" aria-label="Этапы финансового плана">'+phase.labels.map(function(label,i){
     return '<button type="button" class="btn ghost sm" data-a="planPhasePeek" data-v="'+i+'"'+(phase.index===i?' aria-current="step"':'')+'>'+esc(label)+'</button>';
   }).join('')+'</div>':'';
-  var hero='<section class="card plan-hero" aria-label="Раскладка на месяц"><div class="row plan-section-head">'+MagI('calendar')+'<h2 class="grow">План по выплатам</h2>'+planInfoButton('near')+'<button type="button" class="btn ghost sm plan-calendar-action" data-a="ptab" data-v="m">Календарь</button></div>'+planInfoText('near')+
-    '<div class="nav plan-month-switch" role="group" aria-label="Месяц плана"><button type="button" data-a="planOverviewMonth" data-v="-1" aria-label="Предыдущий месяц плана">‹</button><b aria-live="polite">'+incomeMonthTitle(ym)+'</b><button type="button" data-a="planOverviewMonth" data-v="1" aria-label="Следующий месяц плана">›</button></div>'+
-    '<div class="row plan-month-sum"><span class="grow fine">'+(ym===T.slice(0,7)?'Сегодня · '+dlabel(T):'')+'</span><span class="fine">'+(ym===T.slice(0,7)?(+T.slice(8))+' из '+days+' дней':'')+'</span></div>'+
-    '<div class="plan-progress" role="progressbar" aria-label="Ход месяца" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+progress+'%"></i></div>'+
-    phaseBar+'</section>';
-  var lines=r?planPayoutItemLines(r):[];
-  var next=first?'<section class="card plan-next-card" aria-label="Ближайшая выплата">'+planSectionHead('income','Ближайшая выплата')+
-    '<div class="row"><div class="grow"><strong class="t">'+esc(first.name)+'</strong><div class="s">'+esc(potLongDate(first.date))+'</div></div>'+(r&&r.phaseLabel?'<span class="chip plan-next-phase">'+esc(r.phaseLabel)+'</span>':'')+'</div>'+
-    (r?planSummaryRows(r)+(lines.length?'<div class="list plan-payout-lines">'+lines.slice(0,2).join('')+'</div>':'')+
-      '<div class="btns"><button type="button" class="btn" data-a="potPayoutDetail" data-id="'+esc(r.key)+'" data-event-date="'+r.date+'">Вся раскладка'+(lines.length>2?' · '+lines.length:'')+'</button><button type="button" class="btn ghost" data-a="planNavigate" data-v="inc" data-id="'+esc(first.rowId)+'" data-event-date="'+first.date+'">К выплате</button></div>':
-      '<p class="fine">'+(Number.isFinite(first.amount)?incomeOverviewAmount(first)+' · раскладка пока недоступна':'Нет суммы или курса для расчёта раскладки')+'</p>'+
-      '<button type="button" class="btn ghost sm" data-a="planNavigate" data-v="inc" data-id="'+esc(first.rowId)+'" data-event-date="'+first.date+'">К выплате</button>')+'</section>':
-    '<section class="card plan-next-card">'+planSectionHead('income','Ближайшая выплата')+'<p class="fine">'+(incoming.length?'В этом периоде не осталось ожидаемых выплат.':'В этом месяце нет запланированных выплат.')+'</p>'+
-    (!incoming.length?'<button type="button" class="btn ghost sm" data-a="newPlan" data-k="i">Добавить доход</button>':'')+'</section>';
-  var other=siblings.length?'<section class="card">'+planSectionHead('income','Остальные выплаты')+
-    (planTimelineMore?siblings:siblings.slice(0,4)).map(planPaydayButton).join('')+
-    (siblings.length>4?'<button type="button" class="btn ghost sm" data-a="planTimelineMore" aria-expanded="'+planTimelineMore+'">'+(planTimelineMore?'Свернуть':'Все выплаты · '+siblings.length)+'</button>':'')+'</section>':'';
-  var bills=d.bills;
-  var due='<section class="card">'+planSectionHead('payments','Платежи по срокам')+(bills.length?bills.slice(0,3).map(function(o){
-    return '<button type="button" class="plan-next-detail" data-a="planNavigate" data-v="payments" data-id="'+esc(o.r.id)+'" data-event-date="'+o.date+'"><span class="grow"><span class="t">'+esc(o.r.name)+'</span><span class="s">'+esc(dlabel(o.date)+(o.date<T?' · просрочено':''))+'</span></span><strong class="amt">'+mon(recurNative(o.r),recurCur(o.r))+'</strong><span class="wallet-chevron" aria-hidden="true"></span></button>';
-  }).join(''):'<p class="fine">Нет неоплаченных платежей в этом периоде.</p>')+
-    '<button type="button" class="btn ghost sm" data-a="planNavigate" data-v="payments">Все платежи</button></section>';
-  var pending=ym===T.slice(0,7)?pendingPayouts():[];
+  var status=first?planNearestStatus(first,r):'';
+  var amountHtml=first?(Number.isFinite(first.amount)?'<strong class="plan-hub-amount">'+incomeOverviewAmount(first)+'</strong>':
+    '<p class="fine">Сумму пока нельзя посчитать</p>'):'';
+  var next=first?'<section class="card plan-next-card plan-hub-next" aria-label="Ближайшая выплата">'+
+    '<div class="row plan-section-head">'+MagI('income')+'<div class="grow"><div class="s">Ближайшая выплата</div><strong class="t">'+esc(dlabel(first.date)+' · '+first.name)+'</strong></div>'+
+    (r&&r.phaseLabel?'<span class="chip plan-next-phase">'+esc(r.phaseLabel)+'</span>':'')+planInfoButton('near')+'</div>'+planInfoText('near')+
+    amountHtml+(status?'<small class="plan-hub-status">'+esc(status)+'</small>':'')+
+    (r?'<button type="button" class="btn plan-hub-how" data-a="potPayoutDetail" data-id="'+esc(r.key)+'" data-event-date="'+r.date+'">Как разложится <span aria-hidden="true">›</span></button>':
+      '<button type="button" class="btn ghost sm" data-a="planNavigate" data-v="inc" data-id="'+esc(first.rowId)+'" data-event-date="'+first.date+'">К выплате</button>')+
+    '</section>':
+    '<section class="card plan-next-card plan-hub-next" aria-label="Ближайшая выплата">'+planSectionHead('income','Ближайшая выплата')+
+    '<p class="fine">'+(pack.incoming.length?'Ближайших ожидаемых выплат пока нет.':'Нет запланированных выплат.')+'</p>'+
+    (!pack.incoming.length?'<button type="button" class="btn ghost sm" data-a="newPlan" data-k="i">Добавить доход</button>':'')+'</section>';
+  var events=planHubEvents(3,first),timeline=events.length?'<div class="plan-hub-events-head"><h2>Дальше по датам</h2><button type="button" class="btn ghost sm" data-a="ptab" data-v="m">Календарь</button></div>'+
+    '<section class="card plan-hub-events" aria-label="Дальше по датам">'+events.map(planHubEventButton).join('')+'</section>':
+    '<div class="plan-hub-events-head"><h2>Дальше по датам</h2><button type="button" class="btn ghost sm" data-a="ptab" data-v="m">Календарь</button></div>'+
+    '<section class="card plan-hub-events"><p class="fine">Ближайших событий пока нет.</p></section>';
+  var shortcuts='<div class="seg ux-plan-nav plan-hub-shortcuts" role="group" aria-label="Разделы плана">'+
+    [['inc','Доходы','income'],['payments','Платежи','payments'],['save','Копилки','piggy']].map(function(item){
+      return '<button type="button" data-a="itab" data-v="'+item[0]+'">'+MagI(item[2])+'<span>'+item[1]+'</span></button>';
+    }).join('')+'</div>';
+  var moreLinks='<button type="button" data-a="itab" data-v="budget">'+MagI('budget')+'<span class="grow">Дневной бюджет</span><span class="wallet-chevron" aria-hidden="true"></span></button>';
+  if(!(S.ui&&S.ui.hideVacations))moreLinks+='<button type="button" data-a="itab" data-v="vac">'+MagI('vacation')+'<span class="grow">Отпуска</span><span class="wallet-chevron" aria-hidden="true"></span></button>';
+  var more='<details class="plan-more"><summary>'+MagI('calendar')+'<b>Ещё в плане</b><span class="plan-more-chev" aria-hidden="true">⌄</span></summary><div class="plan-more-links">'+moreLinks+'</div></details>';
+  var pending=pendingPayouts();
   var prompt=pending.length?'<section class="note info"><div class="row"><strong class="grow">Есть выплаты, которые пора разложить</strong><button type="button" class="btn ghost sm" data-a="planPendingOpen">Разложить</button></div></section>':'';
-  return imported+hero+next+prompt+(ym===T.slice(0,7)?planAttention(d.forecast):'')+other+due;
+  return imported+next+prompt+planAttention(d.forecast)+timeline+shortcuts+more+phaseBar;
 }
 function planBudgetOverview(){
-  var fp=fullPlan(),lim=dayLimit(),room=fp.inc-fp.fixed-fp.save-fp.irr;
+  var fp=fullPlan(),lim=dayLimit(),room=fp.inc-fp.fixed-fp.save-fp.irr,ym=T.slice(0,7);
   function moneyRow(label,v){return '<div><dt>'+label+'</dt><dd>'+money(v)+'</dd></div>'}
-  return '<section class="card plan-hero" aria-label="На жизнь">'+planSectionHead('budget','Дневной бюджет','budget')+
-    '<div class="row"><strong class="plan-living">'+(lim>0?money(lim):'Не задано')+'</strong><span class="fine">в день</span></div>'+
-    '<button type="button" class="btn ghost sm" data-a="planOpen">Настроить дневной бюджет</button></section>'+
-    (fp.inc>0?'<section class="card">'+planSectionHead('money','Учтено в плане на месяц')+
-      '<dl class="plan-payout-figures">'+moneyRow('Доход по плану',fp.inc)+
-      (fp.fixed?moneyRow('Платежи из свободных денег',fp.fixed):'')+(fp.save?moneyRow('Копилки и резервы',fp.save):'')+
-      (fp.irr?moneyRow('Редкие траты',fp.irr):'')+moneyRow('Остаток после резерва',room)+'</dl>'+
+  return '<section class="card plan-hero" aria-label="Дневной лимит">'+planSectionHead('budget','Дневной лимит','budget')+
+    '<strong class="plan-hub-amount plan-living">'+(lim>0?money(lim):'Не задано')+'</strong>'+
+    '<small class="plan-hub-status">Ориентир на день</small>'+
+    '<button type="button" class="btn plan-hub-how" data-a="planOpen">Настройки лимита <span aria-hidden="true">›</span></button></section>'+
+    (fp.inc>0?'<section class="card">'+planSectionHead('money','План на '+MONTHS_P[+ym.slice(5)-1])+
+      '<dl class="plan-payout-figures">'+moneyRow('Доходы по плану',fp.inc)+
+      moneyRow('Платежи',fp.fixed)+moneyRow('Копилки и резервы',fp.save)+
+      moneyRow('Редкие траты',fp.irr)+moneyRow('Остаток по плану',room)+'</dl>'+
       (room<0?'<p class="note warn">Плановых доходов на такую раскладку не хватает.</p>':'')+'</section>':'<section class="card"><p class="fine">Добавь ожидаемый доход, чтобы разложить расходы и резервы на месяц.</p><button class="btn ghost sm" data-a="planNavigate" data-v="inc">К доходам</button></section>');
 }
 function viewPlan(){
@@ -9425,22 +9538,17 @@ function viewPlan(){
   function prevItem(o){var r=o[1],kind=o[0];
     return '<div class="ux-prev-item">'+pIco(kind,r)+'<div class="grow"><div class="t">'+esc(r.name)+'</div><div class="s">'+dlabel(itemDate(kind,r,pym))+' · '+(kind==='i'?incomeAmtTxt(r,r.sourceYM||pym):money(r.amt))+'</div></div><div class="ux-prev-actions"><button type="button" class="btn sm" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'" data-v="'+pym+'">'+(kind==='r'?'Оплачено':'Пришло')+'</button><button type="button" class="btn sm ghost" data-a="markSkip" data-k="'+kind+'" data-id="'+r.id+'" data-v="'+pym+'">Не было</button></div></div>'}
   var prevCard=prevL.length?'<div class="card ux-prev-card"><h2>⏰ Не отмечено в '+MONTHS_P[+pA[1]-1]+' <span class="ux-prev-count">'+prevL.length+' '+plw(prevL.length,'событие','события','событий')+'</span></h2><p class="fine" style="margin:0">Отметь, что было. Если платежа или дохода не было, нажми «Не было».</p>'+prevItem(prevL[0])+(prevL.length>1?'<details class="ux-prev-more"><summary><span>Ещё '+(prevL.length-1)+' · показать</span><span class="wallet-chevron" aria-hidden="true"></span></summary>'+prevL.slice(1).map(prevItem).join('')+'</details>':'')+'</div>':'';
-  var planTabs=[['near','Ближайшее','calendar'],['inc','Доходы','income'],['payments','Платежи','payments'],['save','Копилки','piggy']];
-  if(!(S.ui&&S.ui.hideVacations))planTabs.push(['vac','Отпуска','vacation']);
-  planTabs.push(['budget','Бюджет','budget']);
-  var tabs=planTabs.map(function(item){
-    var active=itab===item[0]||itab==='calendar'&&item[0]==='near';
-    return '<button type="button" data-a="itab" data-v="'+item[0]+'" aria-pressed="'+active+'" class="'+(active?'on':'')+'">'+MagI(item[2])+'<span>'+item[1]+'</span></button>';
-  }).join('');
-  var heading=itab==='inc'?'Доходы':itab==='vac'?'Отпуска':'План';
-  var head='<div class="top"><h1>'+heading+'</h1>'+topBtns()+'</div><div class="seg ux-plan-nav" role="group" aria-label="Разделы плана">'+tabs+'</div>';
-  if(itab==='inc')return head+viewIncomesTab(incomeViewMonth||ym);
-  if(itab==='vac')return head+viewVacationsTab();
-  if(itab==='payments')return head+planPayments();
+  function planSubHead(title){
+    return '<div class="top plan-sub-top"><button type="button" class="plan-sub-back" data-a="planNavigate" data-v="near" aria-label="Назад к плану">‹</button><h1>'+title+'</h1>'+topBtns()+'</div>';
+  }
+  var head='<div class="top"><h1>План</h1>'+topBtns()+'</div>';
+  if(itab==='inc')return planSubHead('Доходы')+viewIncomesTab(incomeViewMonth||ym);
+  if(itab==='vac')return planSubHead('Отпуска')+viewVacationsTab();
+  if(itab==='payments')return planSubHead('Платежи')+planPayments();
   if(itab==='near')return head+planNearestCard();
-  if(itab==='save')return head+(potConfiguredHasRules()?potConfiguredOverview():rulesCard('pend')+billStashCard()+potPlansCard()+potPayoutOverview()+rulesCard('factOnly')+myPiggiesLink());
-  if(itab==='budget')return head+planBudgetOverview()+climCard()+rareCard;
-  head+=recurFxBanner()+planMonthGrid(ym);
+  if(itab==='save')return planSubHead('Копилки')+(potConfiguredHasRules()?potConfiguredOverview():rulesCard('pend')+billStashCard()+potPlansCard()+potPayoutOverview()+rulesCard('factOnly')+myPiggiesLink());
+  if(itab==='budget')return planSubHead('Дневной бюджет')+planBudgetOverview()+'<section class="card plan-budget-settings"><h2>Настройки</h2><button type="button" class="row plan-timeline-row" data-a="planBudgetJump" data-v="clim"><span class="grow"><b class="t">Лимиты по категориям</b></span><span class="wallet-chevron" aria-hidden="true"></span></button><button type="button" class="row plan-timeline-row" data-a="planBudgetJump" data-v="rare"><span class="grow"><b class="t">Редкие и крупные траты</b></span><span class="wallet-chevron" aria-hidden="true"></span></button></section>'+climCard()+rareCard;
+  head=planSubHead('Календарь')+recurFxBanner()+planMonthGrid(ym);
   {
     var mi=[];recurRows(ym).forEach(function(r){if(!markSkipped('r',r.id,ym))mi.push(['r',r])});incomeRows(ym).forEach(function(r){mi.push(['i',r])});
     var mr=function(x){var f=x[0]==='r'?'rid':'iid';if(doneFor(f,x[1].id,ym))return 2;var d=itemDate(x[0],x[1],ym);return d<=T&&!(S.planFrom&&d<S.planFrom)?0:1};
@@ -9474,7 +9582,7 @@ function planMonthGrid(ym){
   var offset=(first.getDay()+6)%7,days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(function(d){return '<span class="fine">'+d+'</span>'}).join('');
   for(var i=0;i<offset;i++)days+='<span aria-hidden="true"></span>';
   for(var j=1;j<=n;j++){var date=planned(ym,j);days+='<button type="button" data-a="planCalendarDay" data-v="'+date+'" aria-label="'+esc(potLongDate(date))+(markers[date]?', событий: '+markers[date]:'')+'"'+(date===T?' aria-current="date"':'')+'>'+j+(markers[date]?'<span aria-hidden="true">•</span>':'')+'</button>'}
-  return '<section class="card"><div class="row"><h2 class="grow">Календарь</h2>'+planInfoButton('calendar')+'<button type="button" class="btn ghost sm" data-a="planNavigate" data-v="near">К ближайшему</button></div>'+planInfoText('calendar')+
+  return '<section class="card"><div class="row"><h2 class="grow">'+incomeMonthTitle(ym)+'</h2>'+planInfoButton('calendar')+'<button type="button" class="btn ghost sm" data-a="planNavigate" data-v="near">К плану</button></div>'+planInfoText('calendar')+
     '<div class="nav"><button type="button" data-a="planCalendarMonth" data-v="-1" aria-label="Предыдущий месяц">‹</button><b>'+incomeMonthTitle(ym)+'</b><button type="button" data-a="planCalendarMonth" data-v="1" aria-label="Следующий месяц">›</button></div><div class="plan-grid">'+days+'</div></section>';
 }
 function planCalendarDay(date){
@@ -10414,7 +10522,7 @@ function potAccountTopups(a){
   var p=potPlan(a.id),rules=potRuleSummary(a.id),cfg=billStashConfig(S.billStash);
   var calc=cfg&&S.recur.some(function(r){return r.acc===a.id&&cfg.bills.indexOf(r.id)>=0});
   return '<section class="card pot-account-topups"><h2>Откладывать</h2>'+
-    (p?'<p class="fine">'+esc(potPlanText(p))+'</p>':rules||calc?'':'<p class="fine">Пополнение с выплат не настроено.</p>')+
+    (p?'<p class="fine">'+esc(potPlanText(p))+'</p>':rules||calc?'':'<p class="fine">Вручную</p>')+
     (calc?'<button type="button" class="btn ghost" data-a="billStashOpen">Посмотреть расчёт к датам</button>':'')+
     rules+'<button type="button" class="btn ghost" data-a="potWizardMode" data-id="'+esc(a.id)+'" data-v="account">Настроить пополнение</button></section>';
 }
@@ -12126,6 +12234,12 @@ document.addEventListener('click',function(ev){
   else if(a==='planImportDismiss'){planImportDone=null;render()}
   else if(a==='planImportReport'&&planImportDone){sh={};openSheet('<h3>Что осталось без изменений</h3><div class="list">'+planImportDone.details.map(function(line){return '<p class="fine">'+esc(line)+'</p>'}).join('')+'</div><button class="btn ghost" data-a="close">Закрыть</button>')}
   else if(a==='ptab'){if(v==='m')planCalendarMonth=planOverviewMonth||null;itab=v==='p'?'payments':'calendar';window.scrollTo(0,0);render()}
+  else if(a==='planBudgetJump'){
+    uiFold(v,false);render();
+    var jump=document.getElementById(v==='rare'?'':v)||document.querySelector(v==='rare'?'.card .foldhead':'#'+v);
+    if(v==='rare'){var rare=Array.from(document.querySelectorAll('.foldhead')).find(function(el){return /Редкие/.test(el.textContent||'')});if(rare)rare.scrollIntoView({block:'start'})}
+    else if(jump)jump.scrollIntoView({block:'start'});
+  }
   else if(a==='itab'||a==='planNavigate'){
     var eventDate=a==='planNavigate'&&id&&b.dataset.eventDate;
     if(v==='inc'&&eventDate){incMonthDetailSheet(eventDate.slice(0,7),{id:id,date:eventDate});return}

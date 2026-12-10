@@ -120,9 +120,9 @@ test('компактная навигация: главная, экраны, bac
   await page.locator('#tabs >> text=План').click();
   await page.click('[data-a=itab][data-v=save]');
   await expect(page.locator('#acclist')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Мои копилки/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Открыть копилки в Кошельке/ })).toBeVisible();
   await shot(page, '05-plan-saves-link.png');
-  await page.getByRole('button', { name: /Мои копилки/ }).click();
+  await page.getByRole('button', { name: /Открыть копилки в Кошельке/ }).click();
   await expect(page.locator('.ux-wallet-page h3')).toHaveText('Копилки');
   await page.click('[data-a=walletBack]');
 });

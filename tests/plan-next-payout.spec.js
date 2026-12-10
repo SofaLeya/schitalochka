@@ -68,9 +68,9 @@ test('Ближайшее показывает реальные события п
   await expect(page.getByRole('heading',{name:'Позже',exact:true})).toBeVisible();
   await expect(page.locator('[data-plan-date="2028-07-25"]')).toContainText('Реже');
   await menu.getByRole('button',{name:'Копилки'}).click();
-  await expect(page.getByRole('heading',{name:'План пополнений'})).toBeVisible();
-  await expect(page.locator('.pot-payout-overview')).toContainText('Первая выплата');
-  await page.locator('.pot-payout-overview [data-a=potPayoutDetail]').first().click();
+  await expect(page.getByRole('button',{name:/Мои правила/})).toBeVisible();
+  await expect(page.locator('.pot-configured-next')).toContainText('Первая выплата');
+  await page.locator('.pot-configured-next [data-a=potPayoutDetail]').first().click();
   await expect(page.locator('#ov .sheet')).toContainText('Первая копилка');
   await expect(page.locator('#ov .sheet')).toContainText('По правилу');
   await page.locator('#ov .sheet').getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -89,9 +89,10 @@ test('узкий экран: настройки раскладки разнес�
   await run(page,()=>{S.rules=[{id:'one',acc:'a',amt:900,day:10,name:'В резерв'}];S.incomes=[]});
   await plan(page);
   await page.getByRole('button',{name:'Копилки',exact:true}).click();
-  await expect(page.locator('.pot-payout-overview')).toContainText('Нет ожидаемых выплат с суммой');
-  await expect(page.locator('.pot-payout-overview')).not.toContainText(/0\s*₽/);
-  await page.getByRole('button',{name:'Настройки раскладки по выплатам'}).click();
+  await expect(page.locator('.pot-configured-next')).toContainText('Нет ожидаемых выплат с суммой');
+  await expect(page.locator('.pot-configured-next')).not.toContainText(/0\s*₽/);
+  await page.getByRole('button',{name:/Мои правила/}).click();
+  await page.locator('#ov .sheet').getByRole('button',{name:'Все дни выплат'}).click();
   const sheet=page.locator('#ov .sheet');
   await sheet.getByRole('button',{name:/Выплата 10-го/}).click();
   await expect(sheet.getByText('Если пришло больше')).toBeVisible();
@@ -186,13 +187,15 @@ test('месяц и иллюстрированные разделы; текущ�
   await expect(page.getByRole('region',{name:'Ближайшая выплата'})).toContainText(await run(page,()=>potLongDate(incomeMonthOverview('2027-01').next[0].date)));
   await page.getByRole('button',{name:'Предыдущий месяц плана'}).click();
   await expect(page.getByRole('group',{name:'Месяц плана'})).toContainText('Декабрь 2026');
-  for(const [name,heading] of [['Доходы','Доход за месяц на руки'],['Копилки','План пополнений'],['Бюджет','Дневной бюджет'],['Отпуска','Остатки дней']]){
+  for(const [name,heading] of [['Доходы','Доход за месяц на руки'],['Копилки','Ближайшая выплата'],['Бюджет','Дневной бюджет'],['Отпуска','Остатки дней']]){
     await menu.getByRole('button',{name,exact:true}).click();
     await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     if(process.env.PLAN_SCREEN_DIR)await page.screenshot({animations:'disabled',path:process.env.PLAN_SCREEN_DIR+'/'+name+'-390.png'});
   }
   await menu.getByRole('button',{name:'Копилки',exact:true}).click();
+  await page.getByRole('button',{name:/Мои правила/}).click();
+  await page.locator('#ov .sheet').getByRole('button',{name:/Суммы по копилкам/}).click();
   await page.getByRole('button',{name:'Изменить пополнение: Первая копилка'}).click();
   const sheet=page.locator('#ov .sheet');
   await expect(sheet.locator('#pot_manual')).toBeVisible();

@@ -530,7 +530,7 @@ for(const dest of ['rules','bonus']){
       return window.getForecastState();
     });
     await page.evaluate(dest=>window.setForecastDestination(dest),dest);
-    await page.locator('.pot-payout-overview [data-a="potPayoutDetail"]').first().click();
+    await page.locator('.pot-configured-next [data-a="potPayoutDetail"]').first().click();
     const sheet=page.locator('#ov .sheet'), money=sheet.locator('.plan-payout-lines .row strong');
     await expect(sheet).toContainText(/В копилки и на долги1.250/);
     await expect(sheet).toContainText('Останется на жизнь0 ₽');

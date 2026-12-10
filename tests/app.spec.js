@@ -1164,6 +1164,8 @@ test('гибкая раскладка: пришло меньше - суммы п
   await page.reload();
   await page.click('[data-a=tab][data-v=plan]');
   await page.getByRole('group',{name:'Разделы плана'}).getByRole('button',{name:'Копилки',exact:true}).click();
+  const pending=page.locator('.pot-configured-pending:not([open]) summary');
+  if(await pending.count())await pending.click();
   await page.click('[data-a=applyP]');
   await expect(page.locator('#po_inc')).toHaveValue('1600');
   // сразу предлагает уложиться в пришедшее: 1500*0.8=1200, 500*0.8=400
@@ -1203,7 +1205,7 @@ test('гибкая раскладка: пришло меньше - суммы п
   expect(st.entries.filter(e => e.type === 't' && e.to === 'k2')[0].amt).toBe(100);
   expect(st.carry).toEqual([expect.objectContaining({ acc: 'k2', amt: 400 })]);
   // после раскладки можно открыть и поправить: снять галочку у Клоды, поменять сумму, поставить снова
-  await page.locator('[data-a=fold][data-v=donePayouts]').click();
+  await page.locator('.pot-configured-history summary').click();
   await page.click('[data-a=editP]');
   await expect(page.locator('.po_in[data-rule=r2]')).toHaveValue('100');
   await page.locator('.po_in[data-rule=r2] + .po_ck').uncheck();

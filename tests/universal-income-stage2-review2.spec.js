@@ -202,6 +202,8 @@ test('R2-6 real UI E2E: Пришло → Разложить → carry → second
   expect(afterFirst.entries.filter(e => e.type === 'i')[0].amt).toBe(22000);
 
   await page.getByRole('button',{name:'Копилки',exact:true}).click();
+  const pending=page.locator('.pot-configured-pending:not([open]) summary');
+  if(await pending.count())await pending.click();
   await page.click('[data-a=applyP]');
   await expect(page.locator('#po_inc')).toBeVisible();
   await page.fill('#po_inc', '22000');

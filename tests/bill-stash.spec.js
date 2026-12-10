@@ -93,7 +93,9 @@ test('если выбранный платёж со свободных дене�
 
 test('320 px: выбирает платежи и доходы, показывает результат, сохраняет ровно один раз',async({page})=>{
   await page.setViewportSize({width:320,height:680});await example(page);
-  await page.getByRole('button',{name:'Рассчитать пополнения',exact:true}).click();
+  await page.getByRole('button',{name:/Мои правила/}).click();
+  await sheet(page).getByRole('button',{name:'Добавить правило'}).click();
+  await sheet(page).getByRole('button',{name:/Рассчитать к дате платежа/}).click();
   await sheet(page).getByRole('checkbox',{name:/Почта/}).check();
   await sheet(page).getByRole('button',{name:'Дальше',exact:true}).click();
   await sheet(page).getByRole('checkbox',{name:'Другой доход'}).uncheck();
@@ -108,7 +110,8 @@ test('320 px: выбирает платежи и доходы, показыва�
     S.accounts.length,S.entries.length,S.recur.length,S.recur.find(b=>b.id==='notyet').acc, S.billStash.sources, S.rules[0].amt,
     potUpcoming().stash.total,plannedItems(T,42).filter(x=>x.pot).reduce((n,x)=>n+x.amt,0)
   ])).toEqual([4,0,3,expect.any(String),['one','two'],300,50000,500]);
-  await page.getByRole('button',{name:'Посмотреть и изменить план'}).click();
+  await page.getByRole('button',{name:/Мои правила/}).click();
+  await sheet(page).getByRole('button',{name:/Расчёт к датам платежей/}).click();
   await sheet(page).getByRole('button',{name:'Дальше',exact:true}).click();
   await sheet(page).getByRole('button',{name:'Рассчитать',exact:true}).click();
   await expect(sheet(page)).not.toContainText('Новые копилки');

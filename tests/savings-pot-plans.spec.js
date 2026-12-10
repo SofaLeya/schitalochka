@@ -145,6 +145,21 @@ async function showPots(page){
   });
   await page.locator('.ux-plan-nav').getByRole('button',{name:'Копилки',exact:true}).click();
 }
+async function configuredRules(page){
+  await page.getByRole('button',{name:/Мои правила/}).click();
+  return page.locator('#ov .sheet');
+}
+async function configuredAmounts(page){
+  const sheet=await configuredRules(page);
+  await sheet.getByRole('button',{name:/Суммы по копилкам/}).click();
+  return sheet.locator('.pot-plans');
+}
+async function configuredAdd(page,label){
+  const sheet=await configuredRules(page);
+  await sheet.getByRole('button',{name:'Добавить правило'}).click();
+  if(label)await sheet.getByRole('button',{name:label}).click();
+  return sheet;
+}
 test('копилки без нового плана не растягивают экран, но доступны в выборе и ручных правилах',async({page})=>{
   await page.setViewportSize({width:320,height:680});await open(page);
   await run(page,()=>{
@@ -152,16 +167,16 @@ test('копилки без нового плана не растягивают 
     S.rules=[{id:'old',acc:'a',amt:900,day:10,name:'Старое'}];
   });
   await showPots(page);
-  const card=page.locator('.pot-plans');
-  await expect(card.getByRole('heading',{name:'План пополнений'})).toBeVisible();
+  const card=await configuredAmounts(page);
+  await expect(page.locator('#ov .sheet').getByRole('heading',{name:'Суммы по копилкам'})).toBeVisible();
   await expect(card.locator('[data-pot-overview]')).toHaveCount(1);
   await expect(card.locator('[data-pot-overview]')).toContainText('10-го:');
   await expect(card.getByText('Резерв 19')).toHaveCount(0);
   await expect(page.locator('.pot-advanced')).toHaveCount(0);
-  const add=card.getByRole('button',{name:'Настроить пополнение'});
-  expect((await add.boundingBox()).height).toBeGreaterThan(36);
-  await add.click();
+  await page.locator('#ov .sheet').getByRole('button',{name:'Назад к моим правилам'}).click();
   const sheet=page.locator('#ov .sheet');
+  await sheet.getByRole('button',{name:'Добавить правило'}).click();
+  await sheet.getByRole('button',{name:/Другие способы/}).click();
   await expect(sheet.getByText('Какую копилку пополнять?')).toBeVisible();
   await expect(sheet.locator('[data-a="potWizardMode"]')).toHaveCount(22);
   await sheet.getByRole('button',{name:/Первая копилка Действующие правила/}).click();
@@ -170,29 +185,29 @@ test('копилки без нового плана не растягивают 
   await sheet.locator('form').getByRole('button',{name:'Назад',exact:true}).click();
   await sheet.getByRole('button',{name:'Назад',exact:true}).click();
   await sheet.getByRole('button',{name:'Закрыть',exact:true}).click();
-  await page.getByRole('button',{name:'Настройки раскладки по выплатам'}).click();
+  await (await configuredRules(page)).getByRole('button',{name:'Все дни выплат'}).click();
   await expect(sheet.getByRole('heading',{name:'Настройки раскладки'})).toBeVisible();
   await expect(sheet.getByRole('button',{name:/Выплата 10-го/})).toBeVisible();
   await expect(sheet.getByText('Если пришло меньше')).toHaveCount(0);
   expect(await run(page,()=>S.rules.map(x=>x.id))).toEqual(['old']);
 });
 
-test('кнопка добавления выше действующих планов; их можно редактировать',async({page})=>{
+test('действующие планы видны отдельно от добавления; их можно редактировать',async({page})=>{
   await page.setViewportSize({width:390,height:780});await open(page);
   await run(page,()=>{S.potPlans.a={kind:'month',amt:20000,since:T}});
   await showPots(page);
-  const card=page.locator('.pot-plans'),active=card.locator('[data-pot-overview]');
+  const card=await configuredAmounts(page),active=card.locator('[data-pot-overview]');
   await expect(active).toHaveCount(1);
   await expect(active).toContainText('Первая копилка');
   await expect(active).toContainText('со всех выплат');
-  expect((await card.getByRole('button',{name:'Настроить пополнение'}).boundingBox()).y).toBeLessThan((await active.boundingBox()).y);
+  await expect(card.getByRole('button',{name:'Настроить пополнение'})).toHaveCount(0);
   await active.getByRole('button',{name:/Изменить пополнение/}).click();
   await expect(page.locator('#pot_amt')).toHaveValue('20000');
   const sheet=page.locator('#ov .sheet');
   await sheet.getByRole('button',{name:'Сменить способ',exact:true}).click();
   await sheet.getByRole('button',{name:'Назад',exact:true}).click();
   await expect(sheet).not.toBeVisible();
-  await card.getByRole('button',{name:'Настроить пополнение'}).click();
+  await configuredAdd(page,/Другие способы/);
   await expect(page.locator('#ov .sheet [data-a="potWizardMode"]')).toHaveCount(2);
   await expect(page.locator('#ov .sheet [data-id="b"][data-a="potWizardMode"]')).toContainText('Вторая копилка');
   expect(await page.locator('#ov .sheet').evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
@@ -205,9 +220,11 @@ test('если все копилки настроены, настройки ос
     S.potPlans.b={kind:'month',amt:1500,since:T};
   });
   await showPots(page);
-  const card=page.locator('.pot-plans');
+  const card=await configuredAmounts(page);
   await expect(card.locator('[data-pot-overview]')).toHaveCount(2);
-  await expect(card.locator('[data-a="potWizardPick"]')).toHaveCount(1);
+  const sheet=page.locator('#ov .sheet');
+  await sheet.getByRole('button',{name:'Назад к моим правилам'}).click();
+  await expect(sheet.getByRole('button',{name:'Добавить правило'})).toBeVisible();
 });
 
 test('настройки выплаты открываются отдельно и не меняют правила при просмотре',async({page})=>{
@@ -222,7 +239,7 @@ test('настройки выплаты открываются отдельно 
   const state=()=>run(page,()=>JSON.stringify([S.rules,S.entries,S.payoutPrefs,S.potPlans]));
   const before=await state();
   await showPots(page);
-  await page.getByRole('button',{name:'Настройки раскладки по выплатам'}).click();
+  await (await configuredRules(page)).getByRole('button',{name:'Все дни выплат'}).click();
   const sheet=page.locator('#ov .sheet');
   await sheet.getByRole('button',{name:/Выплата 1-го/}).click();
   await expect(sheet.getByText('Если пришло больше',{exact:true})).toBeVisible();
@@ -382,7 +399,7 @@ test('из того же мастера можно сохранить месяч
   await expect(page.getByRole('heading',{name:'Какую копилку пополнять?'})).toBeVisible();
 });
 
-test('главный экран: ручные правила и цели рядом, редактирование в один тап, по выплатам общий прогноз',async({page})=>{
+test('Мои правила: ручные правила и цели рядом; по выплатам доступен общий прогноз',async({page})=>{
   await page.setViewportSize({width:320,height:680});await open(page);
   await run(page,()=>{
     S.rules=[{id:'one',acc:'a',amt:950,day:10,name:'Аванс'},{id:'two',acc:'a',amt:1200,day:20,name:'Остаток'},
@@ -393,26 +410,29 @@ test('главный экран: ручные правила и цели ряд�
   const read=()=>run(page,()=>[S.rules.map(r=>[r.id,r.amt]),JSON.stringify(S.potPlans),S.entries.length]);
   const before=await read();
   await showPots(page);
+  await configuredAmounts(page);
   const a=page.locator('[data-pot-overview="a"]'),b=page.locator('[data-pot-overview="b"]');
   await expect(page.locator('[data-pot-overview]')).toHaveCount(2);
   await expect(a).toContainText(/10-го: 950/);await expect(a).toContainText(/20-го: 1.200/);
   await expect(b).toContainText(/3.000.*в месяц/);await expect(b).not.toContainText(/7.777/);
   await expect(b).toContainText(/Ближайшее пополнение:.*1.500/);
-  const forecast=page.locator('.pot-payout-overview');
-  await expect(forecast.getByRole('heading',{name:'Будущие пополнения'})).toBeVisible();
-  const upcoming=forecast.locator('[data-a=potPayoutDetail]').first();
-  await expect(upcoming).toContainText(/2.450/);
-  await upcoming.click();
+  await page.locator('#ov .sheet').getByRole('button',{name:'Назад к моим правилам'}).click();
+  await page.locator('#ov .sheet').getByRole('button',{name:'Закрыть',exact:true}).click();
+  const forecast=page.getByRole('region',{name:'Ближайшая выплата'});
+  await expect(forecast).toContainText(/2.450/);
+  await forecast.getByRole('button',{name:'Посмотреть раскладку'}).click();
   const detail=page.locator('#ov .sheet');
   await expect(detail.locator('dd').last()).toHaveText(/19.550/);
   await detail.getByRole('button',{name:'Закрыть',exact:true}).click();
   expect(await read()).toEqual(before);
+  await configuredAmounts(page);
   await a.getByRole('button',{name:/Изменить пополнение/}).click();
   await expect(page.getByLabel('Сколько отложить').first()).toHaveValue('950');
   await page.getByLabel('Сколько отложить').first().fill('1000');
   await page.getByRole('button',{name:'Посмотреть итог'}).click();
   expect(await read()).toEqual(before);
   await page.getByRole('button',{name:'Сохранить пополнение'}).click();
+  await configuredAmounts(page);
   await expect(a).toContainText(/10-го: 1.000/);
   expect(await read()).toEqual([[['one',1000],['two',1200],['old-b',7777]],before[1],0]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
@@ -422,9 +442,9 @@ test('прогноз по выплатам доступен с ручными п
   await open(page);
   await run(page,()=>{S.rules=[{id:'one',acc:'a',amt:500,day:10,name:'С выплаты'}]});
   await showPots(page);
-  const upcoming=page.locator('.pot-payout-overview [data-a=potPayoutDetail]').first();
+  const upcoming=page.getByRole('region',{name:'Ближайшая выплата'});
   await expect(upcoming).toContainText(/500/);
-  await upcoming.click();
+  await upcoming.getByRole('button',{name:'Посмотреть раскладку'}).click();
   await expect(page.locator('#ov .sheet dd').last()).toHaveText(/21.500/);
 });
 
@@ -435,6 +455,7 @@ test('предпросмотр ручного правила предупреж�
     S.recur=[{id:'r',name:'Обязательный платеж',amt:500,every:1,day:15,acc:'m'}];
   });
   await showPots(page);
+  await configuredAmounts(page);
   await page.locator('[data-pot-overview="a"]').getByRole('button',{name:/Изменить пополнение/}).click();
   await page.getByLabel('Сколько отложить').fill('20500');
   await page.getByRole('button',{name:'Посмотреть итог'}).click();
@@ -545,4 +566,50 @@ test('редактирование суммы существующего пла�
   await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
   await page.getByRole('button',{name:/^Сохранить (план|как есть)$/}).click();
   expect(await run(page,()=>potPlan('a'))).toMatchObject({freq:'1m',due:'2026-12-31',amt:1270});
+});
+
+test('новый вид только с правилами: история свёрнута, первая настройка без изменений',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{
+    T='2026-12-11';S.planFrom='2026-11-01';
+    S.rules=[{id:'retired',acc:'b',amt:300,day:10,retiredAt:T}];
+  });
+  await showPots(page);
+  await expect(page.getByRole('heading',{name:'План пополнений'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Рассчитать пополнения',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Мои правила/})).toHaveCount(0);
+  await run(page,()=>{
+    S.incomes.push({id:'extra-income',name:'Основной доход',day:15,amt:17000,acc:'m'});
+    S.rules=[{id:'done',acc:'a',amt:900,day:10},{id:'r2',acc:'b',amt:600,day:20},{id:'r3',acc:'a',amt:4000,day:15}];
+    S.payoutPrefs={'day:20':{mode:'all'}};
+    S.entries=[{id:'paid',type:'t',amt:900,date:'2026-12-10',payYm:'2026-12',rule:'done',from:'m',to:'a'}];
+    render();
+  });
+  const before=await run(page,()=>JSON.stringify([S.rules,S.entries,S.payoutPrefs,S.recur,S.potPlans]));
+  await expect(page.getByRole('region',{name:'Ближайшая выплата'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Рассчитать пополнения',exact:true})).toHaveCount(0);
+  const pending=page.locator('.pot-configured-pending');
+  await expect(pending.getByRole('button',{name:'Разложить',exact:true}).first()).not.toBeVisible();
+  await pending.locator('summary').click();
+  await expect(pending.getByRole('button',{name:'Разложить',exact:true}).first()).toBeVisible();
+  await pending.locator('summary').click();
+  const hist=page.locator('.pot-configured-history');
+  await expect(hist.getByRole('button',{name:'Изменить эту выплату'})).not.toBeVisible();
+  await hist.locator('summary').click();
+  await expect(hist.getByRole('button',{name:'Изменить эту выплату'})).toBeVisible();
+  await hist.locator('summary').click();
+  if(process.env.POTS_SCREEN_DIR){
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await page.screenshot({path:process.env.POTS_SCREEN_DIR+'/01-kopilki.png',animations:'disabled'});
+  }
+  const sheet=await configuredRules(page);
+  await expect(sheet).toContainText('Всё в копилки');
+  if(process.env.POTS_SCREEN_DIR)await page.screenshot({path:process.env.POTS_SCREEN_DIR+'/02-moi-pravila.png',animations:'disabled'});
+  await sheet.getByRole('button',{name:'Добавить правило'}).click();
+  if(process.env.POTS_SCREEN_DIR)await page.screenshot({path:process.env.POTS_SCREEN_DIR+'/03-kak-otkladyvat.png',animations:'disabled'});
+  await sheet.getByRole('button',{name:/Указать сумму самой/}).click();
+  await sheet.getByRole('button',{name:/Первая копилка/}).click();
+  await expect(sheet.getByLabel('Сколько отложить').first()).toHaveValue('900');
+  expect(await sheet.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+  expect(await run(page,()=>JSON.stringify([S.rules,S.entries,S.payoutPrefs,S.recur,S.potPlans]))).toBe(before);
 });

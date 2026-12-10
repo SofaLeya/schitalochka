@@ -289,6 +289,8 @@ test('stage2 UI sheet: applyP creates carry with toPayKey', async ({ page }) => 
   await page.reload();
   await page.click('[data-a=tab][data-v=plan]');
   await page.getByRole('button',{name:'Копилки',exact:true}).click();
+  const pending=page.locator('.pot-configured-pending:not([open]) summary');
+  if(await pending.count())await pending.click();
   await page.click('[data-a=applyP]');
   await expect(page.locator('#po_inc')).toHaveValue('1600');
   await page.locator('#po_short').selectOption('carryNext');

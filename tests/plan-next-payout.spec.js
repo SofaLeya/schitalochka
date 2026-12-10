@@ -252,6 +252,7 @@ test('подсказки «i» раскрываются по месту, а сс
   const menu=page.getByRole('group',{name:'Разделы плана'});
   async function checkTip(scope,title,text){
     const button=scope.getByRole('button',{name:'Подсказка: '+title,exact:true});
+    expect(await button.evaluate(e=>e.offsetWidth>=44&&e.offsetHeight>=44)).toBe(true);
     const id=await button.getAttribute('aria-controls'),panel=page.locator('#'+id);
     await expect(button).toHaveAttribute('aria-expanded','false');
     await expect(panel).toBeHidden();

@@ -32,8 +32,14 @@ async function example(page){
   });
 }
 
+async function openLinkedAmounts(page){
+  await page.getByRole('button',{name:/Мои правила/}).click();
+  await sheet(page).getByRole('button',{name:/Суммы по копилкам/}).click();
+}
+
 test('карточка показывает только связанные оплаты, месяцы вперёд и план пополнений',async({page})=>{
   await page.setViewportSize({width:320,height:680});await example(page);
+  await openLinkedAmounts(page);
   await expect(page.locator('[data-pot-overview=s]')).toContainText('Интернет · 6 января 2027');
   await page.getByRole('button',{name:'Платежи из копилки Сервисы'}).click();
   const payments=sheet(page).getByRole('region',{name:'Платить',exact:true});
@@ -61,6 +67,7 @@ test('пропуск или досрочная оплата не остаютс�
 
 test('из копилки можно править общий платёж и добавить новый на этот счёт',async({page})=>{
   await example(page);
+  await openLinkedAmounts(page);
   await page.getByRole('button',{name:'Платежи из копилки Сервисы'}).click();
   await sheet(page).getByRole('button',{name:/Хранилище.*руб|Хранилище.*2027/}).click();
   await expect(sheet(page).locator('#p_acc')).toHaveValue('s');

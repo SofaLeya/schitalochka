@@ -218,8 +218,9 @@ test('A78-6: годовой прогноз скрыт, расчёты по по�
   await expect(page.getByRole('heading', { name: 'Доходы' })).toBeVisible();
   await expect(page.locator('[data-a=yearForecast]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Назад к плану' }).click();
-  await page.locator('details.plan-more').evaluate(el => { el.open = true; });
-  await page.locator('[data-a=itab][data-v=vac]').click();
+  await page.locator('details.plan-more summary').click();
+  await expect(page.locator('details.plan-more')).toHaveAttribute('open', '');
+  await page.getByRole('button', { name: 'Отпуска', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Отпуска' })).toBeVisible();
   await expect(page.locator('[data-a=yearForecast]')).toHaveCount(0);
   expect(r.without.vacPay).toBe(0);

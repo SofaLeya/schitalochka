@@ -1530,6 +1530,14 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
   .mico{width:32px;height:32px}
 }
 
+.plan-context-head.row{padding-block:0;gap:6px;min-width:0}
+.plan-context-head .grow{min-width:0}
+.plan-context-head h2,.plan-context-head h3{margin-block:0}
+.plan-context-control{display:inline-flex;flex:none;align-items:center;justify-content:center;min-width:38px;min-height:38px}
+.plan-context-control .ibtn::after{inset:-8px}
+.plan-context-control .ibtn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.plan-context-control+.btn{flex:none}
+.ux-sheet-head .plan-context-control{margin-inline-start:auto}
 .pot-configured-heading{margin:8px 0;font-size:19px}
 .pot-configured-next{background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 15%,var(--surface)),var(--surface) 72%)}
 .pot-configured-next .row{padding-block:3px}.pot-configured-next .s{display:block}
@@ -5784,8 +5792,28 @@ function payDays(){
   var l=Array.isArray(S.payDays)?S.payDays:[]; // только те дни, что человек задал сам в настройках
   return l.map(function(d){return Math.round(+d)}).filter(function(d,i,a){return d>=1&&d<=31&&a.indexOf(d)===i}).sort(function(a,b){return a-b})}
 /* подсказки под кнопкой «i»: необязательные пояснения прячем, по нажатию показываем */
-function tipBtn(id){return '<button type="button" class="ibtn" data-a="tip" data-v="'+id+'" aria-label="Подсказка" aria-expanded="false">i</button>'}
+function tipBtn(id,label){return '<button type="button" class="ibtn" data-a="tip" data-v="'+id+'" aria-label="'+esc(label||'Подсказка')+'" aria-controls="tip_'+id+'" aria-expanded="false">i</button>'}
 function tipBox(id,html){return '<div class="tipbox fine" id="tip_'+id+'" hidden>'+html+'</div>'}
+var PLAN_CONTEXT_HELP={
+  near:['План по выплатам','Здесь видно, что ждём и что нужно сделать скоро. «Календарь» показывает те же события по дням.'],
+  calendar:['Календарь','Точки отмечают выплаты, платежи и пополнения копилок. Нажми на день, чтобы увидеть его события.'],
+  income:['Доходы','Здесь задаются суммы и даты поступлений. «Пришло» отмечает, что деньги уже получены; прогноз сам их не записывает.'],
+  bills:['Платежи','Это даты списаний, а не даты пополнения копилок. В платеже можно указать сумму, повтор и счёт или копилку, откуда будешь платить.'],
+  pots:['Копилки в Плане','Здесь настраивается, сколько откладывать с будущих выплат. Чтобы завести копилку или пополнить её вручную, открой копилки в Кошельке.'],
+  payout:['Раскладка выплаты','«Останется с выплаты» — только остаток этой получки, не весь твой баланс. Пока выплата будущая, деньги никуда не переводятся.'],
+  rules:['Мои правила','Эти настройки действуют на будущие выплаты. В «Уже разложено» можно поправить конкретную выплату, не меняя правила.'],
+  amounts:['Суммы по копилкам','Здесь можно изменить, сколько откладывать и с какого числа. «Платежи из копилки» показывают, когда деньги будут нужны.'],
+  add:['Как откладывать','Если знаешь сумму с получки, укажи её сама. Если знаешь дату оплаты, приложение рассчитает, сколько отложить дополнительно к текущим правилам.'],
+  stats:['Сводка пополнений','Сравниваем, сколько отложено, с планом пополнений. Это не проверка, хватит ли денег на ближайшее списание.'],
+  wallet:['Копилки в Кошельке','«＋ Копилка» создаёт копилку, а «Отложить» пополняет её вручную. Правило не обязательно. Отложенные деньги не входят в «Свободные деньги».'],
+  vac:['Отпуска','Остаток дней считается отдельно по каждому работодателю. Черновик можно примерить: выплаты в плане меняются только после добавления отпуска в план.'],
+  budget:['Дневной бюджет','Это ориентир на траты в день. Ниже видно, какие доходы, платежи и пополнения учтены в плане на месяц.']
+};
+function planInfoButton(key,suffix){return '<span class="plan-context-control">'+tipBtn('ctx_'+key+(suffix||''),'Подсказка: '+PLAN_CONTEXT_HELP[key][0])+'</span>'}
+function planInfoText(key,suffix){return tipBox('ctx_'+key+(suffix||''),esc(PLAN_CONTEXT_HELP[key][1]))}
+function planInfoHeading(key,html,suffix){
+  return '<div class="row plan-context-head"><div class="grow">'+html+'</div>'+planInfoButton(key,suffix)+'</div>'+planInfoText(key,suffix);
+}
 /* производственный календарь РФ: выходные и праздники (с переносами) на 2026 и 2027 годы; для остальных лет - общие правила */
 var RUCAL={
  2026:{off:['01-01..01-11','02-21..02-23','03-07..03-09','05-01..05-03','05-09..05-11','06-12..06-14','11-04','12-31'],work:[]},
@@ -6210,7 +6238,7 @@ function walletNavCard(){
     walletNavRow('debt',MagI('debts'),'Долги',sumAccBal(debtFunds()))+
     '</div>'}
 function myPiggiesLink(){
-  return '<div class="card" style="padding:10px 14px"><button type="button" class="ux-wallet-link" data-a="walletPage" data-v="save"><span class="grow"><span class="t">'+MagI('piggy')+'<span>Мои копилки</span></span><span class="fine" style="display:block">остатки, цели и действия</span></span><span class="ux-wallet-end"><span class="amt">'+money(sumAccBal(saveFunds()))+'</span><span class="ux-wallet-chev" aria-hidden="true">›</span></span></button></div>'}
+  return '<div class="card" style="padding:10px 14px"><button type="button" class="ux-wallet-link" data-a="walletPage" data-v="save"><span class="grow"><span class="t">'+MagI('piggy')+'<span>Открыть копилки в Кошельке</span></span><span class="fine" style="display:block">Создать, пополнить или посмотреть остаток</span></span><span class="ux-wallet-end"><span class="amt">'+money(sumAccBal(saveFunds()))+'</span><span class="ux-wallet-chev" aria-hidden="true">›</span></span></button></div>'}
 function cardsPageBody(){
   var cs=reserveCards(),tot=sumAccBal(cs);
   var list=cs.length?'<div class="list">'+cs.map(cardAccRow).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет отдельных карт. Добавь запасной счёт или карту другого банка.</p>';
@@ -6220,8 +6248,7 @@ function cardsPageBody(){
 function savePageBody(){
   var funds=saveFunds(),fs=sumAccBal(funds);
   var list=funds.length?'<div class="list" id="acclist">'+funds.map(function(a){return fundAccRow(a,funds.length>1)}).join('')+'</div>'+(funds.length>1?'<p class="fine" style="margin:0">Порядок меняется: потяни за ⠿</p>':''):'<p class="fine" style="margin:0">Копилок пока нет. Заведи, например, «Отпуск», «Подушка» или «Подарки».</p>';
-  return '<p class="fine" style="margin:0">Отложенное на цели. В «Свободные деньги» не входит.</p>'+
-    '<div class="ux-wallet-sum">'+money(fs)+'</div>'+
+  return '<div class="ux-wallet-sum">'+money(fs)+'</div>'+
     '<div class="btns ux-wallet-actions"><button type="button" class="btn ghost sm" data-a="newDeposit">Отложить</button><button type="button" class="btn ghost sm" data-a="newWithdraw">Достать</button><button type="button" class="btn ghost sm" data-a="newAcc">＋ Копилка</button></div>'+list}
 function debtPageBody(){
   var debts=debtFunds(),ds=sumAccBal(debts);
@@ -6234,7 +6261,7 @@ function walletPageSheet(){
   if(!NAV.walletPage)return;
   if(NAV.walletChild){var d=NAV.walletDepth||1;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletNest=false;if(d>0)navBack(d)}
   openSheet('<header class="ux-sheet-head"><button type="button" data-a="walletBack" aria-label="Назад">‹</button><h3>'+
-    esc(walletPageTitle(NAV.walletPage))+'</h3></header><div class="f" style="gap:10px">'+walletPageBody(NAV.walletPage)+'</div>','ux-wallet-page')}
+    esc(walletPageTitle(NAV.walletPage))+'</h3>'+(NAV.walletPage==='save'?planInfoButton('wallet'):'')+'</header><div class="f" style="gap:10px">'+(NAV.walletPage==='save'?planInfoText('wallet'):'')+walletPageBody(NAV.walletPage)+'</div>','ux-wallet-page')}
 function openWalletPage(id){
   if(id!=='cards'&&id!=='save'&&id!=='debt')return;
   NAV.walletPage=id;NAV.walletChild=false;NAV.walletDepth=0;NAV.walletReturn=null;NAV.walletNest=false;sh={};walletPageSheet()}
@@ -8050,7 +8077,7 @@ function potPlansCard(configured){
       '</div></div>';
   }).join('');
   if(configured)return '<div class="pot-plans">'+(rows?'<div class="list">'+rows+'</div>':'<p class="fine">Нет заданных сумм по копилкам.</p>')+'</div>';
-  return '<section class="card pot-plans plan-hero">'+planSectionHead('piggy','План пополнений')+
+  return '<section class="card pot-plans plan-hero">'+planSectionHead('piggy','План пополнений','pots')+
     (!rows?'<p class="fine">Выбери копилку и задай сумму с каждой выплаты или цель. Приложение покажет, что получится, до сохранения.</p>':'')+
     (!pots.length?'<button type="button" class="btn" data-a="newAcc" data-k="save">Создать копилку</button>':
       '<button type="button" class="btn" data-a="potWizardPick">Настроить пополнение</button>')+
@@ -8079,7 +8106,7 @@ function potConfiguredModes(forecast){
 }
 function potConfiguredOverview(){
   var forecast=potConfiguredRows(),first=forecast[0],modes=potConfiguredModes(forecast),records=rulesCard('configured');
-  var next='<section class="card plan-hero pot-configured-next" aria-label="Ближайшая выплата">'+planSectionHead('income','Ближайшая выплата')+
+  var next='<section class="card plan-hero pot-configured-next" aria-label="Ближайшая выплата">'+planSectionHead('income','Ближайшая выплата','payout')+
     (first?'<div class="row"><div class="grow"><b class="t">'+esc(first.name)+'</b><span class="s">'+esc(potLongDate(first.date))+'</span></div></div>'+
       '<div class="pot-configured-figures"><div><span>В копилки и на долги</span><strong>'+money(planPotPayoutAmount(first)/100)+'</strong></div>'+
       '<div><span>Останется с выплаты</span><strong>'+money((first.pref.mode==='all'?0:first.room)/100)+'</strong></div></div>'+
@@ -8091,14 +8118,14 @@ function potConfiguredOverview(){
     '<span class="grow"><b class="t">Мои правила</b><span class="s">Уже настроены · посмотреть и изменить</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
     modes.slice(0,2).map(function(g){return '<div class="fine pot-configured-mode"><b>'+esc(g.label)+'</b> · '+esc(g.mode)+'</div>'}).join('')+'</section>';
   var extras=rulesCard('factOnly');
-  return '<div class="pot-configured"><h2 class="pot-configured-heading">Копилки</h2>'+records.pending+next+rules+records.history+
+  return '<div class="pot-configured">'+planInfoHeading('pots','<h2 class="pot-configured-heading">Копилки</h2>')+records.pending+next+rules+records.history+
     '<button class="btn ghost sm" data-a="potConfiguredFuture">Все будущие пополнения</button>'+
-    (extras?'<details class="fold pot-configured-stats"><summary>Сводка пополнений</summary><p class="fine">Здесь сравниваем пополнения с планом, а не проверяем, хватит ли денег на ближайший платёж.</p>'+extras+'</details>':'')+myPiggiesLink()+'</div>';
+    (extras?'<details class="fold pot-configured-stats"><summary>Сводка пополнений</summary>'+planInfoHeading('stats','<span class="fine">Как читать сводку</span>')+extras+'</details>':'')+myPiggiesLink()+'</div>';
 }
 function potConfiguredRulesSheet(){
   sh={potConfiguredRules:true};
   var modes=potConfiguredModes(potConfiguredRows()),calc=!!billStashConfig(S.billStash);
-  openSheet('<h3>Мои правила</h3><p class="fine">Что приложение предлагает отложить с будущих выплат.</p>'+
+  openSheet(planInfoHeading('rules','<h3>Мои правила</h3>')+
     (modes.length?'<div class="list">'+modes.map(function(g){return '<button class="row plan-timeline-row" data-a="potPayoutSettings" data-id="'+g.day+'"><span class="grow"><b class="t">'+esc(g.label)+'</b><span class="s">'+g.day+'-го · '+esc(g.mode)+'</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>'}).join('')+'</div>':'')+
     '<button class="row plan-timeline-row" data-a="potConfiguredAmounts"><span class="grow"><b class="t">Суммы по копилкам</b><span class="s">Посмотреть и изменить отдельные суммы и цели</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
     (calc?'<button class="row plan-timeline-row" data-a="billStashOpen"><span class="grow"><b class="t">Расчёт к датам платежей</b><span class="s">Уже настроен · посмотреть и изменить</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>':'')+
@@ -8106,11 +8133,11 @@ function potConfiguredRulesSheet(){
 }
 function potConfiguredAmountsSheet(){
   sh={potConfiguredAmounts:true};
-  openSheet('<h3>Суммы по копилкам</h3>'+potPlansCard(true)+'<button class="btn ghost" data-a="potConfiguredRules">Назад к моим правилам</button>');
+  openSheet(planInfoHeading('amounts','<h3>Суммы по копилкам</h3>')+potPlansCard(true)+'<button class="btn ghost" data-a="potConfiguredRules">Назад к моим правилам</button>');
 }
 function potConfiguredAddSheet(){
   sh={potConfiguredAdd:true};
-  openSheet('<h3>Как откладывать?</h3><p class="fine">Изменения вступят в силу только после сохранения.</p>'+
+  openSheet(planInfoHeading('add','<h3>Как откладывать?</h3>')+'<p class="fine">Изменения вступят в силу только после сохранения.</p>'+
     '<button class="row pot-plan-row pot-mode-card" data-a="potWizardPick" data-v="manual"><span class="grow"><b class="t">Указать сумму самой</b><span class="s">Например, 2 000 ₽ с каждой зарплаты</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
     '<button class="row pot-plan-row pot-mode-card" data-a="billStashOpen"><span class="grow"><b class="t">Рассчитать к дате платежа</b><span class="s">Учтём текущие правила и покажем, сколько отложить дополнительно</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
     '<button class="row plan-timeline-row" data-a="potWizardPick"><span class="grow">Другие способы: цель или сумма в месяц</span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
@@ -8146,7 +8173,7 @@ function potPayoutDetail(key,date){
   if(!r)return;
   sh={potPayoutDetail:true,id:key};
   var all=r.pref.mode==='all',lines=planPayoutItemLines(r);
-  openSheet('<h3>'+esc(r.name)+'</h3><p class="fine">'+esc(potLongDate(r.date)+(r.nominal&&r.nominal!==r.date?' · перенесено с '+dlabel(r.nominal):''))+'</p>'+
+  openSheet(planInfoHeading('payout','<h3>'+esc(r.name)+'</h3>','_detail')+'<p class="fine">'+esc(potLongDate(r.date)+(r.nominal&&r.nominal!==r.date?' · перенесено с '+dlabel(r.nominal):''))+'</p>'+
     planSummaryRows(r)+(all?'<p class="fine">Выбран режим «Всё в копилки».</p>':'')+
     (lines.length?'<div class="list plan-payout-lines">'+lines.join('')+'</div>':'')+
     (r.shortCents?'<p class="note warn">На пополнения не хватит '+money(r.shortCents/100)+'.</p>':'')+
@@ -8737,7 +8764,7 @@ function viewIncomesTab(ym){
     ?incomeEarlyLabel(early[0].period,early.length)+' · '+incomeViewMoney(early.reduce(function(sum,row){return sum+row.amount},0))
     :'Включены досрочные выплаты';
   var summary='<section class="card hero income-hero plan-hero" aria-labelledby="income-month-label">'+
-    '<h2 class="lbl" id="income-month-label">Доход за месяц на руки</h2>'+
+    planInfoHeading('income','<h2 class="lbl" id="income-month-label">Доход за месяц на руки</h2>')+
     '<strong class="big income-month-total">'+incomeViewMoney(total)+'</strong>'+
     '<div class="income-split" aria-label="Выплаты за месяц">'+
       '<div><span>Уже получено</span><strong>'+incomeViewMoney(month.received)+'</strong></div>'+
@@ -9169,7 +9196,7 @@ function viewVacationsTab(){
   if(summary)summary='<div class="vac-summary">'+summary+'</div>';
   return '<div class="vac-page"><div class="btns"><button type="button" class="btn" data-a="vacAdd">Добавить отпуск</button>'+
     '<button type="button" class="btn ghost" data-a="vacPick">Подобрать даты</button></div>'+
-    '<section class="card plan-hero">'+planSectionHead('vacation','Остатки дней')+vacYearSegHtml(year,'vacYear')+bal+'</section>'+
+    '<section class="card plan-hero">'+planSectionHead('vacation','Остатки дней','vac')+vacYearSegHtml(year,'vacYear')+bal+'</section>'+
     '<section class="card">'+planSectionHead('calendar','Периоды отдыха')+list+summary+'</section></div>';
 }
 var planImportDone=null;
@@ -9215,7 +9242,7 @@ function planPayments(){
     return date?{date:date,r:r,ym:date.slice(0,7)}:null;
   }).filter(Boolean).sort(function(a,b){return a.date.localeCompare(b.date)});
   var long=later.filter(function(o){return !near.has(o.r.id)}),phase=planNamedPhases(),undated=phase&&phase.undated||[];
-  return recurFxBanner()+'<section class="card plan-bills">'+planSectionHead('payments','К оплате')+'<p class="fine">По '+esc(potLongDate(end))+'. Неотмеченные за прошлый месяц тоже здесь.</p>'+
+  return recurFxBanner()+'<section class="card plan-bills">'+planSectionHead('payments','К оплате','bills')+'<p class="fine">По '+esc(potLongDate(end))+'. Неотмеченные за прошлый месяц тоже здесь.</p>'+
     (late.length?'<h3 class="plan-due-late">Просрочено · '+late.length+'</h3>'+late.map(function(o){return planBillRow(o,false)}).join(''):'')+
     (today.length?'<h3>Сегодня</h3>'+today.map(function(o){return planBillRow(o,false)}).join(''):'')+
     (future.length?'<h3>Предстоит</h3>'+future.map(function(o){return planBillRow(o,false)}).join(''):!today.length&&!late.length?'<p class="fine">До этой даты неоплаченных платежей нет.</p>':'')+
@@ -9263,8 +9290,9 @@ function planPhasePeek(index){
     (amounts.length>3?'<details class="fold"><summary>Остальные копилки · '+(amounts.length-3)+'</summary><div class="list">'+amounts.slice(3).map(line).join('')+'</div></details>':'')+
     '<button type="button" class="btn ghost" data-a="close">Закрыть</button>');
 }
-function planSectionHead(icon,title){
-  return '<div class="row plan-section-head">'+MagI(icon)+'<h2 class="grow">'+title+'</h2></div>';
+function planSectionHead(icon,title,help){
+  return '<div class="row plan-section-head">'+MagI(icon)+'<h2 class="grow">'+title+'</h2>'+
+    (help?planInfoButton(help):'')+'</div>'+(help?planInfoText(help):'');
 }
 function planSummaryRows(r){
   var all=r.pref.mode==='all',set=planPotPayoutAmount(r),fixed=r.billsFundedCents||0;
@@ -9326,7 +9354,7 @@ function planNearestCard(){
   var phaseBar=phase?'<p class="fine">Текущий этап · '+esc(phase.labels[phase.index])+'</p><div class="plan-phase-row" role="group" aria-label="Этапы финансового плана">'+phase.labels.map(function(label,i){
     return '<button type="button" class="btn ghost sm" data-a="planPhasePeek" data-v="'+i+'"'+(phase.index===i?' aria-current="step"':'')+'>'+esc(label)+'</button>';
   }).join('')+'</div>':'';
-  var hero='<section class="card plan-hero" aria-label="Раскладка на месяц"><div class="row plan-section-head">'+MagI('calendar')+'<h2 class="grow">План по выплатам</h2><button type="button" class="btn ghost sm plan-calendar-action" data-a="ptab" data-v="m">Календарь</button></div>'+
+  var hero='<section class="card plan-hero" aria-label="Раскладка на месяц"><div class="row plan-section-head">'+MagI('calendar')+'<h2 class="grow">План по выплатам</h2>'+planInfoButton('near')+'<button type="button" class="btn ghost sm plan-calendar-action" data-a="ptab" data-v="m">Календарь</button></div>'+planInfoText('near')+
     '<div class="nav plan-month-switch" role="group" aria-label="Месяц плана"><button type="button" data-a="planOverviewMonth" data-v="-1" aria-label="Предыдущий месяц плана">‹</button><b aria-live="polite">'+incomeMonthTitle(ym)+'</b><button type="button" data-a="planOverviewMonth" data-v="1" aria-label="Следующий месяц плана">›</button></div>'+
     '<div class="row plan-month-sum"><span class="grow fine">'+(ym===T.slice(0,7)?'Сегодня · '+dlabel(T):'')+'</span><span class="fine">'+(ym===T.slice(0,7)?(+T.slice(8))+' из '+days+' дней':'')+'</span></div>'+
     '<div class="plan-progress" role="progressbar" aria-label="Ход месяца" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+progress+'%"></i></div>'+
@@ -9355,7 +9383,7 @@ function planNearestCard(){
 function planBudgetOverview(){
   var fp=fullPlan(),lim=dayLimit(),room=fp.inc-fp.fixed-fp.save-fp.irr;
   function moneyRow(label,v){return '<div><dt>'+label+'</dt><dd>'+money(v)+'</dd></div>'}
-  return '<section class="card plan-hero" aria-label="На жизнь">'+planSectionHead('budget','Дневной бюджет')+
+  return '<section class="card plan-hero" aria-label="На жизнь">'+planSectionHead('budget','Дневной бюджет','budget')+
     '<div class="row"><strong class="plan-living">'+(lim>0?money(lim):'Не задано')+'</strong><span class="fine">в день</span></div>'+
     '<button type="button" class="btn ghost sm" data-a="planOpen">Настроить дневной бюджет</button></section>'+
     (fp.inc>0?'<section class="card">'+planSectionHead('money','Учтено в плане на месяц')+
@@ -9442,7 +9470,7 @@ function planMonthGrid(ym){
   var offset=(first.getDay()+6)%7,days=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(function(d){return '<span class="fine">'+d+'</span>'}).join('');
   for(var i=0;i<offset;i++)days+='<span aria-hidden="true"></span>';
   for(var j=1;j<=n;j++){var date=planned(ym,j);days+='<button type="button" data-a="planCalendarDay" data-v="'+date+'" aria-label="'+esc(potLongDate(date))+(markers[date]?', событий: '+markers[date]:'')+'"'+(date===T?' aria-current="date"':'')+'>'+j+(markers[date]?'<span aria-hidden="true">•</span>':'')+'</button>'}
-  return '<section class="card"><div class="row"><h2 class="grow">Календарь</h2><button type="button" class="btn ghost sm" data-a="planNavigate" data-v="near">К ближайшему</button></div>'+
+  return '<section class="card"><div class="row"><h2 class="grow">Календарь</h2>'+planInfoButton('calendar')+'<button type="button" class="btn ghost sm" data-a="planNavigate" data-v="near">К ближайшему</button></div>'+planInfoText('calendar')+
     '<div class="nav"><button type="button" data-a="planCalendarMonth" data-v="-1" aria-label="Предыдущий месяц">‹</button><b>'+incomeMonthTitle(ym)+'</b><button type="button" data-a="planCalendarMonth" data-v="1" aria-label="Следующий месяц">›</button></div><div class="plan-grid">'+days+'</div></section>';
 }
 function planCalendarDay(date){

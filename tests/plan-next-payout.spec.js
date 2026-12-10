@@ -242,3 +242,52 @@ test('у второй выплаты тоже есть своя раскладк
   await expect(sheet).toContainText(/21.030/);
   expect(await run(page,()=>S.entries)).toEqual([]);
 });
+
+test('подсказки «i» раскрываются по месту, а ссылка из Плана ведёт в Кошелёк',async({page})=>{
+  await page.setViewportSize({width:320,height:680});await open(page);
+  await run(page,()=>{S.rules=[{id:'one',acc:'a',amt:950,day:10,name:'В резерв'}]});
+  const financialState=()=>run(page,()=>JSON.stringify([S.entries,S.accounts,S.rules,S.potPlans,S.recur]));
+  const before=await financialState();
+  await plan(page);
+  const menu=page.getByRole('group',{name:'Разделы плана'});
+  async function checkTip(scope,title,text){
+    const button=scope.getByRole('button',{name:'Подсказка: '+title,exact:true});
+    const id=await button.getAttribute('aria-controls'),panel=page.locator('#'+id);
+    await expect(button).toHaveAttribute('aria-expanded','false');
+    await expect(panel).toBeHidden();
+    await button.focus();await page.keyboard.press('Enter');
+    await expect(button).toHaveAttribute('aria-expanded','true');
+    await expect(panel).toBeVisible();await expect(panel).toContainText(text);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await button.click();await expect(panel).toBeHidden();
+  }
+  for(const [tab,title,hint] of [
+    ['Ближайшее','План по выплатам','Календарь'],
+    ['Доходы','Доходы','Пришло'],
+    ['Платежи','Платежи','даты списаний'],
+    ['Бюджет','Дневной бюджет','ориентир'],
+    ['Отпуска','Отпуска','работодателю'],
+    ['Копилки','Копилки в Плане','вручную'],
+  ]){
+    await menu.getByRole('button',{name:tab,exact:true}).click();
+    await checkTip(page,title,hint);
+  }
+  const payout=page.getByRole('region',{name:'Ближайшая выплата'});
+  await checkTip(payout,'Раскладка выплаты','не весь твой баланс');
+  await payout.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  const sheet=page.locator('#ov .sheet');
+  await checkTip(sheet,'Раскладка выплаты','не весь твой баланс');
+  await sheet.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.getByRole('button',{name:/Мои правила/}).click();
+  await checkTip(sheet,'Мои правила','будущие выплаты');
+  await sheet.getByRole('button',{name:'Добавить правило'}).click();
+  await checkTip(sheet,'Как откладывать','дату оплаты');
+  await sheet.getByRole('button',{name:'Назад к моим правилам'}).click();
+  await sheet.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.getByRole('button',{name:/Открыть копилки в Кошельке/}).click();
+  await expect(sheet.getByRole('heading',{name:'Копилки',exact:true})).toBeVisible();
+  await checkTip(sheet,'Копилки в Кошельке','Правило не обязательно');
+  await sheet.getByRole('button',{name:'＋ Копилка',exact:true}).click();
+  await expect(sheet.getByRole('heading',{name:'Новая копилка'})).toBeVisible();
+  expect(await financialState()).toBe(before);
+});

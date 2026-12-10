@@ -81,7 +81,7 @@ test('сохранение только после предпросмотра, �
   await page.locator('#pot_amt').fill('4321');
   await page.locator('#pot_freq').selectOption('12m');
   await page.locator('#pot_due').fill('2027-12-14');
-  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await page.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
   await expect(page.getByText('Что получится')).toBeVisible();
   expect(await run(page,()=>!!S.potPlans.a)).toBe(false);
   await expect(page.getByText('Первая копилка ·').last()).toContainText('14 декабря 2027');
@@ -170,7 +170,7 @@ test('копилки без нового плана не растягивают 
   const card=await configuredAmounts(page);
   await expect(page.locator('#ov .sheet').getByRole('heading',{name:'Суммы по копилкам'})).toBeVisible();
   await expect(card.locator('[data-pot-overview]')).toHaveCount(1);
-  await expect(card.locator('[data-pot-overview]')).toContainText('10-го:');
+  await expect(card.locator('[data-pot-overview]')).toContainText('10-го');
   await expect(card.getByText('Резерв 19')).toHaveCount(0);
   await expect(page.locator('.pot-advanced')).toHaveCount(0);
   await page.locator('#ov .sheet').getByRole('button',{name:'Назад к моим правилам'}).click();
@@ -291,7 +291,7 @@ test('заменённые ручные правила показаны как �
 test('новичок: настроить две суммы с выплат через План без предварительной настройки правил',async({page})=>{
   await page.setViewportSize({width:320,height:680});await open(page);await showPots(page);
   await page.getByRole('button',{name:'Настроить пополнение'}).click();
-  await page.getByRole('button',{name:/Первая копилка Пополнение не настроено/}).click();
+  await page.getByRole('button',{name:/Первая копилка Вручную/}).click();
   await page.getByRole('button',{name:/Задам суммы сама/}).click();
   await page.getByLabel('С какой выплаты').selectOption('10');
   await page.getByLabel('Сколько отложить').fill('800');
@@ -388,10 +388,10 @@ test('смена дня не повторяет уже разложенное п
 test('из того же мастера можно сохранить месячную сумму со всех выплат',async({page})=>{
   await open(page);await showPots(page);
   await page.getByRole('button',{name:'Настроить пополнение'}).click();
-  await page.getByRole('button',{name:/Вторая копилка Пополнение не настроено/}).click();
+  await page.getByRole('button',{name:/Вторая копилка Вручную/}).click();
   await page.getByRole('button',{name:/Пусть приложение рассчитает/}).click();
   await page.getByLabel(/Сколько за месяц, всего со всех выплат/).fill('2000');
-  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await page.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
   await expect(page.getByText('На жизнь останется')).toBeVisible();
   expect(await run(page,()=>potPlan('b'))).toBe(null);
   await page.getByRole('button',{name:/^Сохранить (план|как есть)$/}).click();
@@ -413,14 +413,14 @@ test('Мои правила: ручные правила и цели рядом;
   await configuredAmounts(page);
   const a=page.locator('[data-pot-overview="a"]'),b=page.locator('[data-pot-overview="b"]');
   await expect(page.locator('[data-pot-overview]')).toHaveCount(2);
-  await expect(a).toContainText(/10-го: 950/);await expect(a).toContainText(/20-го: 1.200/);
+  await expect(a).toContainText(/10-го.*950/);await expect(a).toContainText(/20-го.*1.200/);
   await expect(b).toContainText(/3.000.*в месяц/);await expect(b).not.toContainText(/7.777/);
   await expect(b).toContainText(/Ближайшее пополнение:.*1.500/);
   await page.locator('#ov .sheet').getByRole('button',{name:'Назад к моим правилам'}).click();
   await page.locator('#ov .sheet').getByRole('button',{name:'Закрыть',exact:true}).click();
   const forecast=page.getByRole('region',{name:'Ближайшая выплата'});
   await expect(forecast).toContainText(/2.450/);
-  await forecast.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await forecast.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
   const detail=page.locator('#ov .sheet');
   await expect(detail.locator('dd').last()).toHaveText(/19.550/);
   await detail.getByRole('button',{name:'Закрыть',exact:true}).click();
@@ -433,7 +433,7 @@ test('Мои правила: ручные правила и цели рядом;
   expect(await read()).toEqual(before);
   await page.getByRole('button',{name:'Сохранить пополнение'}).click();
   await configuredAmounts(page);
-  await expect(a).toContainText(/10-го: 1.000/);
+  await expect(a).toContainText(/10-го.*1.000/);
   expect(await read()).toEqual([[['one',1000],['two',1200],['old-b',7777]],before[1],0]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
@@ -444,7 +444,7 @@ test('прогноз по выплатам доступен с ручными п
   await showPots(page);
   const upcoming=page.getByRole('region',{name:'Ближайшая выплата'});
   await expect(upcoming).toContainText(/500/);
-  await upcoming.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await upcoming.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
   await expect(page.locator('#ov .sheet dd').last()).toHaveText(/21.500/);
 });
 
@@ -490,15 +490,15 @@ test('остаток ниже дневного плана, намеренная 
 test('в расчёте по цели недобранная сумма требует явного сохранения без автоматической подгонки',async({page})=>{
   await open(page);await showPots(page);
   await page.getByRole('button',{name:'Настроить пополнение'}).click();
-  await page.getByRole('button',{name:/Вторая копилка Пополнение не настроено/}).click();
+  await page.getByRole('button',{name:/Вторая копилка Вручную/}).click();
   await page.getByRole('button',{name:/Пусть приложение рассчитает/}).click();
   await page.getByLabel(/Сколько за месяц, всего со всех выплат/).fill('50000');
-  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await page.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
   await expect(page.getByText(/Не хватит 6.000.*до конца/)).toBeVisible();
   expect(await run(page,()=>potPlan('b'))).toBe(null);
   await page.getByRole('button',{name:'Поправить суммы',exact:true}).click();
   await expect(page.locator('#pot_amt')).toHaveValue('50000');
-  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await page.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
   await page.getByRole('button',{name:'Сохранить как есть',exact:true}).click();
   expect(await run(page,()=>potPlan('b').amt)).toBe(50000);
 });
@@ -533,12 +533,12 @@ test('320 px: свой интервал, три даты до сохранени
   await page.getByLabel('Количество').fill('0');
   await page.getByLabel('Единица интервала').selectOption('w');
   await page.getByLabel('Ближайшая оплата').fill('2026-12-28');
-  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await page.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
   await expect(page.getByText('Укажи целое число в пределах выбранной единицы интервала.')).toBeVisible();
   expect(await run(page,()=>S.potPlans.a||null)).toBe(null);
   await page.getByLabel('Количество').fill('3');
   await expect(page.locator('#pot_dates')).toHaveText(/28 декабря 2026.*18 января 2027.*8 февраля 2027/);
-  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await page.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
   await expect(page.locator('#pot_dates')).toHaveText(/28 декабря 2026.*18 января 2027.*8 февраля 2027/);
   expect(await run(page,()=>S.potPlans.a||null)).toBe(null);
   await page.getByRole('button',{name:/^Сохранить (план|как есть)$/}).click();
@@ -563,7 +563,7 @@ test('редактирование суммы существующего пла�
   await expect(page.getByLabel('Ближайшая оплата')).toHaveValue('2027-02-28');
   await expect(page.locator('#pot_dates')).toHaveText(/28 февраля 2027.*31 марта 2027.*30 апреля 2027/);
   await page.locator('#pot_amt').fill('1270');
-  await page.getByRole('button',{name:'Посмотреть раскладку'}).click();
+  await page.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
   await page.getByRole('button',{name:/^Сохранить (план|как есть)$/}).click();
   expect(await run(page,()=>potPlan('a'))).toMatchObject({freq:'1m',due:'2026-12-31',amt:1270});
 });

@@ -84,16 +84,24 @@ test('Вложенные настройки и все шесть раздело�
   const dialog = page.getByRole('dialog');
   await page.locator('#tabs').getByText('План', { exact: true }).click();
   const plan = page.getByRole('group', { name: 'Разделы плана' });
-  await expect(plan.getByRole('button')).toHaveCount(6);
-  await expect(plan.locator('img')).toHaveCount(6);
+  await expect(plan.getByRole('button')).toHaveCount(3);
+  await expect(plan.locator('img')).toHaveCount(3);
   await allImagesLoaded(plan);
   for (const width of [320, 360, 393, 412, 480]) {
     await page.setViewportSize({ width, height: 740 });
-    for (const title of ['Ближайшее', 'Доходы', 'Платежи', 'Копилки', 'Отпуска', 'Бюджет']) {
+    for (const title of ['Доходы', 'Платежи', 'Копилки']) {
       const section = plan.getByRole('button', { name: title, exact: true });
       await section.click();
-      await expect(section).toHaveAttribute('aria-pressed', 'true');
       expect(await pageOverflowX(page), `${title}, ${width} px`).toBe(false);
+      await page.getByRole('button', { name: 'Назад к плану' }).click();
+    }
+    const more = page.locator('details.plan-more');
+    await more.locator('summary').click();
+    for (const title of ['Дневной бюджет', 'Отпуска']) {
+      await page.getByRole('button', { name: title, exact: true }).click();
+      expect(await pageOverflowX(page), `${title}, ${width} px`).toBe(false);
+      await page.getByRole('button', { name: 'Назад к плану' }).click();
+      await more.locator('summary').click();
     }
   }
   await page.setViewportSize({ width: 320, height: 568 });

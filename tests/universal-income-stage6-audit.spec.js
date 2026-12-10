@@ -173,7 +173,8 @@ test('S6-5: mobile 320px: vacations and income without annual forecast entry', a
   await page.setViewportSize({ width: 320, height: 568 });
   await expect(page.getByText('Периоды отдыха')).toBeVisible({ timeout: 5000 });
   await expect(page.getByRole('button', { name: 'Добавить отпуск' })).toBeVisible();
-  await page.locator('[data-a=itab][data-v=inc]').click({ force: true });
+  await page.getByRole('button', { name: 'Назад к плану' }).click();
+  await page.locator('[data-a=itab][data-v=inc]').click();
   await expect(page.getByText('Доход за месяц на руки')).toBeVisible();
   await expect(page.getByRole('button', { name: /Сколько получу за год|Годовой прогноз/ })).toHaveCount(0);
   expect(await page.locator('#app').evaluate(app =>

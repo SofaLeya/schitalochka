@@ -183,6 +183,7 @@ test('A78-5: no double salary cut; year selection and payout details stay consis
   await page.locator('[data-a="vacMore"][data-id="v2"]').click();
   await expect(page.locator('#ov .vac-sheet')).toContainText('7 календ. дн. отдыха · 7 дн. из отпуска');
   await page.locator('#ov').getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await page.getByRole('button', { name: 'Назад к плану' }).click();
   await page.locator('[data-a="itab"][data-v="inc"]').click();
   await page.locator('[data-a="incMonthDetail"]').click();
   await expect(page.getByRole('heading', { name: 'Все выплаты' })).toBeVisible({ timeout: 5000 });
@@ -216,7 +217,10 @@ test('A78-6: годовой прогноз скрыт, расчёты по по�
   });
   await expect(page.getByRole('heading', { name: 'Доходы' })).toBeVisible();
   await expect(page.locator('[data-a=yearForecast]')).toHaveCount(0);
-  await page.locator('[data-a=itab][data-v=vac]').click();
+  await page.getByRole('button', { name: 'Назад к плану' }).click();
+  await page.locator('details.plan-more summary').click();
+  await expect(page.locator('details.plan-more')).toHaveAttribute('open', '');
+  await page.getByRole('button', { name: 'Отпуска', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Отпуска' })).toBeVisible();
   await expect(page.locator('[data-a=yearForecast]')).toHaveCount(0);
   expect(r.without.vacPay).toBe(0);

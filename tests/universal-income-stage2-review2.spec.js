@@ -201,6 +201,7 @@ test('R2-6 real UI E2E: Пришло → Разложить → carry → second
   expect(afterFirst.entries.filter(e => e.type === 'i').map(e => e.iid)).toEqual([ids.a]);
   expect(afterFirst.entries.filter(e => e.type === 'i')[0].amt).toBe(22000);
 
+  await page.getByRole('button',{name:'Назад к плану'}).click();
   await page.getByRole('button',{name:'Копилки',exact:true}).click();
   const pending=page.locator('.pot-configured-pending:not([open]) summary');
   if(await pending.count())await pending.click();
@@ -226,7 +227,7 @@ test('R2-6 real UI E2E: Пришло → Разложить → carry → second
   expect(mid.carry.every(c => c.toPayKey === sib.v)).toBe(true);
   expect(mid.entries.filter(e => e.type === 'i').map(e => e.iid)).toEqual([ids.a]);
 
-  await page.getByRole('button',{name:'Ближайшее',exact:true}).click();
+  await page.getByRole('button',{name:'Назад к плану'}).click();
   await page.getByRole('button',{name:'Календарь',exact:true}).click();
   await markIncome(page, ids.b, 30000);
   expect((await stored(page)).entries.filter(e => e.type === 'i').map(e => e.iid).sort()).toEqual([ids.a, ids.b].sort());

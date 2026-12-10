@@ -41,7 +41,7 @@ test('карточка показывает только связанные оп
   await page.setViewportSize({width:320,height:680});await example(page);
   await openLinkedAmounts(page);
   await expect(page.locator('[data-pot-overview=s]')).toContainText('Интернет · 6 января 2027');
-  await page.getByRole('button',{name:'Платежи из копилки Сервисы'}).click();
+  await page.getByRole('button',{name:'Ещё платежи · 2'}).click();
   const payments=sheet(page).getByRole('region',{name:'Платить',exact:true});
   await expect(payments.getByRole('button',{name:/Интернет.*6 января 2027.*каждый месяц.*950/})).toBeVisible();
   await expect(payments.getByRole('button',{name:/Хранилище.*26 января 2027.*раз в год.*1.000/})).toBeVisible();
@@ -68,7 +68,7 @@ test('пропуск или досрочная оплата не остаютс�
 test('из копилки можно править общий платёж и добавить новый на этот счёт',async({page})=>{
   await example(page);
   await openLinkedAmounts(page);
-  await page.getByRole('button',{name:'Платежи из копилки Сервисы'}).click();
+  await page.getByRole('button',{name:'Ещё платежи · 2'}).click();
   await sheet(page).getByRole('button',{name:/Хранилище.*руб|Хранилище.*2027/}).click();
   await expect(sheet(page).locator('#p_acc')).toHaveValue('s');
   await sheet(page).locator('#p_repeat_first').fill('2027-03-19');
@@ -87,6 +87,7 @@ test('из копилки можно править общий платёж и �
   expect(await run(page,()=>({num:S.recur.length,old:S.recur.find(r=>r.id==='late').repeat.first,
     created:S.recur.find(r=>r.name==='Сервис').acc,topups:S.rules.length}))).toEqual({num:4,old:'2027-03-19',created:'s',topups:1});
   await sheet(page).getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.getByRole('button',{name:'Назад к плану'}).click();
   await page.getByRole('button',{name:'Платежи',exact:true}).click();
   await expect(page.locator('.plan-bills')).toContainText('Сервис');
 });

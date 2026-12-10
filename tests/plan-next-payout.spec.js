@@ -361,6 +361,57 @@ test('месяц листается в календаре; разделы отк
   expect(await run(page,()=>S.rules.map(r=>[r.id,r.amt]))).toEqual([['one',970]]);
 });
 
+
+test('плашка этапа под датой и названием, ⓘ у заголовка на 320 и 390',async({page})=>{
+  const dir=process.env.PLAN_SCREEN_DIR||'docs/screenshots/plan-hub';
+  for(const width of [320,390]){
+    await page.setViewportSize({width,height:740});await open(page);
+    await run(page,()=>{
+      S.incomes=[{id:'otp',name:'ОТП',day:18,scheduled:'2026-12-18',amt:52000,acc:'m'}];
+      S.rules=[];
+    });
+    await plan(page);
+    const next=page.getByRole('region',{name:'Ближайшая выплата'});
+    await expect(next.locator('.plan-next-phase')).toHaveCount(0);
+    const title=next.locator('.plan-hub-next-title');
+    const amount=next.locator('.plan-hub-amount');
+    const tip=next.locator('.plan-hub-next-head .plan-context-control');
+    await expect(title).toContainText('ОТП');
+    await expect(tip).toBeVisible();
+    const headBox=await next.locator('.plan-hub-next-head').boundingBox();
+    const titleBox=await title.boundingBox();
+    const amountBox=await amount.boundingBox();
+    const tipBox=await tip.boundingBox();
+    expect(titleBox.y).toBeGreaterThan(headBox.y);
+    expect(amountBox.y).toBeGreaterThan(titleBox.y);
+    expect(amountBox.y- (titleBox.y+titleBox.height)).toBeLessThan(20);
+    expect(tipBox.x).toBeGreaterThan(headBox.x+40);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await page.screenshot({animations:'disabled',path:`${dir}/near-phase-none-${width}.png`});
+
+    await run(page,()=>{
+      const wrap=potUpcoming;
+      potUpcoming=function(){
+        const o=wrap.apply(this,arguments);
+        o.rows.forEach(r=>{r.phaseLabel='Коплю Подкопку'});
+        return o;
+      };
+      render();
+    });
+    await expect(next.locator('.plan-next-phase')).toHaveText('Коплю Подкопку');
+    const phaseBox=await next.locator('.plan-next-phase').boundingBox();
+    const titleBox2=await title.boundingBox();
+    const amountBox2=await amount.boundingBox();
+    expect(phaseBox.y).toBeGreaterThan(titleBox2.y+titleBox2.height-4);
+    expect(amountBox2.y).toBeGreaterThan(phaseBox.y+phaseBox.height-4);
+    expect(titleBox2.width).toBeGreaterThan(width*0.55);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await page.screenshot({animations:'disabled',path:`${dir}/near-phase-chip-${width}.png`});
+  }
+});
+
 test('настроенные этапы доступны для просмотра, а обязательство без срока не рисуется в календаре',async({page})=>{
   await page.setViewportSize({width:390,height:740});await open(page);
   // Stub only the presentation contract; the balance-triggered transitions are tested by the engine.

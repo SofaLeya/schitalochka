@@ -510,3 +510,38 @@ test('первое открытие 2774/2746: carry и выплаченный �
   expect(r.reopened).toMatchObject({rows:{done:5,pendingCarry:0,paidCarry:1},totals:{sum:2746,life:0}});
   expect(r.again).toEqual(r.saved.transfers);
 });
+
+for(const dest of ['rules','bonus']){
+  test('будущая выплата: '+(dest==='rules'?'остаток распределён по правилам':'остаток виден отдельной строкой'),async({page})=>{
+    await page.setViewportSize({width:320,height:680});
+    const result=await probe(page,()=>{
+      T='2026-12-01';S.cur='RUB';S.demo=false;S.simple=false;S.setup=1;S.onb=1;
+      S.planFrom=T;S.recur=[];S.rare=[];S.carry=[];S.entries=[];S.planPhase=null;S.potPlans={};
+      S.ruleZero={};S.payoutPrefs={};S.skips=[];delete S.billStash;
+      S.accounts=[{id:'m',type:'main',start:5000,name:'Карта'},
+        {id:'a',type:'save',start:0,name:'Ремонт'},{id:'b',type:'save',start:0,name:'Поездка'},
+        {id:'bonus',type:'save',start:0,name:'Запас'}];
+      S.incomes=[{id:'i',name:'Подработка',day:10,amt:1250,acc:'m'}];
+      S.rules=[{id:'r1',day:10,acc:'a',amt:600},{id:'r2',day:10,acc:'b',amt:200}];
+      window.setForecastDestination=(dest)=>{
+        S.payAllSave={10:dest};closeSheet(true);NAV.sheet=false;tab='plan';itab='save';render();
+      };
+      window.getForecastState=()=>JSON.stringify([S.entries,S.rules,S.payoutPrefs]);
+      return window.getForecastState();
+    });
+    await page.evaluate(dest=>window.setForecastDestination(dest),dest);
+    await page.locator('.pot-payout-overview [data-a="potPayoutDetail"]').first().click();
+    const sheet=page.locator('#ov .sheet'), money=sheet.locator('.plan-payout-lines .row strong');
+    await expect(sheet).toContainText(/В копилки и на долги1.250/);
+    await expect(sheet).toContainText('Останется на жизнь0 ₽');
+    if(dest==='rules'){
+      await expect(money).toHaveText(['938 ₽','312 ₽']);
+      await expect(sheet.locator('.plan-payout-lines')).toContainText('По правилу + остаток');
+    }else{
+      await expect(money).toHaveText(['600 ₽','200 ₽','450 ₽']);
+      await expect(sheet.locator('.plan-payout-lines .row').last()).toContainText('Запас');
+      await expect(sheet.locator('.plan-payout-lines .row').last()).toContainText('Остаток сверх правил');
+    }
+    expect(await page.evaluate(()=>window.getForecastState())).toBe(result);
+  });
+}

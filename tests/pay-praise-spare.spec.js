@@ -235,6 +235,7 @@ test('монстрик показывает факт зарплаты, раск�
   const card = page.locator('.card.monster');
   const offer = card.getByRole('button', { name: 'Отложить', exact: true });
   await expect(card).toContainText('Сегодня день зарплаты! Ждём пополнения');
+  await expect(card.locator('[data-mood]')).toHaveAttribute('data-mood','happy');
   await expect(card).toContainText('Пуш');
   await expect(card.getByRole('button', { name: 'Сменить', exact: true })).toBeVisible();
   await expect(offer).toHaveCount(0);

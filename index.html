@@ -2852,6 +2852,17 @@ function payoutContext(day,ym,occKey){
   var tgt=resolveCarryToTarget(pref,date,{excludeOcc:key||prefKey});
   return {day:+day,ym:ym,date:date,row:row,rows:rows,sourceId:sourceId,occKey:key,prefKey:prefKey,pref:pref,carryTarget:tgt};
 }
+// Both the forecast and the posting sheet split surplus with the same weights and rounding.
+function payoutExtraShares(bases,extra){
+  var total=bases.reduce(function(a,b){return a+b},0)||1,used=0;
+  return bases.map(function(b,i){
+    var add=i===bases.length-1?extra-used:Math.round(extra*b/total);
+    used+=add;return add;
+  });
+}
+function payoutExtraAccount(dest){
+  return accById(dest)||activeAccounts().find(function(a){return a.type==='save'||a.type==='debt'});
+}
 function applySurplusToRules(rules,want,pref){
   var list=(rules||[]).map(function(r){return Object.assign({},r,{baseAmt:r.baseAmt!=null?+r.baseAmt:+r.amt||0,amt:+r.amt||0})});
   var baseSum=list.reduce(function(a,r){return a+(+r.baseAmt||0)},0);
@@ -2862,8 +2873,8 @@ function applySurplusToRules(rules,want,pref){
   var dest=(pref.mode==='all'?(pref.allRest||'rules'):'rules');
   /* mode=all + allRest=копилка: излишек не размазывать по правилам (уйдёт в rest-строку) */
   if(dest==='rules'||(pref.mode!=='all'&&pref.surplusPolicy==='rules')){
-    var tot=baseSum||1,used=0;
-    list.forEach(function(r,i){var add=i===list.length-1?extra-used:Math.round(extra*(+r.baseAmt||0)/tot);used+=add;r.amt=(+r.baseAmt||0)+add});
+    var shares=payoutExtraShares(list.map(function(r){return +r.baseAmt||0}),extra);
+    list.forEach(function(r,i){r.amt=(+r.baseAmt||0)+shares[i]});
   }
   return list;
 }
@@ -3460,15 +3471,16 @@ window.poReplanAllSave=function(){
   var extra=Math.max(0,Math.round(inc-carrySum-baseSum-doneExtra)),dest=(sh.pref&&sh.pref.allRest)||payAllSaveRest(sh.day);
   if(dest==='rules'&&ruleIns.length){
     restIns.filter(function(e){return !e.dataset.done}).forEach(function(e){e.value=0;e.dataset.plan=0;var s=e.parentNode&&e.parentNode.querySelector('.s');if(s)s.textContent='остаток сверх правил'});
-    var open=ruleIns.filter(function(e){return !e.dataset.done}),openBase=open.reduce(function(a,e){return a+(+e.dataset.base||0)},0)||1,used=0;
-    open.forEach(function(e,i){var b=+e.dataset.base||0;var add=i===open.length-1?extra-used:Math.round(extra*b/openBase);used+=add;var v=b+add;e.value=v;e.dataset.plan=v;var s=e.parentNode&&e.parentNode.querySelector('.s');if(s)s.textContent=add?'по плану '+money(b)+' + остаток':'по плану '+money(b)});
+    var open=ruleIns.filter(function(e){return !e.dataset.done});
+    var shares=payoutExtraShares(open.map(function(e){return +e.dataset.base||0}),extra);
+    open.forEach(function(e,i){var b=+e.dataset.base||0;var add=shares[i];var v=b+add;e.value=v;e.dataset.plan=v;var s=e.parentNode&&e.parentNode.querySelector('.s');if(s)s.textContent=add?'по плану '+money(b)+' + остаток':'по плану '+money(b)});
     ruleIns.filter(function(e){return e.dataset.done}).forEach(function(e){var b=+e.dataset.base||0,v=+String(e.value).replace(',','.')||0;e.dataset.plan=Math.max(b,v)});
   }else{
     ruleIns.forEach(function(e){var b=+e.dataset.base||0;if(!e.dataset.done){e.value=b;e.dataset.plan=b}else e.dataset.plan=b;var s=e.parentNode&&e.parentNode.querySelector('.s');if(s)s.textContent='по плану '+money(b)});
     var openRest=restIns.filter(function(e){return !e.dataset.done});
     if(openRest.length){openRest[0].value=extra;openRest[0].dataset.plan=extra}
     else if(extra>0){
-      var acc=accById(dest)||activeAccounts().find(function(a){return a.type==='save'||a.type==='debt'});
+      var acc=payoutExtraAccount(dest);
       if(acc)document.getElementById('po_list').insertAdjacentHTML('beforeend',poRow(acc.id,extra,'data-allsave-rest="1"','остаток сверх правил',null,0));
     }
   }
@@ -5926,7 +5938,7 @@ function paydayPet(){
   var got=receipts.length>0||!hasIncomeSchedule()&&S.entries.some(function(x){
     return x.type==='i'&&x.cat==='salary'&&x.date===T&&!x.demo&&!x.skip&&!x.nobal;
   });
-  if(!got)return {mood:'think',msg:'Сегодня день зарплаты! Ждём пополнения'};
+  if(!got)return {mood:'happy',msg:'Сегодня день зарплаты! Ждём пополнения'};
   var saved=payDaySavings(receipts);
   if(saved.all)return {mood:'happy',msg:'Сегодня кормим копилки! А денежки на жизнь бережём до следующей зарплаты'};
   var lifeChoice=payDayChoseLifeRemainder(receipts);
@@ -9174,9 +9186,25 @@ function planSummaryRows(r){
     '<div><dt>Останется на жизнь</dt><dd class="plan-living">'+money((all?0:r.room)/100)+'</dd></div></dl>';
 }
 function planPayoutItemLines(r){
-  return (r.manualItems||[]).map(function(i){return planPotPayoutLine(i.acc,i.name,i.amt,'По правилу')}).concat(
-    (r.carryItems||[]).map(function(i){return planPotPayoutLine(i.acc,'',i.amt,'Перенос недостачи')}),
-    (r.items||[]).map(function(i){return planPotPayoutLine(i.acc,'',i.amt,'По плану копилки')}));
+  var rules=(r.manualItems||[]).map(function(i){return {acc:i.acc,name:i.name,cents:potCents(i.amt),kind:'По правилу'}}),
+    carry=(r.carryItems||[]).map(function(i){return {acc:i.acc,cents:potCents(i.amt),kind:'Перенос недостачи'}}),
+    smart=(r.items||[]).map(function(i){return {acc:i.acc,cents:potCents(i.amt),kind:'По плану копилки'}}),
+    lines=rules.concat(carry,smart);
+  if(!r.actual&&r.pref.mode==='all'){
+    var extra=planPotPayoutAmount(r)-lines.reduce(function(s,i){return s+i.cents},0);
+    if(extra>0){
+      var dest=r.pref.allRest||'rules',eligible=rules.concat(smart);
+      if(dest==='rules'&&eligible.length){
+        // Keep the payout sheet's whole-ruble split, but include any fractional remainder in the forecast.
+        var shares=payoutExtraShares(eligible.map(function(i){return i.cents}),Math.floor(extra/100));
+        eligible.forEach(function(i,n){var add=shares[n]*100+(n===eligible.length-1?extra%100:0);if(add){i.cents+=add;i.kind+=' + остаток'}});
+      }else{
+        var acc=payoutExtraAccount(dest);
+        lines.push({acc:acc&&acc.id,name:'Без копилки',cents:extra,kind:acc?'Остаток сверх правил':'Остаток не распределён'});
+      }
+    }
+  }
+  return lines.map(function(i){return planPotPayoutLine(i.acc,i.name,i.cents/100,i.kind)});
 }
 function planPaydayButton(o){
   var details='<button type="button" class="plan-next-detail" data-a="planNavigate" data-v="inc" data-id="'+esc(o.rowId||'')+'" data-event-date="'+o.date+'" data-plan-date="'+o.date+'">'+MagI('income')+

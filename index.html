@@ -3397,9 +3397,15 @@ function pendingPayouts(){
   }
   potUpcoming(T).rows.forEach(function(r){
     if(!r.actual||!r.items.length)return;
-    var legacy=out.find(function(x){return !x.occ&&x.day===r.day&&x.ym===r.ym});
-    if(legacy){legacy.occ=r.key;legacy.date=r.date;legacy.hasLegacy=true;legacy.from=r.account;legacy.received=r.gross/100;legacy.rules=legacy.rules.concat(r.items);legacy.sum+=r.items.reduce(function(a,x){return a+x.amt},0)}
-    else if(!out.some(function(x){return x.occ===r.key}))out.push({day:r.day,ym:r.ym,date:r.date,occ:r.key,from:r.account,received:r.gross/100,rules:r.items,sum:r.items.reduce(function(a,x){return a+x.amt},0)});
+    var add=r.items.reduce(function(a,x){return a+x.amt},0);
+    /* Ручной пункт уже мог получить occ (одна отмеченная выплата) — всё равно дописать рассчитанные items,
+       а не пропускать из‑за else if (!out.some(occ)). ID/суммы items не пересчитываем. */
+    var row=out.find(function(x){return x.occ===r.key})||out.find(function(x){return !x.occ&&x.day===r.day&&x.ym===r.ym});
+    if(row){
+      if(!row.occ){row.occ=r.key;row.hasLegacy=true}
+      row.date=r.date;row.from=row.from||r.account;row.received=r.gross/100;
+      row.rules=row.rules.concat(r.items);row.sum+=add;
+    }else out.push({day:r.day,ym:r.ym,date:r.date,occ:r.key,from:r.account,received:r.gross/100,rules:r.items,sum:add});
   });
   return out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
 }

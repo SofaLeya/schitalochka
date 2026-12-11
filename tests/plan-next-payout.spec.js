@@ -510,3 +510,29 @@ test('подсказки «i» раскрываются по месту, а сс
   await expect(sheet.getByRole('heading',{name:'Новая копилка'})).toBeVisible();
   expect(await financialState()).toBe(before);
 });
+
+for(const width of [320,390]){
+  test(`просрочка и прогноз нехватки видны независимо, ${width} px`,async({page})=>{
+    await page.setViewportSize({width,height:680});await open(page);
+    await run(page,()=>{
+      T='2026-12-11';S.planFrom='2026-12-01';
+      S.incomes=[{id:'main',name:'Зарплата',day:18,scheduled:'2026-12-18',amt:2000,acc:'m'}];
+      S.rules=[{id:'top',acc:'a',amt:3000,day:18,name:'Пополнение'}];
+      S.recur=[{id:'late',name:'Интернет',amt:600,day:9,acc:'m'}];
+    });
+    await plan(page);
+    const late=page.locator('.plan-attention').filter({hasText:'Просрочено'}),short=page.locator('.plan-attention').filter({hasText:'не хватит'});
+    await expect(late).toContainText(/1 платёж.*9 декабря/);
+    await expect(short).toContainText(/18 декабря.*на обязательные платежи/);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+    if(process.env.PLAN_SCREEN_DIR)await page.screenshot({path:process.env.PLAN_SCREEN_DIR+'/alerts-'+width+'.png',animations:'disabled'});
+    await short.getByRole('button',{name:'Почему'}).click();
+    const sheet=page.locator('#ov .sheet');
+    await expect(sheet).toContainText('18 декабря 2026');
+    await expect(sheet).toContainText('На платежи из свободных денег не хватит');
+    await sheet.getByRole('button',{name:'Закрыть',exact:true}).click();
+    await late.getByRole('button',{name:'К платежам'}).click();
+    await expect(page.getByRole('heading',{name:/Просрочено/})).toBeVisible();
+    await expect(page.locator('.plan-bills')).toContainText('Интернет');
+  });
+}

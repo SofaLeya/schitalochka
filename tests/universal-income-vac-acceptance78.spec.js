@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { clickPlanMoreLink } = require('./helpers/plan-more');
 
 const SYNTH_FN = `function synthScenario(){
   T='2027-03-15';S.rucal={};S.entries=[];S.ui={vacYear:2027};
@@ -218,9 +219,7 @@ test('A78-6: годовой прогноз скрыт, расчёты по по�
   await expect(page.getByRole('heading', { name: 'Доходы' })).toBeVisible();
   await expect(page.locator('[data-a=yearForecast]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Назад к плану' }).click();
-  await page.locator('details.plan-more summary').click();
-  await expect(page.locator('details.plan-more')).toHaveAttribute('open', '');
-  await page.getByRole('button', { name: 'Отпуска', exact: true }).click();
+  await clickPlanMoreLink(page, 'Отпуска');
   await expect(page.getByRole('heading', { name: 'Отпуска' })).toBeVisible();
   await expect(page.locator('[data-a=yearForecast]')).toHaveCount(0);
   expect(r.without.vacPay).toBe(0);

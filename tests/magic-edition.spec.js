@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { seed, pageOverflowX, sheetOverflowX } = require('./helpers/ui-audit');
+const { clickPlanMoreLink } = require('./helpers/plan-more');
 
 const storageKey = 'podkopka-v1';
 const magicBackgrounds = ['kingdom', 'wizard', 'starvalley', 'forest', 'clouddream', 'crystal'];
@@ -95,13 +96,10 @@ test('Вложенные настройки и все шесть раздело�
       expect(await pageOverflowX(page), `${title}, ${width} px`).toBe(false);
       await page.getByRole('button', { name: 'Назад к плану' }).click();
     }
-    const more = page.locator('details.plan-more');
-    await more.locator('summary').click();
     for (const title of ['Дневной бюджет', 'Отпуска']) {
-      await page.getByRole('button', { name: title, exact: true }).click();
+      await clickPlanMoreLink(page, title);
       expect(await pageOverflowX(page), `${title}, ${width} px`).toBe(false);
       await page.getByRole('button', { name: 'Назад к плану' }).click();
-      await more.locator('summary').click();
     }
   }
   await page.setViewportSize({ width: 320, height: 568 });

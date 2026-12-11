@@ -3001,6 +3001,13 @@ function findAcc(name){var re=new RegExp(TKEY[name]||norm(name));var aa=activeAc
 function ruleSkipped(day,ym){return S.skips.indexOf(day+'|'+ym)>=0}
 /* Rule payout for period ym: entry may sit on shifted date in the prior month; payYm preserves the nominal period. */
 function ruleEntryForPeriod(x,r,ym){if(!x||x.rule!==r.id)return false;if(x.payYm)return x.payYm===ym;if(x.date.slice(0,7)===ym)return true;return x.date===payDateIn(ym,r.day)}
+function rulePaidAmt(r,ym){return S.entries.reduce(function(s,x){return ruleEntryForPeriod(x,r,ym)?s+(+x.amt||0):s},0)}
+/* Остаток правила за период: частичная раскладка одной выплаты не закрывает правило целиком. */
+function ruleRemaining(r,ym){
+  if(S.ruleZero&&S.ruleZero[r.id+'|'+ym])return 0;
+  var rem=Math.round((ruleCap(r)-rulePaidAmt(r,ym))*100)/100;
+  return rem>0?rem:0;
+}
 function ruleDone(r,ym){return !!(S.ruleZero&&S.ruleZero[r.id+'|'+ym])||S.entries.some(function(x){return ruleEntryForPeriod(x,r,ym)})}
 function planFromYM(){return (S.planFrom||T).slice(0,7)}
 /* Skip only if both the nominal payday and the shifted date are before planFrom (shift into prior month must not hide the period). */
@@ -3353,15 +3360,52 @@ function pendingPayouts(){
       var date=payDateIn(ym,+d);
       if(ym>end&&date.slice(0,7)>end)return;
       if(date>T||payBeforePlan(ym,+d,date)||ruleSkipped(d,ym))return;
-      var rs=days[d].filter(function(r){return !ruleDone(r,ym)&&accById(r.acc)&&potRuleActive(r,T)&&ruleDateActive(r,date)&&ruleOn(r)}).map(function(r){return Object.assign({},r,{amt:ruleCap(r)})}).filter(function(r){return r.amt>0});
-      if(rs.length)out.push({day:+d,ym:ym,date:date,rules:rs,sum:rs.reduce(function(a,r){return a+r.amt},0)});
+      var active=days[d].filter(function(r){return accById(r.acc)&&potRuleActive(r,T)&&ruleDateActive(r,date)&&ruleOn(r)});
+      var rs=active.map(function(r){return Object.assign({},r,{amt:ruleRemaining(r,ym)})}).filter(function(r){return r.amt>0});
+      if(!rs.length)return;
+      var sum=rs.reduce(function(a,r){return a+r.amt},0);
+      var receipts=payDayReceipts(date);
+      var partial=active.some(function(r){return rulePaidAmt(r,ym)>0});
+      /* После частичной раскладки одной выплаты того же дня — отдельный пункт на каждую
+         ещё не разложенную отмеченную выплату, с остатком правил (не полной суммой). */
+      if(partial&&receipts.length){
+        receipts.forEach(function(rec){
+          var occ=payKey(rec.row);if(!occ)return;
+          var got=rec.got.reduce(function(a,x){return a+(+x.amt||0)},0);
+          var transferred=S.entries.reduce(function(a,e){return e.type==='t'&&!e.demo&&e.payKey===occ?a+(+e.amt||0):a},0);
+          var left=Math.round((got-transferred)*100)/100;
+          if(!(left>0))return;
+          var paidBy={};rec.got.forEach(function(e){var id=accOf(e);if(isLiveId(id))paidBy[id]=(paidBy[id]||0)+(+e.amt||0)});
+          var from=Object.keys(paidBy).sort(function(a,b){return paidBy[b]-paidBy[a]})[0]||rec.row.acc||defAcc();
+          out.push({day:+d,ym:ym,date:date,occ:occ,from:from,received:got,rules:rs.map(function(r){return Object.assign({},r)}),sum:sum});
+        });
+        return;
+      }
+      var item={day:+d,ym:ym,date:date,rules:rs,sum:sum};
+      /* Одна отмеченная выплата — сразу привязать occ, чтобы «Разложить» открыло её сумму и prefs. */
+      if(receipts.length===1){
+        var only=receipts[0],occ0=payKey(only.row);
+        if(occ0){
+          var got0=only.got.reduce(function(a,x){return a+(+x.amt||0)},0);
+          var by0={};only.got.forEach(function(e){var id=accOf(e);if(isLiveId(id))by0[id]=(by0[id]||0)+(+e.amt||0)});
+          item.occ=occ0;item.received=got0;
+          item.from=Object.keys(by0).sort(function(a,b){return by0[b]-by0[a]})[0]||only.row.acc||defAcc();
+        }
+      }
+      out.push(item);
     });
   }
   potUpcoming(T).rows.forEach(function(r){
     if(!r.actual||!r.items.length)return;
-    var legacy=out.find(function(x){return !x.occ&&x.day===r.day&&x.ym===r.ym});
-    if(legacy){legacy.occ=r.key;legacy.date=r.date;legacy.hasLegacy=true;legacy.from=r.account;legacy.received=r.gross/100;legacy.rules=legacy.rules.concat(r.items);legacy.sum+=r.items.reduce(function(a,x){return a+x.amt},0)}
-    else out.push({day:r.day,ym:r.ym,date:r.date,occ:r.key,from:r.account,received:r.gross/100,rules:r.items,sum:r.items.reduce(function(a,x){return a+x.amt},0)});
+    var add=r.items.reduce(function(a,x){return a+x.amt},0);
+    /* Ручной пункт уже мог получить occ (одна отмеченная выплата) — всё равно дописать рассчитанные items,
+       а не пропускать из‑за else if (!out.some(occ)). ID/суммы items не пересчитываем. */
+    var row=out.find(function(x){return x.occ===r.key})||out.find(function(x){return !x.occ&&x.day===r.day&&x.ym===r.ym});
+    if(row){
+      if(!row.occ){row.occ=r.key;row.hasLegacy=true}
+      row.date=r.date;row.from=row.from||r.account;row.received=r.gross/100;
+      row.rules=row.rules.concat(r.items);row.sum+=add;
+    }else out.push({day:r.day,ym:r.ym,date:r.date,occ:r.key,from:r.account,received:r.gross/100,rules:r.items,sum:add});
   });
   return out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
 }
@@ -3408,18 +3452,26 @@ function payoutSheet(day,ym,edit,occKey){
     if(p){p.rules.forEach(function(r){if(potIsSmart(r.id)&&!rules.some(function(x){return x.id===r.id}))rules.push(r)})}
   }
   var paidRule=function(r){return S.entries.find(function(e){return ruleEntryForPeriod(e,r,ym)&&(!e.payKey||e.payKey===key||!occKey)})};
+  var rulePaidTotal=function(r){return S.entries.reduce(function(s,e){return ruleEntryForPeriod(e,r,ym)?s+(+e.amt||0):s},0)};
   edit=!!(edit||!p||paidCarry.length||restExisting.length||rules.some(paidRule));
   if(edit)rules=rules.map(function(r){
     var done=paidRule(r);
-    var paidElsewhere=!done&&S.entries.some(function(e){return ruleEntryForPeriod(e,r,ym)});
-    return Object.assign({},r,{amt:done?r.amt:paidElsewhere||!potIsSmart(r.id)&&(!potRuleActive(r,T)||!ruleDateActive(r,ctx.date))?0:ruleCap(r),done:done});
+    var planAmt=ruleCap(r);
+    var inactive=!potIsSmart(r.id)&&(!potRuleActive(r,T)||!ruleDateActive(r,ctx.date));
+    if(done)return Object.assign({},r,{amt:planAmt,planAmt:planAmt,done:done});
+    if(inactive)return Object.assign({},r,{amt:0,planAmt:planAmt,done:false});
+    // Часть уже ушла с другой выплаты того же дня — предлагаем только остаток.
+    // Полностью закрытое правило (remaining=0) отфильтруем: защита от двойной раскладки.
+    var remaining=Math.max(0,Math.round((planAmt-rulePaidTotal(r))*100)/100);
+    return Object.assign({},r,{amt:remaining,planAmt:planAmt,done:false});
   }).filter(function(r){return r.done||r.amt>0});
   else rules=p.rules;
   if(!rules.length&&!cr.length&&!paidCarry.length&&!restExisting.length)return;
   sh={id:'po',day:+day,ym:ym,date:ctx.date,edit:edit,allSave:pref.mode==='all',pref:pref,carryTo:tgt,occKey:ctx.occKey,prefKey:ctx.prefKey,sourceId:ctx.sourceId,from:p&&p.from};
   var inc=poIncome(day,ym,ctx.occKey),pol=pref.shortfallPolicy||'carryNext';
   if(p&&p.from)inc.act=p.received;
-  rules=rules.map(function(r){return Object.assign({},r,{baseAmt:+r.amt||0})});
+  // baseAmt для невыполненных строк = текущая предлагаемая сумма (остаток), иначе ложный shortfall.
+  rules=rules.map(function(r){return Object.assign({},r,{baseAmt:r.done?+(r.planAmt!=null?r.planAmt:r.amt)||0:+r.amt||0})});
   if(!sh.allSave&&!restExisting.length){
     var carried=cr.reduce(function(sum,c){return sum+(+c.amt||0)},0)+paidCarry.reduce(function(sum,e){return sum+(+e.amt||0)},0);
     rules=applySurplusToRules(rules,Math.max(0,inc.act-carried),pref);
@@ -3443,7 +3495,8 @@ function payoutSheet(day,ym,edit,occKey){
     '</div><p class="fine">Только для этой выплаты</p></div>'+
     '<div class="po-list-title"><b>Копилки</b><span class="fine">✓ Уже переведено</span></div>'+carryBlock+
     '<div class="list" id="po_list">'+rules.map(function(r){
-      return poRow(r.acc,r.amt,'data-rule="'+esc(r.id)+'"','по плану '+money(r.baseAmt)+(r.baseAmt!==r.amt?' + остаток':''),r.done,r.baseAmt);
+      var sub=r.planAmt!=null&&!r.done&&r.planAmt>r.amt+0.5?'осталось '+money(r.amt)+' из '+money(r.planAmt):'по плану '+money(r.baseAmt)+(r.baseAmt!==r.amt?' + остаток':'');
+      return poRow(r.acc,r.amt,'data-rule="'+esc(r.id)+'"',sub,r.done,r.baseAmt);
     }).join('')+restExisting.map(function(e){return poRow(e.to,e.amt,'data-allsave-rest="1"','остаток сверх правил',e,0)}).join('')+'</div>'+
     '<div id="po_tot" role="status"><progress class="ux-allocation" id="po_allocation" max="100" value="0" aria-label="Доля выплаты для копилок"></progress><div class="po-totals"><div><span>В копилки</span><strong id="po_sum"></strong></div>'+
     '<div><span>На жизнь останется</span><strong id="po_life"></strong></div></div><p class="fine" id="po_over" hidden></p></div>'+
@@ -5963,8 +6016,8 @@ function payDaySavings(receipts){
     var leftOnLive=Math.max(0,liveAmt-transferred);
     if(!(leftOnLive>0))return;
     if(pref.mode==='all'){mark+=leftOnLive;return}
-    var pend=S.rules.filter(function(rule){return +rule.day===day&&accById(rule.acc)&&!isLiveId(rule.acc)&&!ruleDone(rule,period)&&potRuleActive(rule,T)&&ruleDateActive(rule,got[0]&&got[0].date||T)&&ruleOn(rule)})
-      .reduce(function(a,rule){return a+(ruleCap(rule)||0)},0);
+    var pend=S.rules.filter(function(rule){return +rule.day===day&&accById(rule.acc)&&!isLiveId(rule.acc)&&potRuleActive(rule,T)&&ruleDateActive(rule,got[0]&&got[0].date||T)&&ruleOn(rule)})
+      .reduce(function(a,rule){return a+(ruleRemaining(rule,period)||0)},0);
     var smart=potUpcoming(T).rows.find(function(pr){return pr.key===occ});
     if(smart)pend+=smart.items.reduce(function(s,x){return s+x.amt},0);
     if(pend>0){mark+=Math.min(leftOnLive,pend);some=true}
@@ -8653,7 +8706,27 @@ function potRuleSummary(id){
 function rulesCard(part){
   if(!S.rules.length&&!Object.keys(S.potPlans||{}).length&&!billStashConfig(S.billStash)&&part!=='extras'&&part!=='configured')return '';
   var pend=pendingPayouts(),st=planStats(),h='';
-  var donePo=(function(){var ym=T.slice(0,7),o=[];var days={};S.rules.forEach(function(r){days[r.day]=1});Object.keys(days).forEach(function(d){var dt=payDateIn(ym,+d);if(dt>T)return;var tr=S.entries.filter(function(x){return x.type==='t'&&x.rule&&S.rules.some(function(r){return r.id===x.rule&&+r.day===+d&&ruleEntryForPeriod(x,r,ym)})});if(tr.length&&!pend.some(function(p){return p.day===+d&&p.ym===ym}))o.push({day:+d,ym:ym,date:dt,sum:tr.reduce(function(a,x){return a+x.amt},0),n:tr.length})});return o.sort(function(a,b){return a.date<b.date?1:-1})})();
+  var donePo=(function(){
+    var ym=T.slice(0,7),o=[],days={};
+    S.rules.forEach(function(r){days[r.day]=1});
+    Object.keys(days).forEach(function(d){
+      var dt=payDateIn(ym,+d);if(dt>T)return;
+      var dayRules=S.rules.filter(function(r){return +r.day===+d});
+      var receipts=payDayReceipts(dt);
+      /* Несколько отмеченных выплат за день: в «Уже разложено» — по вхождению, даже если сосед ещё в pending. */
+      if(receipts.length>1){
+        receipts.forEach(function(rec){
+          var occ=payKey(rec.row);if(!occ||pend.some(function(p){return p.occ===occ}))return;
+          var tr=S.entries.filter(function(x){return x.type==='t'&&x.rule&&x.payKey===occ&&dayRules.some(function(r){return r.id===x.rule&&ruleEntryForPeriod(x,r,ym)})});
+          if(tr.length)o.push({day:+d,ym:ym,date:dt,occ:occ,sum:tr.reduce(function(a,x){return a+x.amt},0),n:tr.length});
+        });
+        return;
+      }
+      var tr=S.entries.filter(function(x){return x.type==='t'&&x.rule&&dayRules.some(function(r){return r.id===x.rule&&ruleEntryForPeriod(x,r,ym)})});
+      if(tr.length&&!pend.some(function(p){return p.day===+d&&p.ym===ym}))o.push({day:+d,ym:ym,date:dt,sum:tr.reduce(function(a,x){return a+x.amt},0),n:tr.length});
+    });
+    return o.sort(function(a,b){return a.date<b.date?1:-1});
+  })();
   var smartDone={};
   S.entries.forEach(function(e){
     if(e.type!=='t'||!potIsSmart(e.rule)||!e.payKey||e.demo||e.skip||e.date.slice(0,7)!==T.slice(0,7))return;

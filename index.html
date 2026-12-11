@@ -3408,18 +3408,26 @@ function payoutSheet(day,ym,edit,occKey){
     if(p){p.rules.forEach(function(r){if(potIsSmart(r.id)&&!rules.some(function(x){return x.id===r.id}))rules.push(r)})}
   }
   var paidRule=function(r){return S.entries.find(function(e){return ruleEntryForPeriod(e,r,ym)&&(!e.payKey||e.payKey===key||!occKey)})};
+  var rulePaidTotal=function(r){return S.entries.reduce(function(s,e){return ruleEntryForPeriod(e,r,ym)?s+(+e.amt||0):s},0)};
   edit=!!(edit||!p||paidCarry.length||restExisting.length||rules.some(paidRule));
   if(edit)rules=rules.map(function(r){
     var done=paidRule(r);
-    var paidElsewhere=!done&&S.entries.some(function(e){return ruleEntryForPeriod(e,r,ym)});
-    return Object.assign({},r,{amt:done?r.amt:paidElsewhere||!potIsSmart(r.id)&&(!potRuleActive(r,T)||!ruleDateActive(r,ctx.date))?0:ruleCap(r),done:done});
+    var planAmt=ruleCap(r);
+    var inactive=!potIsSmart(r.id)&&(!potRuleActive(r,T)||!ruleDateActive(r,ctx.date));
+    if(done)return Object.assign({},r,{amt:planAmt,planAmt:planAmt,done:done});
+    if(inactive)return Object.assign({},r,{amt:0,planAmt:planAmt,done:false});
+    // Часть уже ушла с другой выплаты того же дня — предлагаем только остаток.
+    // Полностью закрытое правило (remaining=0) отфильтруем: защита от двойной раскладки.
+    var remaining=Math.max(0,Math.round((planAmt-rulePaidTotal(r))*100)/100);
+    return Object.assign({},r,{amt:remaining,planAmt:planAmt,done:false});
   }).filter(function(r){return r.done||r.amt>0});
   else rules=p.rules;
   if(!rules.length&&!cr.length&&!paidCarry.length&&!restExisting.length)return;
   sh={id:'po',day:+day,ym:ym,date:ctx.date,edit:edit,allSave:pref.mode==='all',pref:pref,carryTo:tgt,occKey:ctx.occKey,prefKey:ctx.prefKey,sourceId:ctx.sourceId,from:p&&p.from};
   var inc=poIncome(day,ym,ctx.occKey),pol=pref.shortfallPolicy||'carryNext';
   if(p&&p.from)inc.act=p.received;
-  rules=rules.map(function(r){return Object.assign({},r,{baseAmt:+r.amt||0})});
+  // baseAmt для невыполненных строк = текущая предлагаемая сумма (остаток), иначе ложный shortfall.
+  rules=rules.map(function(r){return Object.assign({},r,{baseAmt:r.done?+(r.planAmt!=null?r.planAmt:r.amt)||0:+r.amt||0})});
   if(!sh.allSave&&!restExisting.length){
     var carried=cr.reduce(function(sum,c){return sum+(+c.amt||0)},0)+paidCarry.reduce(function(sum,e){return sum+(+e.amt||0)},0);
     rules=applySurplusToRules(rules,Math.max(0,inc.act-carried),pref);
@@ -3443,7 +3451,8 @@ function payoutSheet(day,ym,edit,occKey){
     '</div><p class="fine">Только для этой выплаты</p></div>'+
     '<div class="po-list-title"><b>Копилки</b><span class="fine">✓ Уже переведено</span></div>'+carryBlock+
     '<div class="list" id="po_list">'+rules.map(function(r){
-      return poRow(r.acc,r.amt,'data-rule="'+esc(r.id)+'"','по плану '+money(r.baseAmt)+(r.baseAmt!==r.amt?' + остаток':''),r.done,r.baseAmt);
+      var sub=r.planAmt!=null&&!r.done&&r.planAmt>r.amt+0.5?'осталось '+money(r.amt)+' из '+money(r.planAmt):'по плану '+money(r.baseAmt)+(r.baseAmt!==r.amt?' + остаток':'');
+      return poRow(r.acc,r.amt,'data-rule="'+esc(r.id)+'"',sub,r.done,r.baseAmt);
     }).join('')+restExisting.map(function(e){return poRow(e.to,e.amt,'data-allsave-rest="1"','остаток сверх правил',e,0)}).join('')+'</div>'+
     '<div id="po_tot" role="status"><progress class="ux-allocation" id="po_allocation" max="100" value="0" aria-label="Доля выплаты для копилок"></progress><div class="po-totals"><div><span>В копилки</span><strong id="po_sum"></strong></div>'+
     '<div><span>На жизнь останется</span><strong id="po_life"></strong></div></div><p class="fine" id="po_over" hidden></p></div>'+

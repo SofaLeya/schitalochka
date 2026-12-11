@@ -573,6 +573,7 @@ test('новый вид только с правилами: история св�
   await run(page,()=>{
     T='2026-12-11';S.planFrom='2026-11-01';
     S.rules=[{id:'retired',acc:'b',amt:300,day:10,retiredAt:T}];
+    S.recur=[{id:'bill',name:'Интернет',amt:600,day:20,acc:'m'}];
   });
   await showPots(page);
   await expect(page.getByRole('heading',{name:'План пополнений'})).toBeVisible();
@@ -636,8 +637,60 @@ for(const width of [320,390]){
         Math.abs(a.right-box.right)<=1 && row.scrollWidth<=row.clientWidth+1;
     }))).toBe(true);
     await expect(page.locator('.pot-hub-card').filter({hasText:'Вторая копилка'}).getByText('Вручную',{exact:true})).toBeVisible();
-    await expect(card.getByRole('button',{name:'Настроить',exact:true})).toBeVisible();
+    await expect(card.getByRole('button',{name:'Изменить пополнение',exact:true})).toBeVisible();
     expect(await run(page,()=>JSON.stringify(S.rules))).toBe(before);
     if(process.env.POT_SCREEN_DIR)await card.screenshot({path:`${process.env.POT_SCREEN_DIR}/kopilki-${width}.png`,animations:'disabled'});
+  });
+}
+
+for(const width of [320,390]){
+  test(`первый шаг в Копилках соответствует имеющимся данным, ${width} px`,async({page})=>{
+    await page.setViewportSize({width,height:680});await open(page);
+    await run(page,()=>{S.accounts=S.accounts.slice(0,1);S.incomes=[];S.recur=[]});
+    await showPots(page);
+    const start=page.locator('.bill-stash-intro'),create=page.getByRole('button',{name:'Создать копилку',exact:true});
+    const sheet=page.locator('#ov .sheet');
+    await expect(start).toContainText('из свободных денег, без копилки');
+    await expect(page.getByRole('heading',{name:'Будущие пополнения'})).toHaveCount(0);
+    await expect(start.getByRole('button',{name:'Рассчитать пополнения'})).toHaveCount(0);
+    expect((await create.boundingBox()).y).toBeLessThan((await start.boundingBox()).y);
+    if(process.env.POT_SCREEN_DIR)await page.screenshot({path:process.env.POT_SCREEN_DIR+'/start-'+width+'.png',animations:'disabled'});
+    await create.click();
+    await expect(sheet).toBeVisible();
+    await run(page,()=>{closeSheet();render()});
+    const before=await run(page,()=>JSON.stringify([S.accounts,S.incomes,S.recur,S.rules]));
+    await start.getByRole('button',{name:'Добавить платёж',exact:true}).click();
+    await expect(sheet).toContainText('Свободные деньги');
+    expect(await run(page,()=>JSON.stringify([S.accounts,S.incomes,S.recur,S.rules]))).toBe(before);
+    await run(page,()=>{closeSheet();S.recur=[{id:'bill',name:'Интернет',amt:600,day:20,acc:'m'}];render()});
+    await start.getByRole('button',{name:'Добавить доход',exact:true}).click();
+    await expect(sheet).toContainText('Откуда получаешь деньги?');
+    await run(page,()=>{closeSheet();S.incomes=[{id:'income',name:'Зарплата',amt:22000,day:10,acc:'m'}];render()});
+    await start.getByRole('button',{name:'Рассчитать пополнения',exact:true}).click();
+    await expect(sheet).toContainText('На что откладывать?');
+    await expect(sheet).toContainText('Интернет');
+  });
+
+  test(`12 копилок не прячут Мои правила и Будущие пополнения, ${width} px`,async({page})=>{
+    await page.setViewportSize({width,height:680});await open(page);
+    const before=await run(page,()=>{
+      S.rules=[{id:'one',acc:'a',amt:1000,day:10}];
+      for(let i=0;i<10;i++)S.accounts.push({id:'extra'+i,type:'save',start:0,name:'Резерв '+(i+1)});
+      return JSON.stringify([S.accounts,S.entries,S.rules,S.potPlans]);
+    });
+    await showPots(page);
+    await expect(page.locator('.pot-hub-card')).toHaveCount(12);
+    const rules=page.getByRole('button',{name:/Мои правила/}),future=page.getByRole('button',{name:'Будущие пополнения',exact:true});
+    await expect(rules).toBeInViewport({ratio:1});
+    await expect(future).toBeInViewport({ratio:1});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+    if(process.env.POT_SCREEN_DIR)await page.screenshot({path:process.env.POT_SCREEN_DIR+'/configured-'+width+'.png',animations:'disabled'});
+    const sheet=page.locator('#ov .sheet');
+    await rules.click();
+    await expect(sheet.getByRole('heading',{name:'Мои правила'})).toBeVisible();
+    await run(page,()=>{closeSheet();render()});
+    await future.click();
+    await expect(sheet.getByRole('heading',{name:'Будущие пополнения'})).toBeVisible();
+    expect(await run(page,()=>JSON.stringify([S.accounts,S.entries,S.rules,S.potPlans]))).toBe(before);
   });
 }

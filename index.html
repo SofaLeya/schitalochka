@@ -1454,7 +1454,9 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .plan-timeline-day h3{margin:0;color:var(--muted);font-size:13px;font-weight:650}
 .plan-timeline-day .plan-timeline-row{border:0}
 .plan-timeline-day .plan-timeline-row+.plan-timeline-row{border-top:1px solid color-mix(in srgb,var(--line) 54%,transparent)}
-.plan-attention .row .btn{flex:none}
+.plan-attention .row .btn{flex:none;white-space:normal;max-width:45%;min-height:44px}
+.plan-attention .grow{overflow-wrap:anywhere}
+.pot-configured-future{min-height:44px}
 .plan-date-item:focus{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
 .income-mark-received.btn{min-height:44px;margin-top:3px}
 .ux-plan-nav button.on{background:color-mix(in srgb,var(--accent) 22%,var(--surface));color:var(--ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
@@ -7996,10 +7998,17 @@ function billStashPrepare(cfg){
 }
 function billStashCard(){
   var is=!!billStashConfig(S.billStash),calc=is&&potUpcoming().stash,issue=calc&&calc.issues[0];
+  var bills=is||billStashBillOptions().length,sources=is||billStashSourceOptions().length;
+  var hint=is?'Платежи и получки выбраны. Суммы считаются заново, когда меняются даты или остаток в копилке.':
+    !bills?'Добавь сумму и дату платежа. Его можно оплатить из свободных денег, без копилки.':
+    !sources?'Добавь ожидаемый доход, чтобы посчитать, сколько можно отложить с каждой выплаты.':
+    'Выбери платежи и выплаты. Покажем, сколько отложить и сколько останется на жизнь.';
+  var action=bills&&sources?' data-a="billStashOpen"':' data-a="newPlan" data-k="'+(!bills?'r':'i')+'"';
+  var label=is?'Посмотреть и изменить план':!bills?'Добавить платёж':!sources?'Добавить доход':'Рассчитать пополнения';
   return '<section class="card plan-hero bill-stash-intro">'+planSectionHead('piggy','Откладывать к датам платежей')+
-    '<p class="fine">'+(is?'Платежи и получки выбраны. Суммы считаются заново, когда меняются даты или остаток в копилке.':'Выбери платежи и зарплаты. Предложим, сколько отложить, чтобы осталось на жизнь.')+'</p>'+
+    '<p class="fine">'+hint+'</p>'+
     (issue?'<p class="note warn" role="status">'+esc(issue.name+' · '+potLongDate(issue.date)+': не хватит '+money(issue.missing/100))+'</p>':'')+
-    '<button type="button" class="btn '+(is?'ghost':'')+'" data-a="billStashOpen">'+(is?'Посмотреть и изменить план':'Рассчитать пополнения')+'</button></section>';
+    '<button type="button" class="btn '+(is||!bills||!sources?'ghost':'')+'"'+action+'>'+label+'</button></section>';
 }
 function billStashOpen(){
   var old=billStashConfig(S.billStash),limit=old?old.daily/100:dayLimit();
@@ -8120,7 +8129,7 @@ function potPlansCard(configured){
   }).join('');
   if(configured)return '<div class="pot-plans">'+(rows?'<div class="list">'+rows+'</div>':'<p class="fine">Нет заданных сумм по копилкам.</p>')+'</div>';
   return '<section class="card pot-plans plan-hero">'+planSectionHead('piggy','План пополнений','pots')+
-    (!rows?'<p class="fine">Выбери копилку и задай сумму с каждой выплаты или цель. Приложение покажет, что получится, до сохранения.</p>':'')+
+    (!rows?'<p class="fine">'+(pots.length?'Задай сумму с выплаты или цель. До сохранения покажем, сколько получится отложить.':'Хочешь откладывать? Создай копилку. Пополнять её можно вручную, без правил.')+'</p>':'')+
     (!pots.length?'<button type="button" class="btn" data-a="newAcc" data-k="save">Создать копилку</button>':
       '<button type="button" class="btn" data-a="potWizardPick">Настроить пополнение</button>')+
     (rows?'<div class="list">'+rows+'</div>':'')+'</section>';
@@ -8161,7 +8170,7 @@ function potConfiguredOverview(){
     });
     if(!p&&!rules.length)saveLines.push('<span class="s">Вручную</span>');
     var save='<div class="pot-hub-block"><b>Откладывать</b>'+saveLines.join('')+
-      '<button type="button" class="btn ghost sm" data-a="potOverviewEdit" data-id="'+esc(a.id)+'">Настроить</button></div>';
+      '<button type="button" class="btn ghost sm" data-a="potOverviewEdit" data-id="'+esc(a.id)+'">'+(p||rules.length?'Изменить пополнение':'Настроить пополнение')+'</button></div>';
     return '<section class="card pot-hub-card"><div class="row"><span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span><b class="grow t">'+esc(a.name)+'</b><button type="button" class="btn ghost sm" data-a="accountDetails" data-id="'+esc(a.id)+'">Открыть</button></div>'+pay+save+'</section>';
   }).join('');
   var status='';
@@ -8181,10 +8190,10 @@ function potConfiguredOverview(){
   var rules='<section class="card pot-configured-rules">'+
     '<button class="row plan-timeline-row pot-configured-rulebutton" type="button" data-a="potConfiguredRules">'+MagI('piggy')+
     '<span class="grow"><b class="t">Мои правила</b><span class="s">Уже настроены · посмотреть и изменить</span></span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
-    modes.slice(0,2).map(function(g){return '<div class="fine pot-configured-mode"><b>'+esc(g.label)+'</b> · '+esc(g.mode)+'</div>'}).join('')+'</section>';
+    modes.slice(0,2).map(function(g){return '<div class="fine pot-configured-mode"><b>'+esc(g.label)+'</b> · '+esc(g.mode)+'</div>'}).join('')+
+    '<button type="button" class="btn ghost sm pot-configured-future" data-a="potConfiguredFuture">Будущие пополнения</button></section>';
   var extras=rulesCard('factOnly');
-  return '<div class="pot-configured">'+planInfoHeading('pots','<h2 class="pot-configured-heading">Копилки</h2>')+records.pending+(potCards||next)+(!potCards?'' : next)+rules+records.history+
-    '<button class="btn ghost sm" data-a="potConfiguredFuture">Все будущие пополнения</button>'+
+  return '<div class="pot-configured">'+planInfoHeading('pots','<h2 class="pot-configured-heading">Копилки</h2>')+records.pending+rules+next+potCards+records.history+
     (extras?'<details class="fold pot-configured-stats"><summary>Сводка пополнений</summary>'+planInfoHeading('stats','<span class="fine">Как читать сводку</span>')+extras+'</details>':'')+myPiggiesLink()+'</div>';
 }
 function potConfiguredRulesSheet(){
@@ -9420,19 +9429,18 @@ function planPaydayButton(o){
 function planAttention(forecast){
   var late=planBillList(S.demo?T.slice(0,7)+'-01':nextYM(T.slice(0,7),-1)+'-01',T,false).filter(function(o){return o.date<T});
   var short=forecast.find(function(r){return r.shortCents>0||r.billShortCents>0||r.reserveShortCents>0});
-  var msg='',label='',action='planNavigate',target='',id='';
+  function card(kind,msg,label,attrs){
+    return '<section class="note '+kind+' plan-attention"><div class="row"><strong class="grow">'+esc(msg)+'</strong><button type="button" class="btn ghost sm" '+attrs+'>'+label+'</button></div></section>';
+  }
+  var out=late.length?card('warn','Просрочено: '+late.length+' '+plw(late.length,'платёж','платежа','платежей')+' · с '+dlabel(late[0].date),'К платежам','data-a="planNavigate" data-v="payments"'):'';
   if(short){
     var bill=short.billShortCents,reserve=short.reserveShortCents,save=short.shortCents;
-    msg='К '+dlabel(short.date)+' не хватит '+money((bill||reserve||save)/100)+(bill?' на обязательные платежи':reserve?' в копилке для оплаты':' на пополнения');
-    label='Почему';action='potPayoutDetail';id=short.key;
-  }else if(late.length){
-    msg='Есть просроченные платежи: '+late.length;
-    label='Показать';target='payments';
+    var msg=dlabel(short.date)+' · не хватит '+money((bill||reserve||save)/100)+(bill?' на обязательные платежи':reserve?' в копилке для оплаты':' на пополнения');
+    out+=card('warn',msg,'Почему','data-a="potPayoutDetail" data-id="'+esc(short.key)+'" data-plan-date="'+esc(short.date)+'"');
   }else if(!forecast.length&&((S.rules||[]).some(function(r){return !r.retiredAt})||Object.keys(S.potPlans||{}).some(potPlan))){
-    msg='Нет ожидаемой выплаты с известной суммой. Пополнения пока не рассчитать';
-    label='К доходам';target='inc';
-  }else return '';
-  return '<section class="note '+(short||late.length?'warn':'info')+' plan-attention"><div class="row"><strong class="grow">'+esc(msg)+'</strong><button type="button" class="btn ghost sm" data-a="'+action+'" data-v="'+target+'" data-id="'+esc(id)+'">'+label+'</button></div></section>';
+    out+=card('info','Нет ожидаемой выплаты с известной суммой. Пополнения пока не рассчитать','К доходам','data-a="planNavigate" data-v="inc"');
+  }
+  return out;
 }
 function planIncomeShiftNote(o){
   var nominal=o.nominal||'';
@@ -9576,7 +9584,12 @@ function viewPlan(){
   if(itab==='vac')return planSubHead('Отпуска')+viewVacationsTab();
   if(itab==='payments')return planSubHead('Платежи')+planPayments();
   if(itab==='near')return head+planNearestCard();
-  if(itab==='save')return planSubHead('Копилки')+(potConfiguredHasRules()?potConfiguredOverview():rulesCard('pend')+billStashCard()+potPlansCard()+potPayoutOverview()+rulesCard('factOnly')+myPiggiesLink());
+  if(itab==='save'){
+    if(potConfiguredHasRules())return planSubHead('Копилки')+potConfiguredOverview();
+    var hasPlanInputs=billStashSourceOptions().length||activeAccounts().some(function(a){return potSupported(a)||a.type==='debt'});
+    return planSubHead('Копилки')+rulesCard('pend')+potPlansCard()+billStashCard()+
+      (hasPlanInputs?potPayoutOverview():'')+rulesCard('factOnly')+myPiggiesLink();
+  }
   if(itab==='budget')return planSubHead('Дневной бюджет')+planBudgetOverview()+'<section class="card plan-budget-settings"><h2>Настройки</h2><button type="button" class="row plan-timeline-row" data-a="planBudgetJump" data-v="clim"><span class="grow"><b class="t">Лимиты по категориям</b></span><span class="wallet-chevron" aria-hidden="true"></span></button><button type="button" class="row plan-timeline-row" data-a="planBudgetJump" data-v="rare"><span class="grow"><b class="t">Редкие и крупные траты</b></span><span class="wallet-chevron" aria-hidden="true"></span></button></section>'+climCard()+rareCard;
   head=planSubHead('Календарь')+recurFxBanner()+planMonthGrid(ym);
   {

@@ -261,3 +261,159 @@ test('две выплаты, только общие правила дня — B
   expect(r.bOnly[0].amt).toBe(2000);
   expect(r.aStill).toBe(1);
 });
+
+const patch = (page, o) => page.evaluate(o => {
+  const d = JSON.parse(localStorage.getItem('podkopka-v1'));
+  Object.assign(d, o);
+  localStorage.setItem('podkopka-v1', JSON.stringify(d));
+}, o);
+const stored = page => page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1') || '{}'));
+
+async function markIncome(page, id, amount) {
+  // Не трогаем «Не отмечено» прошлого месяца (там data-v) — только кнопку дня в календаре.
+  const btn = page.locator(`[data-a=toggle][data-k=i][data-id="${id}"]:not([data-v])`);
+  await expect(btn).toBeVisible();
+  await btn.click();
+  const dlg = page.locator('.dlg');
+  await expect(dlg).toBeVisible({ timeout: 5000 });
+  await dlg.locator('input').fill(String(amount));
+  await dlg.locator('button.yes').click();
+  await expect(dlg).toHaveCount(0);
+}
+
+async function openPlanPiggies(page) {
+  await page.locator('[data-a=tab][data-v=plan]').click();
+  const back = page.getByRole('button', { name: 'Назад к плану' });
+  if (await back.count()) await back.click();
+  await page.getByRole('button', { name: 'Копилки', exact: true }).click();
+}
+
+async function openPendingApply(page, occ) {
+  const pending = page.locator('.pot-configured-pending:not([open]) summary, .card:has(h2:text-is("Разложить сейчас"))');
+  const fold = page.locator('.pot-configured-pending:not([open]) summary');
+  if (await fold.count()) await fold.click();
+  const btn = occ
+    ? page.locator(`[data-a=applyP][data-occ="${occ}"]`)
+    : page.locator('[data-a=applyP]').first();
+  await expect(btn).toBeVisible();
+  await btn.click();
+}
+
+test('UI: после раскладки A кнопка «Разложить» для B, cancel/confirm/reload, 6 переводов', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.clock.setFixedTime(new Date(2026, 10, 25, 12, 0)); // 2026-11-25
+  await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
+  await page.goto('/index.html');
+  await page.click('[data-a=onbSkip]');
+
+  const occA = 'jobA@2026-11#25';
+  const occB = 'jobB@2026-11#25';
+  await patch(page, {
+    demo: false, simple: false, setup: 1, onb: 1, unameAsked: 1,
+    planFrom: '2026-01-01',
+    accounts: [
+      { id: 'main', type: 'main', name: 'Карта', start: 5000 },
+      { id: 'pig', type: 'save', name: 'Подушка', start: 0 },
+      { id: 'vac', type: 'save', name: 'Отпуск', start: 0 },
+      { id: 'fun', type: 'save', name: 'Развлечения', start: 0 }
+    ],
+    incomes: [
+      { id: 'jobA', name: 'Подработка', amt: 3000, day: 25, acc: 'main' },
+      { id: 'jobB', name: 'Зарплата', amt: 50000, day: 25, acc: 'main' }
+    ],
+    rules: [
+      { id: 'r1', name: 'Подушка', amt: 5000, day: 25, acc: 'pig' },
+      { id: 'r2', name: 'Отпуск', amt: 4000, day: 25, acc: 'vac' },
+      { id: 'r3', name: 'Развлечения', amt: 3000, day: 25, acc: 'fun' }
+    ],
+    recur: [], entries: [], carry: [], skips: [], ruleZero: {},
+    payoutPrefs: {
+      'day:25': { mode: 'part', surplusPolicy: 'life', shortfallPolicy: 'none' },
+      'src:jobA': { mode: 'all', allRest: 'pig', shortfallPolicy: 'none' },
+      'src:jobB': { mode: 'part', surplusPolicy: 'life', shortfallPolicy: 'none' }
+    }
+  });
+  await page.reload();
+
+  await page.locator('[data-a=tab][data-v=plan]').click();
+  await page.getByRole('button', { name: 'Календарь', exact: true }).click();
+  await markIncome(page, 'jobA', 3000);
+
+  await openPlanPiggies(page);
+  await openPendingApply(page, occA);
+  const sheet = page.locator('#ov .sheet');
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('#po_inc')).toHaveValue('3000');
+  await page.locator('#po_mode_all').click();
+  const short = page.locator('#po_short');
+  if (await short.count()) await short.selectOption('none');
+  await page.evaluate(() => { if (typeof poFill === 'function') poFill('fit'); });
+  await page.locator('[data-a=poDo]').click();
+  await expect(sheet).toBeHidden({ timeout: 5000 });
+
+  const afterA = await stored(page);
+  const transfersA = afterA.entries.filter(e => e.type === 't' && !e.demo);
+  expect(transfersA).toHaveLength(3);
+  expect(transfersA.reduce((s, t) => s + t.amt, 0)).toBe(3000);
+  expect(transfersA.every(t => t.payKey === occA)).toBe(true);
+  const idsA = transfersA.map(t => t.id).sort();
+
+  await page.getByRole('button', { name: 'Назад к плану' }).click();
+  await page.getByRole('button', { name: 'Календарь', exact: true }).click();
+  await markIncome(page, 'jobB', 50000);
+
+  await openPlanPiggies(page);
+  await expect(page.locator('.pot-configured-history summary, details.fold summary').filter({ hasText: /Уже разложено/ })).toBeVisible();
+  const pendingFold = page.locator('.pot-configured-pending');
+  await expect(pendingFold).toBeVisible();
+  if (!(await pendingFold.getAttribute('open'))) await pendingFold.locator('summary').click();
+  await expect(page.locator(`[data-a=applyP][data-occ="${occB}"]`)).toBeVisible();
+  await expect(page.locator(`[data-a=applyP][data-occ="${occA}"]`)).toHaveCount(0);
+
+  await openPendingApply(page, occB);
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('#po_inc')).toHaveValue('50000');
+  await expect(sheet.locator('.po-head')).toContainText('Зарплата');
+  const sumBeforeCancel = await sheet.locator('#po_sum').innerText();
+  expect(sumBeforeCancel.replace(/\s/g, '')).toMatch(/9.?000/);
+  await sheet.locator('[data-a=close]').click();
+  await expect(sheet).toBeHidden();
+
+  const afterCancel = await stored(page);
+  const cancelTransfers = afterCancel.entries.filter(e => e.type === 't' && !e.demo);
+  expect(cancelTransfers.map(t => t.id).sort()).toEqual(idsA);
+  expect(cancelTransfers.reduce((s, t) => s + t.amt, 0)).toBe(3000);
+
+  await openPendingApply(page, occB);
+  await expect(sheet.locator('#po_inc')).toHaveValue('50000');
+  await page.locator('#po_mode_part').click();
+  if (await short.isVisible()) await short.selectOption('none');
+  await page.locator('[data-a=poDo]').click();
+  await expect(sheet).toBeHidden({ timeout: 5000 });
+
+  const afterB = await stored(page);
+  const allT = afterB.entries.filter(e => e.type === 't' && !e.demo);
+  expect(allT).toHaveLength(6);
+  const stillA = allT.filter(t => t.payKey === occA);
+  const onlyB = allT.filter(t => t.payKey === occB);
+  expect(stillA.map(t => t.id).sort()).toEqual(idsA);
+  expect(stillA.reduce((s, t) => s + t.amt, 0)).toBe(3000);
+  expect(onlyB).toHaveLength(3);
+  expect(onlyB.reduce((s, t) => s + t.amt, 0)).toBe(9000);
+  const idsB = onlyB.map(t => t.id).sort();
+  const amtsB = onlyB.map(t => t.amt).sort((a, b) => a - b);
+  expect(amtsB).toEqual([2250, 3000, 3750]);
+
+  await page.reload();
+  const afterReload = await stored(page);
+  const reT = afterReload.entries.filter(e => e.type === 't' && !e.demo);
+  expect(reT).toHaveLength(6);
+  expect(reT.filter(t => t.payKey === occA).map(t => t.id).sort()).toEqual(idsA);
+  expect(reT.filter(t => t.payKey === occB).map(t => t.id).sort()).toEqual(idsB);
+  expect(reT.filter(t => t.payKey === occA).reduce((s, t) => s + t.amt, 0)).toBe(3000);
+  expect(reT.filter(t => t.payKey === occB).reduce((s, t) => s + t.amt, 0)).toBe(9000);
+
+  await openPlanPiggies(page);
+  await expect(page.locator(`[data-a=applyP][data-occ="${occB}"]`)).toHaveCount(0);
+  await expect(page.locator('.pot-configured-history summary, details.fold summary').filter({ hasText: /Уже разложено · 2/ })).toBeVisible();
+});

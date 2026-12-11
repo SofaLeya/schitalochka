@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { continueIncome, startIncome } = require('./helpers/income-editor');
+const { clickPlanMoreLink } = require('./helpers/plan-more');
 async function probe(page, scenario) {
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
@@ -251,8 +252,7 @@ test('completed payments stay collapsed and planning has no duplicate editors',a
  await page.locator('.ux-plan-nav').getByRole('button',{name:'Копилки',exact:true}).click();
  await expect(app.getByRole('heading',{name:'План пополнений'})).toBeVisible();
  await page.getByRole('button',{name:'Назад к плану'}).click();
- await page.locator('details.plan-more summary').click();
- await page.getByRole('button',{name:'Дневной бюджет',exact:true}).click();
+ await clickPlanMoreLink(page, 'Дневной бюджет');
  await expect(app.getByText('План по категориям',{exact:true}).first()).toBeVisible();
  await expect(app.getByText('Редкие и крупные траты',{exact:true}).first()).toBeVisible();
  await expect(app.getByText('План на 3 месяца',{exact:true})).toHaveCount(0);

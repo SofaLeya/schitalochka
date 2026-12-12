@@ -737,7 +737,12 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .expense-note-row input,.expense-choices>select,.expense-choices .f>select{min-height:44px}
 .expense-note-row.entry-single{grid-template-columns:minmax(0,1fr)}
 .entry-date-only>[data-a="expenseDate"]{grid-column:1/-1}
-.entry-linked-expense select{min-width:0;min-height:44px;text-overflow:ellipsis}
+.entry-linked-expense{display:grid;gap:8px;min-width:0}
+.entry-for-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;min-width:0}
+.entry-for-row select{min-width:0;min-height:44px;text-overflow:ellipsis}
+.entry-for-search{width:44px;min-width:44px;height:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1}
+.entry-linked-expense #f_forq{min-width:0;min-height:40px}
+.entry-linked-expense #f_forq[hidden]{display:none!important}
 .expense-note-row #f_catq{padding-inline:8px 26px!important;background-position:right 8px center;color:var(--accent);font-weight:700;text-overflow:ellipsis}
 .expense-note-row:has(#f_note:focus) .expense-quick,.expense-quick:focus-within{display:block}
 .expense-quick{display:none;padding-top:4px}
@@ -9905,16 +9910,56 @@ function tplSheet(){var t=sh.t;
 function tplRead(){var t=sh.t;t.note=document.getElementById('t_note').value.trim();t.amt=num(document.getElementById('t_amt').value)||0;t.cat=document.getElementById('t_cat').value;t.rep=document.getElementById('t_rep').value;var dv=+document.getElementById('t_day').value;if(t.rep==='m')t.dom=dv;else t.dow=dv;t.half=document.getElementById('t_half').checked;return t}
 function tplListHtml(){var l=tpls();return (l.length?'<div class="list">'+l.map(function(t){var c=CMAP[t.cat]||CMAP.other;return '<button class="row" data-a="tplEdit" data-id="'+t.id+'" style="text-align:left;width:100%">'+cdot(c)+'<div class="grow"><div class="t" style="font-size:14px">'+esc(t.note||c.name)+'</div><div class="s">'+tplWhen(t)+(t.amt?' · ~'+money(t.amt):'')+(t.half?' · пополам':'')+'</div></div></button>'}).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет. Например, закупка продуктов раз в неделю или стрижка раз в месяц.</p>')+'<button type="button" class="btn ghost sm" data-a="tplNew">＋ Добавить</button>'}
 function entryMode(d){return d.nobal?'other':d.skip?'proxy':'own'}
+function forExpenseCandidates(dt){
+  return S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip&&x.date<=dt}).sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0});
+}
+function forOptLabel(x,ry){
+  var c=CMAP[x.cat]||CMAP.other,fd=x.date.slice(0,4)===ry?fdate(x.date):fdateY(x.date);
+  return esc(fd+' · '+(x.note||c.name)+' · '+money(x.amt));
+}
+function forExpenseMatch(x,q){
+  q=String(q||'').trim().toLowerCase().replace(/\s+/g,' ');
+  if(!q)return false;
+  var c=CMAP[x.cat]||CMAP.other,amt=String(x.amt),amtComma=amt.replace('.',',');
+  var hay=[x.note||'',c.name,x.date,fdate(x.date),fdateY(x.date),dlabel(x.date),amt,amtComma,money(x.amt)].join(' ').toLowerCase();
+  return q.split(' ').every(function(part){return part&&hay.indexOf(part)>=0});
+}
 function forOpts(d){
-  var dt=d.date||T,ym=dt.slice(0,7),cur=d.for||'',prev=iso(addDays(parse(dt),-1));
+  var dt=d.date||T,ym=dt.slice(0,7),cur=d.for||'',prev=iso(addDays(parse(dt),-1)),ry=dt.slice(0,4);
+  var qEl=document.getElementById('f_forq'),q=d.forQ!=null?String(d.forQ):(qEl?qEl.value:'');
   if(!cur&&!d.forManual){var am=refMatch(d.note,dt,num(d.amt)||0,S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip}));if(am)cur=am.id}
-  var l=S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip&&x.date.slice(0,7)===ym&&x.date<=dt}).sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0});
-  var g1=l.filter(function(x){return x.date===dt}),g2=l.filter(function(x){return x.date===prev}),g3=l.filter(function(x){return x.date!==dt&&x.date!==prev});
-  function og(t,a){return a.length?'<optgroup label="'+t+'">'+a.map(function(x){var c=CMAP[x.cat]||CMAP.other;return '<option value="'+x.id+'"'+(cur===x.id?' selected':'')+'>'+esc(fdate(x.date)+' · '+(x.note||c.name)+' · '+money(x.amt))+'</option>'}).join('')+'</optgroup>':''}
-  return '<option value="">Ни к какой (общий возврат)</option>'+og('В день возврата',g1)+og('Накануне',g2)+og('Раньше',g3);
+  var all=forExpenseCandidates(dt);
+  if(cur&&!all.some(function(x){return x.id===cur})){
+    var linked=S.entries.find(function(x){return x.id===cur&&!x.demo&&x.type==='e'&&!x.skip});
+    if(linked)all=all.concat([linked]);
+  }
+  var same=all.filter(function(x){return x.date.slice(0,7)===ym}),olderAll=all.filter(function(x){return x.date.slice(0,7)!==ym});
+  var OLD_CAP=60,FIND_CAP=40,qTrim=String(q||'').trim();
+  var older=olderAll.length>OLD_CAP?olderAll.slice(0,OLD_CAP):olderAll.slice();
+  var compactIds={};same.forEach(function(x){compactIds[x.id]=1});older.forEach(function(x){compactIds[x.id]=1});
+  var found=[];
+  if(qTrim){
+    found=all.filter(function(x){return forExpenseMatch(x,qTrim)&&!compactIds[x.id]}).slice(0,FIND_CAP);
+  }
+  if(cur&&!compactIds[cur]&&!found.some(function(x){return x.id===cur})){
+    var keep=all.find(function(x){return x.id===cur});if(keep)found.unshift(keep);
+  }
+  var g1=same.filter(function(x){return x.date===dt}),g2=same.filter(function(x){return x.date===prev}),g3=same.filter(function(x){return x.date!==dt&&x.date!==prev});
+  function og(t,a){return a.length?'<optgroup label="'+t+'">'+a.map(function(x){return '<option value="'+x.id+'"'+(cur===x.id?' selected':'')+'>'+forOptLabel(x,ry)+'</option>'}).join('')+'</optgroup>':''}
+  var byYm={},ymOrder=[];older.forEach(function(x){var m=x.date.slice(0,7);if(!byYm[m]){byYm[m]=[];ymOrder.push(m)}byYm[m].push(x)});
+  var olderHtml=ymOrder.map(function(m){return og(cap(MONTHS[+m.slice(5)-1])+' '+m.slice(0,4),byYm[m])}).join('');
+  d._forHidden=Math.max(0,olderAll.length-older.length);
+  return '<option value="">Ни к какой (общий возврат)</option>'+og(qTrim?'Найдено':'Связанная трата',found)+og('В день возврата',g1)+og('Накануне',g2)+og('Раньше в этом месяце',g3)+olderHtml;
 }
 function forSelect(d){
-  return '<div class="f entry-linked-expense"><label for="f_for" style="display:flex;align-items:center;gap:8px">К какой трате относится '+tipBtn('ref')+'</label>'+tipBox('ref','Возврат уменьшает траты за месяц: половина за общие покупки, возврат за заказ, кэшбэк. Если вернули за одну трату, выбери её, и возврат покажется прямо под ней. Если за много сразу, оставь «Ни к какой».')+'<select id="f_for" data-pg="8">'+forOpts(d)+'</select></div>';
+  var opts=forOpts(d),hidden=+d._forHidden||0,q=d.forQ||'';
+  var open=!!d.forSearchOpen||!!String(q).trim();d.forSearchOpen=open;
+  var searchLab=hidden?'Найти старую трату, ещё '+hidden:'Найти старую трату';
+  return '<div class="f entry-linked-expense"><label for="f_for" style="display:flex;align-items:center;gap:8px">К какой трате относится '+tipBtn('ref')+'</label>'+tipBox('ref','Возврат уменьшает траты за месяц: половина за общие покупки, возврат за заказ, кэшбэк. Если вернули за одну трату, выбери её, и возврат покажется прямо под ней. Если за много сразу, оставь «Ни к какой». Кнопка поиска находит более ранние покупки по названию, дате или сумме.')+
+    '<div class="entry-for-row"><select id="f_for" data-pg="8">'+opts+'</select>'+
+    '<button type="button" class="btn ghost entry-for-search" data-a="forSearch" aria-label="'+esc(searchLab)+'" title="'+esc(searchLab)+'" aria-expanded="'+(open?'true':'false')+'" aria-controls="f_forq">⌕</button></div>'+
+    '<input id="f_forq" type="search" enterkeyhint="search" autocomplete="off" placeholder="Название, дата или сумма" value="'+esc(q)+'" aria-label="Найти трату"'+(open?'':' hidden')+'>'+
+    '</div>';
 }
 var EXPENSE_MODES=[
   ['own','В бюджете','Меняет остаток и учитывается в плане и итогах.'],
@@ -12336,6 +12381,7 @@ document.addEventListener('click',function(ev){
   else if(a==='walletPage')openWalletPage(v);
   else if(a==='walletBack')history.back();
   else if(a==='tip'){var tb=document.getElementById('tip_'+v);if(tb){tb.hidden=!tb.hidden;b.setAttribute('aria-expanded',tb.hidden?'false':'true')}}
+  else if(a==='forSearch'){if(!sh||!sh.d)return;var fq=document.getElementById('f_forq');sh.d.forSearchOpen=!(fq&&!fq.hidden);b.setAttribute('aria-expanded',sh.d.forSearchOpen?'true':'false');if(fq){fq.hidden=!sh.d.forSearchOpen;if(!sh.d.forSearchOpen){fq.value='';sh.d.forQ='';forRefreshSelect()}else setTimeout(function(){fq.focus()},30)}}
   else if(a==='mprev'){vym=nextYM(vym,-1);render()}
   else if(a==='mnext'){vym=nextYM(vym,1);render()}
   else if(a==='hf'){hf=v;render()}
@@ -13193,8 +13239,20 @@ document.addEventListener('change',function(ev){var t=ev.target;if(!t||!t.datase
   if(t.dataset.a==='carryRebind'){var opt=t.options[t.selectedIndex];rebindCarry(t.dataset.id,t.value,opt&&opt.getAttribute('data-date'));save();render();if(sh&&sh.potCarry)potCarrySheet();toast('Перенос привязан');return}
   if(t.dataset.a==='carryCancel'){cancelCarry(t.dataset.id);save();render();if(sh&&sh.potCarry)potCarrySheet();toast('Перенос отменён');return}
   if(t.dataset.pasDay){setPayoutPref(dayPrefKey(+t.dataset.pasDay),{mode:'all',allRest:t.value||'rules'});save();render();potPayoutRerender()}});
-document.addEventListener('change',function(ev){var t=ev.target;if(t&&t.id==='f_date'&&sh&&sh.d){var ff=document.getElementById('f_for');if(ff){var dd=Object.assign({},sh.d,{date:t.value||sh.d.date,for:ff.value});ff.innerHTML=forOpts(dd);if(ff.value!==dd.for)ff.value=''}}});
+function forRefreshSelect(){
+  if(!sh||!sh.d)return;
+  var ff=document.getElementById('f_for'),fq=document.getElementById('f_forq'),btn=document.querySelector('[data-a=forSearch]');
+  if(!ff)return;
+  var cur=ff.value;if(fq&&!fq.hidden)sh.d.forQ=fq.value;else if(fq&&fq.hidden)sh.d.forQ='';
+  var dd=Object.assign({},sh.d,{for:cur});
+  ff.innerHTML=forOpts(dd);
+  if(cur){ff.value=cur;if(ff.value!==cur)ff.value=''}
+  var hidden=+dd._forHidden||0,lab=hidden?'Найти старую трату, ещё '+hidden:'Найти старую трату';
+  if(btn){btn.setAttribute('aria-label',lab);btn.title=lab;btn.setAttribute('aria-expanded',fq&&!fq.hidden?'true':'false')}
+}
+document.addEventListener('change',function(ev){var t=ev.target;if(t&&t.id==='f_date'&&sh&&sh.d){sh.d.date=t.value||sh.d.date;forRefreshSelect()}});
 document.addEventListener('change',function(ev){var t=ev.target;if(t&&t.id==='f_for'&&sh&&sh.d)sh.d.forManual=true});
+document.addEventListener('input',function(ev){var t=ev.target;if(t&&t.id==='f_forq'&&sh&&sh.d)forRefreshSelect()});
 document.addEventListener('change',function(ev){var t=ev.target;if(t&&(t.id==='f_cat'||(t.hasAttribute&&t.hasAttribute('data-pc')))&&sh&&sh.d){partsLive();if(t.id==='f_cat')fundingLive()}});
 document.addEventListener('input',function(ev){var t=ev.target;if(!t||!sh||!sh.d)return;if(t.id==='f_note'||t.id==='f_amt'){var ff=document.getElementById('f_for');if(!ff||sh.d.forManual||ff.value)return;var nn=document.getElementById('f_note'),aa=document.getElementById('f_amt'),dd=document.getElementById('f_date');var am=refMatch(nn?nn.value:'',dd&&dd.value||sh.d.date||T,num(aa?aa.value:'')||0,S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip}));if(am)ff.value=am.id}});
 document.addEventListener('input',function(ev){var t=ev.target;if(t&&sh&&sh.wz&&/^w_(a|mo|n)/.test(t.id||''))wizPreview()});

@@ -743,9 +743,10 @@ test('траты из копилки учитывают возвраты, но �
     {id:'reserve-card',type:'e',cat:'gift',amt:15,acc:'other'},
   ];
   await openApp(page,{accounts,entries});
-  expect(await totals(page)).toMatchObject({life:0,cash:0,category:{pharm:650}});
+  expect(await totals(page)).toMatchObject({life:0,cash:0,category:{pharm:800}});
   await page.locator('#tabs [data-v=an]').click();
   await page.getByRole('button',{name:'Категории',exact:true}).click();
-  await expect(page.locator('[data-a=catHist][data-v=pharm] .amt')).toHaveText('650 ₽');
+  await expect(page.locator('[data-a=catHist][data-v=pharm] .amt')).toHaveText('800 ₽');
+  await expect(page.locator('[data-summary=unlinked-refunds] .amt')).toHaveText('+150 ₽');
   await expect(page.locator('[data-a=catHist][data-v=gift]')).toHaveCount(0);
 });

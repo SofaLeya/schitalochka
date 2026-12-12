@@ -90,7 +90,7 @@ test('R3: orphan for=deleted with matching note on another expense stays unlinke
  expect(r.cats.cafe).toBe(1500);
 });
 
-test('R4: unlinked refund does not drive dayNet below sum of category nets',async({page})=>{
+test('R4: unlinked refunds never reduce unrelated category totals or drive dayNet negative',async({page})=>{
  const r=await probe(page,()=>{
   T='2026-11-25';S.demo=false;S.simple=false;S.irreg=false;S.rare=[];
   S.accounts=[{id:'main',type:'main',start:10000}];
@@ -105,8 +105,10 @@ test('R4: unlinked refund does not drive dayNet below sum of category nets',asyn
   return {day:dayNet(T).v,life:lifeNet(S.entries),catSum,cats,bal:balance()};
  });
  expect(r.bal).toBe(9500);
- // согласованность day ↔ Σ категорий; не уходим в −500
- expect(r.day).toBe(r.catSum);
+ // Общий факт учитывает возврат, но категория кафе не меняется.
+ expect(r.catSum).toBe(500);
+ expect(r.cats).toEqual({cafe:500});
+ expect(r.day).toBe(0);
  expect(r.day).toBeGreaterThanOrEqual(0);
  expect(r.life).toBe(r.day);
 });

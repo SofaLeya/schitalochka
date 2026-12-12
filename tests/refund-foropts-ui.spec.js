@@ -245,10 +245,13 @@ test.describe('refund forOpts UI', () => {
       await page.setViewportSize(viewport);
       await openApp(page, { T: '2026-12-02', entries: entries.map(e => ({ ...e })) });
       await openRefund(page);
-      await expect(page.locator('#f_forq')).toBeVisible();
+      await expect(page.locator('#f_forq')).toBeHidden();
+      await expect(page.locator('[data-a=forSearch]')).toBeVisible();
       await expect(page.locator('#f_for option[value=oldFar]')).toHaveCount(0);
-      await expect(page.locator('#f_for_hint')).toContainText(/Ещё\s+\d+/);
       await page.fill('#f_amt', '50');
+      await page.locator('[data-a=forSearch]').click();
+      await expect(page.locator('#f_forq')).toBeVisible();
+      await expect(page.locator('[data-a=forSearch]')).toHaveAttribute('aria-expanded', 'true');
       await page.fill('#f_forq', 'Иголка архив');
       await expect(page.locator('#f_for option[value=oldFar]')).toHaveCount(1);
       await page.selectOption('#f_for', 'oldFar');

@@ -738,9 +738,11 @@ details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:bas
 .expense-note-row.entry-single{grid-template-columns:minmax(0,1fr)}
 .entry-date-only>[data-a="expenseDate"]{grid-column:1/-1}
 .entry-linked-expense{display:grid;gap:8px;min-width:0}
+.entry-for-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;min-width:0}
+.entry-for-row select{min-width:0;min-height:44px;text-overflow:ellipsis}
+.entry-for-search{width:44px;min-width:44px;height:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1}
 .entry-linked-expense #f_forq{min-width:0;min-height:40px}
-.entry-linked-expense select{min-width:0;min-height:44px;text-overflow:ellipsis}
-.entry-linked-expense .fine{margin:0}
+.entry-linked-expense #f_forq[hidden]{display:none!important}
 .expense-note-row #f_catq{padding-inline:8px 26px!important;background-position:right 8px center;color:var(--accent);font-weight:700;text-overflow:ellipsis}
 .expense-note-row:has(#f_note:focus) .expense-quick,.expense-quick:focus-within{display:block}
 .expense-quick{display:none;padding-top:4px}
@@ -9951,10 +9953,12 @@ function forOpts(d){
 }
 function forSelect(d){
   var opts=forOpts(d),hidden=+d._forHidden||0,q=d.forQ||'';
-  return '<div class="f entry-linked-expense"><label for="f_for" style="display:flex;align-items:center;gap:8px">К какой трате относится '+tipBtn('ref')+'</label>'+tipBox('ref','Возврат уменьшает траты за месяц: половина за общие покупки, возврат за заказ, кэшбэк. Если вернули за одну трату, выбери её, и возврат покажется прямо под ней. Если за много сразу, оставь «Ни к какой». Поиск находит более ранние покупки по названию, дате или сумме.')+
-    '<input id="f_forq" type="search" enterkeyhint="search" autocomplete="off" placeholder="Найти по названию, дате или сумме" value="'+esc(q)+'" aria-label="Найти трату">'+
-    '<select id="f_for" data-pg="8">'+opts+'</select>'+
-    (hidden&&!String(q||'').trim()?'<span class="fine" id="f_for_hint">Ещё '+hidden+' '+plw(hidden,'старая трата','старые траты','старых трат')+' — через поиск выше</span>':'')+
+  var open=!!d.forSearchOpen||!!String(q).trim();d.forSearchOpen=open;
+  var searchLab=hidden?'Найти старую трату, ещё '+hidden:'Найти старую трату';
+  return '<div class="f entry-linked-expense"><label for="f_for" style="display:flex;align-items:center;gap:8px">К какой трате относится '+tipBtn('ref')+'</label>'+tipBox('ref','Возврат уменьшает траты за месяц: половина за общие покупки, возврат за заказ, кэшбэк. Если вернули за одну трату, выбери её, и возврат покажется прямо под ней. Если за много сразу, оставь «Ни к какой». Кнопка поиска находит более ранние покупки по названию, дате или сумме.')+
+    '<div class="entry-for-row"><select id="f_for" data-pg="8">'+opts+'</select>'+
+    '<button type="button" class="btn ghost entry-for-search" data-a="forSearch" aria-label="'+esc(searchLab)+'" title="'+esc(searchLab)+'" aria-expanded="'+(open?'true':'false')+'" aria-controls="f_forq">⌕</button></div>'+
+    '<input id="f_forq" type="search" enterkeyhint="search" autocomplete="off" placeholder="Название, дата или сумма" value="'+esc(q)+'" aria-label="Найти трату"'+(open?'':' hidden')+'>'+
     '</div>';
 }
 var EXPENSE_MODES=[
@@ -12377,6 +12381,7 @@ document.addEventListener('click',function(ev){
   else if(a==='walletPage')openWalletPage(v);
   else if(a==='walletBack')history.back();
   else if(a==='tip'){var tb=document.getElementById('tip_'+v);if(tb){tb.hidden=!tb.hidden;b.setAttribute('aria-expanded',tb.hidden?'false':'true')}}
+  else if(a==='forSearch'){if(!sh||!sh.d)return;var fq=document.getElementById('f_forq');sh.d.forSearchOpen=!(fq&&!fq.hidden);b.setAttribute('aria-expanded',sh.d.forSearchOpen?'true':'false');if(fq){fq.hidden=!sh.d.forSearchOpen;if(!sh.d.forSearchOpen){fq.value='';sh.d.forQ='';forRefreshSelect()}else setTimeout(function(){fq.focus()},30)}}
   else if(a==='mprev'){vym=nextYM(vym,-1);render()}
   else if(a==='mnext'){vym=nextYM(vym,1);render()}
   else if(a==='hf'){hf=v;render()}
@@ -13236,16 +13241,14 @@ document.addEventListener('change',function(ev){var t=ev.target;if(!t||!t.datase
   if(t.dataset.pasDay){setPayoutPref(dayPrefKey(+t.dataset.pasDay),{mode:'all',allRest:t.value||'rules'});save();render();potPayoutRerender()}});
 function forRefreshSelect(){
   if(!sh||!sh.d)return;
-  var ff=document.getElementById('f_for'),fq=document.getElementById('f_forq');
+  var ff=document.getElementById('f_for'),fq=document.getElementById('f_forq'),btn=document.querySelector('[data-a=forSearch]');
   if(!ff)return;
-  var cur=ff.value;if(fq)sh.d.forQ=fq.value;
+  var cur=ff.value;if(fq&&!fq.hidden)sh.d.forQ=fq.value;else if(fq&&fq.hidden)sh.d.forQ='';
   var dd=Object.assign({},sh.d,{for:cur});
   ff.innerHTML=forOpts(dd);
   if(cur){ff.value=cur;if(ff.value!==cur)ff.value=''}
-  var hidden=+dd._forHidden||0,qTrim=String(sh.d.forQ||'').trim(),hint=document.getElementById('f_for_hint');
-  var tip=hidden&&!qTrim?'Ещё '+hidden+' '+plw(hidden,'старая трата','старые траты','старых трат')+' — через поиск выше':'';
-  if(hint){hint.hidden=!tip;hint.textContent=tip}
-  else if(tip&&ff.parentNode){hint=document.createElement('span');hint.className='fine';hint.id='f_for_hint';hint.textContent=tip;ff.parentNode.appendChild(hint)}
+  var hidden=+dd._forHidden||0,lab=hidden?'Найти старую трату, ещё '+hidden:'Найти старую трату';
+  if(btn){btn.setAttribute('aria-label',lab);btn.title=lab;btn.setAttribute('aria-expanded',fq&&!fq.hidden?'true':'false')}
 }
 document.addEventListener('change',function(ev){var t=ev.target;if(t&&t.id==='f_date'&&sh&&sh.d){sh.d.date=t.value||sh.d.date;forRefreshSelect()}});
 document.addEventListener('change',function(ev){var t=ev.target;if(t&&t.id==='f_for'&&sh&&sh.d)sh.d.forManual=true});

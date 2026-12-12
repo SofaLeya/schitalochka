@@ -32,17 +32,18 @@ async function openApp(page, { T = '2026-12-02', accounts, entries = [], extra =
     };\n`;
     await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
   });
-  await page.addInitScript(({ key, accounts, entries, extra }) => {
-    if (localStorage.getItem(key)) return;
-    localStorage.setItem(key, JSON.stringify(Object.assign({
-      v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: false,
-      g2L: 1, cur: 'RUB', dayLimit: 2000, planFrom: '2026-01-01',
-      incomes: [], rules: [], recur: [], rare: [],
-      accounts: accounts || [{ id: 'main', name: 'Карта', type: 'main', start: 10000, live: true, planSpend: true }],
-      entries
-    }, extra)));
-  }, { key: KEY, accounts, entries, extra });
+  const payload = Object.assign({
+    v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: false,
+    g2L: 1, cur: 'RUB', dayLimit: 2000, planFrom: '2026-01-01',
+    incomes: [], rules: [], recur: [], rare: [],
+    accounts: accounts || [{ id: 'main', name: 'Карта', type: 'main', start: 10000, live: true, planSpend: true }],
+    entries
+  }, extra);
   await page.goto('/index.html');
+  await page.evaluate(({ key, payload }) => {
+    localStorage.setItem(key, JSON.stringify(payload));
+  }, { key: KEY, payload });
+  await page.reload();
   await page.waitForFunction(() => window.__RF);
   await page.evaluate(d => window.__RF.setT(d), T);
 }
@@ -215,6 +216,59 @@ test.describe('refund forOpts UI', () => {
     }));
     expect(metrics.bal).toBe(7600); // 10000-2000-800+300+100
     expect(metrics.day).toBeGreaterThanOrEqual(0);
+  });
+
+  test('поиск траты за пределами OLD_CAP=60: связать, сохранить, reload (390 и 320)', async ({ page }) => {
+    const entries = [];
+    // 65 покупок в прошлых месяцах (новее → старше); oldFar — самая старая, вне первых 60
+    for (let i = 0; i < 65; i++) {
+      const day = 28 - (i % 27);
+      const month = 10 - Math.floor(i / 28); // 10, then 9...
+      const m = Math.max(1, month);
+      const date = `2026-${String(m).padStart(2, '0')}-${String(Math.max(1, day)).padStart(2, '0')}`;
+      entries.push({
+        id: `old${i}`,
+        type: 'e',
+        amt: 100 + i,
+        cat: 'cafe',
+        note: i === 64 ? 'Иголка архив 777' : `Покупка ${i}`,
+        date,
+        acc: 'main'
+      });
+    }
+    // ensure unique oldest date earlier than the rest
+    entries[64].date = '2025-03-15';
+    entries[64].amt = 777;
+    entries[64].id = 'oldFar';
+
+    async function linkViaSearch(viewport, shot) {
+      await page.setViewportSize(viewport);
+      await openApp(page, { T: '2026-12-02', entries: entries.map(e => ({ ...e })) });
+      await openRefund(page);
+      await expect(page.locator('#f_forq')).toBeVisible();
+      await expect(page.locator('#f_for option[value=oldFar]')).toHaveCount(0);
+      await expect(page.locator('#f_for_hint')).toContainText(/Ещё\s+\d+/);
+      await page.fill('#f_amt', '50');
+      await page.fill('#f_forq', 'Иголка архив');
+      await expect(page.locator('#f_for option[value=oldFar]')).toHaveCount(1);
+      await page.selectOption('#f_for', 'oldFar');
+      await snap(page, shot);
+      await submit(page);
+      const saved = await page.evaluate(() => window.__RF.refunds().find(x => x.amt === 50));
+      expect(saved.for).toBe('oldFar');
+      expect(saved.date).toBe('2026-12-02');
+      await page.reload();
+      await page.waitForFunction(() => window.__RF);
+      const raw = await page.evaluate(() => {
+        const d = JSON.parse(localStorage.getItem('podkopka-v1') || '{}');
+        const r = (d.entries || []).find(e => e.cat === 'refund' && e.amt === 50);
+        return { for: r && r.for, date: r && r.date, amt: r && r.amt };
+      });
+      expect(raw).toEqual({ for: 'oldFar', date: '2026-12-02', amt: 50 });
+    }
+
+    await linkViaSearch({ width: 390, height: 740 }, 'search-oldfar-390');
+    await linkViaSearch({ width: 320, height: 568 }, 'search-oldfar-320');
   });
 
   test('копейки 250,33 и повторное сохранение через UI', async ({ page }) => {

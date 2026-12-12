@@ -9906,12 +9906,28 @@ function tplRead(){var t=sh.t;t.note=document.getElementById('t_note').value.tri
 function tplListHtml(){var l=tpls();return (l.length?'<div class="list">'+l.map(function(t){var c=CMAP[t.cat]||CMAP.other;return '<button class="row" data-a="tplEdit" data-id="'+t.id+'" style="text-align:left;width:100%">'+cdot(c)+'<div class="grow"><div class="t" style="font-size:14px">'+esc(t.note||c.name)+'</div><div class="s">'+tplWhen(t)+(t.amt?' · ~'+money(t.amt):'')+(t.half?' · пополам':'')+'</div></div></button>'}).join('')+'</div>':'<p class="fine" style="margin:0">Пока нет. Например, закупка продуктов раз в неделю или стрижка раз в месяц.</p>')+'<button type="button" class="btn ghost sm" data-a="tplNew">＋ Добавить</button>'}
 function entryMode(d){return d.nobal?'other':d.skip?'proxy':'own'}
 function forOpts(d){
-  var dt=d.date||T,ym=dt.slice(0,7),cur=d.for||'',prev=iso(addDays(parse(dt),-1));
+  var dt=d.date||T,ym=dt.slice(0,7),cur=d.for||'',prev=iso(addDays(parse(dt),-1)),ry=dt.slice(0,4);
   if(!cur&&!d.forManual){var am=refMatch(d.note,dt,num(d.amt)||0,S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip}));if(am)cur=am.id}
-  var l=S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip&&x.date.slice(0,7)===ym&&x.date<=dt}).sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0});
-  var g1=l.filter(function(x){return x.date===dt}),g2=l.filter(function(x){return x.date===prev}),g3=l.filter(function(x){return x.date!==dt&&x.date!==prev});
-  function og(t,a){return a.length?'<optgroup label="'+t+'">'+a.map(function(x){var c=CMAP[x.cat]||CMAP.other;return '<option value="'+x.id+'"'+(cur===x.id?' selected':'')+'>'+esc(fdate(x.date)+' · '+(x.note||c.name)+' · '+money(x.amt))+'</option>'}).join('')+'</optgroup>':''}
-  return '<option value="">Ни к какой (общий возврат)</option>'+og('В день возврата',g1)+og('Накануне',g2)+og('Раньше',g3);
+  /* все траты до даты возврата: текущий месяц сверху, прошлые месяцы/годы — отдельными группами */
+  var all=S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip&&x.date<=dt}).sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0});
+  if(cur&&!all.some(function(x){return x.id===cur})){
+    var linked=S.entries.find(function(x){return x.id===cur&&!x.demo&&x.type==='e'&&!x.skip});
+    if(linked)all=all.concat([linked]);
+  }
+  var same=all.filter(function(x){return x.date.slice(0,7)===ym}),older=all.filter(function(x){return x.date.slice(0,7)!==ym});
+  /* не раздувать select: не больше 60 прошлых трат + текущая привязка */
+  var OLD_CAP=60;
+  if(older.length>OLD_CAP){
+    var head=older.slice(0,OLD_CAP),seen={};head.forEach(function(x){seen[x.id]=1});
+    if(cur&&!seen[cur]){var miss=older.find(function(x){return x.id===cur});if(miss)head.push(miss)}
+    older=head;
+  }
+  var g1=same.filter(function(x){return x.date===dt}),g2=same.filter(function(x){return x.date===prev}),g3=same.filter(function(x){return x.date!==dt&&x.date!==prev});
+  function optLab(x){var c=CMAP[x.cat]||CMAP.other,fd=x.date.slice(0,4)===ry?fdate(x.date):fdateY(x.date);return esc(fd+' · '+(x.note||c.name)+' · '+money(x.amt))}
+  function og(t,a){return a.length?'<optgroup label="'+t+'">'+a.map(function(x){return '<option value="'+x.id+'"'+(cur===x.id?' selected':'')+'>'+optLab(x)+'</option>'}).join('')+'</optgroup>':''}
+  var byYm={},ymOrder=[];older.forEach(function(x){var m=x.date.slice(0,7);if(!byYm[m]){byYm[m]=[];ymOrder.push(m)}byYm[m].push(x)});
+  var olderHtml=ymOrder.map(function(m){return og(cap(MONTHS[+m.slice(5)-1])+' '+m.slice(0,4),byYm[m])}).join('');
+  return '<option value="">Ни к какой (общий возврат)</option>'+og('В день возврата',g1)+og('Накануне',g2)+og('Раньше в этом месяце',g3)+olderHtml;
 }
 function forSelect(d){
   return '<div class="f entry-linked-expense"><label for="f_for" style="display:flex;align-items:center;gap:8px">К какой трате относится '+tipBtn('ref')+'</label>'+tipBox('ref','Возврат уменьшает траты за месяц: половина за общие покупки, возврат за заказ, кэшбэк. Если вернули за одну трату, выбери её, и возврат покажется прямо под ней. Если за много сразу, оставь «Ни к какой».')+'<select id="f_for" data-pg="8">'+forOpts(d)+'</select></div>';

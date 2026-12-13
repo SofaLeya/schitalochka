@@ -1688,10 +1688,10 @@ var WD=['воскресенье','понедельник','вторник','ср
 var CATS=[
  ['prod','Продукты'],['cafe','Кафе и доставка'],['trans','Транспорт'],['taxi','Такси и каршеринг'],['rent','Жильё'],['kom','Коммуналка'],
  ['conn','Связь и интернет'],['subs','Подписки'],['health','Здоровье'],['pharm','Аптека'],['beauty','Красота'],['cloth','Одежда'],
- ['tech','Техника'],['fun','Развлечения'],['gift','Подарки'],['edu','Образование'],['trip','Путешествия'],['sport','Спорт'],
+ ['tech','Техника'],['fun','Развлечения'],['gift','Подарки другим'],['edu','Образование'],['trip','Путешествия'],['sport','Спорт'],
  ['home','Дом и быт'],['pets','Питомцы'],['debt','Долги и кредиты'],['tax','Налоги и сборы'],['save','Накопления'],['help','Помощь близким'],['other','Прочее']
 ].map(function(c,i){return {id:c[0],name:c[1],color:'hsl('+Math.round(i*360/25)+' 62% 56%)'}});
-var ICATS=[['salary','Зарплата'],['side','Подработка'],['gift_in','Подарок'],['refund','Возврат'],['other_in','Прочее']].map(function(c){return {id:c[0],name:c[1],color:'var(--in)'}});
+var ICATS=[['salary','Зарплата'],['side','Подработка'],['gift_in','Подарки мне'],['refund','Возврат'],['other_in','Прочее']].map(function(c){return {id:c[0],name:c[1],color:'var(--in)'}});
 var CICO={"prod": "🛒", "cafe": "☕", "trans": "🚌", "taxi": "🚕", "rent": "🏠", "kom": "💡", "conn": "📱", "subs": "📺", "health": "🩺", "pharm": "💊", "beauty": "💅", "cloth": "👕", "tech": "💻", "fun": "🎬", "gift": "🎁", "edu": "📚", "trip": "✈️", "sport": "⚽", "home": "🧺", "pets": "🐾", "debt": "🏦", "tax": "🧾", "save": "🐷", "help": "🤝", "other": "📦", "salary": "💰", "side": "💼", "gift_in": "🎁", "refund": "↩️", "other_in": "➕"};
 CATS.concat(ICATS).forEach(function(c){c.ico=CICO[c.id]||''});
 var CCICO=['🛒','☕','🍔','🍕','🍣','🍰','🍫','🍷','🥤','🚌','🚕','🚗','⛽','🚲','✈️','🏠','💡','📱','📺','🎮','🎬','🎵','🎧','📚','🎓','💻','📷','🎁','🎉','💅','💄','💇','👕','👟','👜','💍','🩺','💊','🦷','🧘','⚽','🏋️','🐾','🐱','🐶','🌿','🧺','🧹','🔧','🛋️','🧸','👶','💼','💰','💳','🏦','🧾','🤝','❤️','⭐','🎨','🧶','☁️','🎂','🍿','🚬','🎲','📦'];
@@ -1965,13 +1965,14 @@ function syncCats(){
   if(!Array.isArray(S.ccats))S.ccats=[];
   S.ccats.forEach(function(c){var o={id:c.id,name:c.name,color:c.inc?'var(--in)':c.color,custom:true,inc:!!c.inc,ico:c.ico||''};(c.inc?ICATS:CATS).push(o);CMAP[c.id]=o});
 }
+function catLegacyLabel(c){return c&&c.id==='gift'?'Подарки':c&&c.id==='gift_in'?'Подарок':''}
 function catPool(){return sh&&sh.d&&sh.d.type==='e'?CATS:ICATS.filter(function(c){return c.id!=='refund'})}
 /* категория: одно поле, печатаешь - список подходящих прямо под ним */
 function catShow(){var q=document.getElementById('f_catq');if(!q||!sh||!sh.d||document.activeElement===q)return;var c=sh.d.cat;q.value=c&&CMAP[c]?CMAP[c].name:''}
 function catList(q){
   var l=document.getElementById('f_catl');if(!l||!sh||!sh.d)return;
-  var pool=catPool(),n=norm(q),hit=n?pool.filter(function(c){return norm(c.name).split(/[^а-яa-z0-9]+/).some(function(w){return w.indexOf(n)===0})}):pool;
-  var exact=n&&pool.some(function(c){return norm(c.name)===n});
+  var pool=catPool(),n=norm(q),hit=n?pool.filter(function(c){return (norm(c.name)+' '+norm(catLegacyLabel(c))).split(/[^а-яa-z0-9]+/).some(function(w){return w.indexOf(n)===0})}):pool;
+  var exact=n&&pool.some(function(c){return norm(c.name)===n||norm(catLegacyLabel(c))===n});
   var h=sortCats(hit).map(function(c){return '<button type="button" data-cv="'+c.id+'" class="'+(c.id===sh.d.cat?'on':'')+'">'+cdot(c)+''+esc(c.name)+'</button>'}).join('');
   if(n&&!hit.length)h='<div class="fine" style="padding:10px 14px">Такой категории нет</div>';
   h+=n?(exact?'':'<button type="button" data-cv="__newq" class="add">＋ Создать «'+esc(String(q).trim())+'»</button>'):'<button type="button" data-cv="__new" class="add">＋ Своя категория…</button>';
@@ -1984,7 +1985,7 @@ function catPick(v){
   if(v!=='__newq'&&v!=='__new'){if(q)q.blur();if(sh&&sh.d&&sh.d.type==='e'&&!sh.d.clsManual)autoCls(v);catShow()}}
 function newCat(name,inc){name=String(name||'').trim().slice(0,40);if(!name)return null;
   if(!Array.isArray(S.ccats))S.ccats=[];
-  var ex=(inc?ICATS:CATS).filter(function(c){return norm(c.name)===norm(name)})[0];if(ex)return ex.id;
+  var pool=inc?ICATS:CATS,n=norm(name);var ex=pool.find(function(c){return norm(c.name)===n})||pool.find(function(c){return norm(catLegacyLabel(c))===n});if(ex)return ex.id;
   var c={id:'c_'+uid(),name:name,color:inc?'var(--in)':'hsl('+((S.ccats.length*47+15)%360)+' 70% 45%)'};if(inc)c.inc=true;S.ccats.push(c);save();syncCats();return c.id}
 var NEWCAT='<option value="__new">＋ Своя категория…</option>';
 syncCats();if(S.simple===undefined)S.simple=true;if(!Array.isArray(S.rules))S.rules=[];if(!Array.isArray(S.skips))S.skips=[];
@@ -6483,6 +6484,21 @@ function hdLabel(k){var D=hd||{};
   if(k==='a')return (haOpts().filter(function(o){return o[0]===(D.a||'')})[0]||haOpts()[0])[1];
   if(k==='sk')return (HSKOPT.filter(function(o){return o[0]===(D.sk||'')})[0]||HSKOPT[0])[1]}
 function hdSync(){['per','c','acc','a','sk'].forEach(function(k){var e=document.getElementById('hv_'+k);if(e)e.textContent=hdLabel(k)})}
+function histCategoryChoices(type){
+  var out=[];
+  if(type==='all'||type==='e')out=out.concat(CATS.map(function(c){return {id:c.id,name:c.name}}));
+  if(type==='all'||type==='i')out=out.concat(ICATS.map(function(c){return {id:c.id,name:c.name+(type==='all'?' (доход)':'')}}));
+  if(type==='all'||type==='t')out.push({id:'__t',name:'Переводы'});
+  return out;
+}
+function histSwitchType(type){
+  // Подарки связаны по смыслу, но их ID и финансовые записи различны.
+  if(type==='i'&&hc==='gift')hc='gift_in';
+  else if(type==='e'&&hc==='gift_in')hc='gift';
+  else if(type!=='all'&&hc&&!histCategoryChoices(type).some(function(c){return c.id===hc}))hc='';
+  if(type!=='all'&&type!=='e'&&hsk==='split')hsk='';
+  hf=type;hd=null;
+}
 function histFiltered(){return !!(hq||ha||hc||hacc||hsk||hfrom||hto)}
 function histMatch(x){
   if(hfrom&&x.date<hfrom)return false;if(hto&&x.date>hto)return false;
@@ -6491,7 +6507,7 @@ function histMatch(x){
   if(hacc&&!entryUsesAccount(x,hacc))return false;
   if(hsk==='skip'&&!x.skip)return false;if(hsk==='split'&&!(x.split>0))return false;
   if(!hq)return true;var q=norm(hq),c=x.type==='t'?'перевод':norm((CMAP[x.cat]||CMAP.other).name);
-  if(norm(x.note).indexOf(q)>=0||c.indexOf(q)>=0)return true;var qn=q.replace(/\s/g,'');return /^\d+$/.test(qn)&&String(Math.round(x.amt)).indexOf(qn)>=0;
+  if(norm(x.note).indexOf(q)>=0||c.indexOf(q)>=0||norm(catLegacyLabel(CMAP[x.cat])).indexOf(q)>=0)return true;var qn=q.replace(/\s/g,'');return /^\d+$/.test(qn)&&String(Math.round(x.amt)).indexOf(qn)>=0;
 }
 /* трата с тем же названием, что у возврата («Возврат: Ужин» или просто «Ужин»):
    сначала тот же месяц, при явной пометке «Возврат:» - и более ранние месяцы (без потери связи). */
@@ -6618,7 +6634,7 @@ function historyFiltersSheet(){
   var fp='<div class="card" style="gap:8px"><div class="help f" style="gap:6px">'+
     grp('per','Период',hdLabel('per'),'<div class="two"><input id="h_from" type="date" value="'+esc(D.from||'')+'" style="'+SEL+'"><input id="h_to" type="date" value="'+esc(D.to||'')+'" style="'+SEL+'"></div>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+[['m0','этот месяц'],['m1','прошлый месяц'],['d7','7 дней'],['d30','30 дней'],['','любой']].map(function(o){return '<button type="button" class="btn ghost sm" style="flex:none;padding:6px 10px;font-size:13px" data-a="hPer" data-v="'+o[0]+'">'+o[1]+'</button>'}).join('')+'</div>')+
-    grp('c','Категория',hdLabel('c'),'<select id="h_c" style="'+SEL+'"><option value="">все</option>'+CATS.map(function(c){return '<option value="'+c.id+'"'+(D.c===c.id?' selected':'')+'>'+esc(c.name)+'</option>'}).join('')+ICATS.map(function(c){return '<option value="'+c.id+'"'+(D.c===c.id?' selected':'')+'>'+esc(c.name)+' (доход)</option>'}).join('')+'<option value="__t"'+(D.c==='__t'?' selected':'')+'>Переводы</option></select>')+
+    grp('c','Категория',hdLabel('c'),'<select id="h_c" style="'+SEL+'"><option value="">все</option>'+histCategoryChoices(hf).map(function(c){return '<option value="'+c.id+'"'+(D.c===c.id?' selected':'')+'>'+esc(c.name)+'</option>'}).join('')+'</select>')+
     grp('acc','Счёт',hdLabel('acc'),'<select id="h_acc" style="'+SEL+'"><option value="">все</option>'+S.accounts.map(function(a){return '<option value="'+a.id+'"'+(D.acc===a.id?' selected':'')+'>'+esc(accName(a))+'</option>'}).join('')+'</select>')+
     grp('a','Сумма',hdLabel('a'),'<select id="h_a" style="'+SEL+'">'+haOpts().map(function(o){return '<option value="'+o[0]+'"'+((D.a||'')===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>')+
     grp('sk','Особые',hdLabel('sk'),'<select id="h_sk" style="'+SEL+'">'+HSKOPT.map(function(o){return '<option value="'+o[0]+'"'+((D.sk||'')===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>')+
@@ -7322,7 +7338,7 @@ function xlNum(v){if(typeof v==='number')return v;var t=String(v==null?'':v).tri
 function xlCurOf(t){t=String(t||'');var m=t.toUpperCase().match(/\b([A-Z]{3})\b/);if(m&&CUR[m[1]])return m[1];if(/RUR|РУБ/i.test(t))return 'RUB';
   var ks=Object.keys(CUR);for(var i=0;i<ks.length;i++){var sy=CUR[ks[i]][0];if(sy.length<=2&&!/^[A-Za-zА-Яа-я]/.test(sy)&&t.indexOf(sy)>=0&&!(sy==='$'&&/C\$/.test(t)))return ks[i]}return ''}
 function xlCat(name,type){var n=norm(name);if(!n)return '';var list=type==='i'?ICATS:CATS;
-  var c=list.filter(function(x){return x.id===n||norm(x.name)===n})[0]||list.filter(function(x){var k=norm(x.name);return k.indexOf(n)===0||n.indexOf(k)===0})[0];return c?c.id:''}
+  var c=list.filter(function(x){return x.id===n||norm(x.name)===n})[0]||list.find(function(x){return norm(catLegacyLabel(x))===n})||list.filter(function(x){var k=norm(x.name);return k.indexOf(n)===0||n.indexOf(k)===0})[0];return c?c.id:''}
 function xlGuessCols(head){var g={date:-1,amt:-1,note:-1,cat:-1,type:-1,debit:-1,credit:-1,cur:-1};
   head.forEach(function(h,i){h=norm(h);if(!h)return;
     if(/остат|баланс|balance|saldo|bakiye/.test(h))return; // остаток на счёте - это не сумма операции
@@ -12379,7 +12395,7 @@ document.addEventListener('click',function(ev){
   else if(a==='forSearch'){if(!sh||!sh.d)return;var fq=document.getElementById('f_forq');sh.d.forSearchOpen=!(fq&&!fq.hidden);b.setAttribute('aria-expanded',sh.d.forSearchOpen?'true':'false');if(fq){fq.hidden=!sh.d.forSearchOpen;if(!sh.d.forSearchOpen){fq.value='';sh.d.forQ='';forRefreshSelect()}else setTimeout(function(){fq.focus()},30)}}
   else if(a==='mprev'){vym=nextYM(vym,-1);render()}
   else if(a==='mnext'){vym=nextYM(vym,1);render()}
-  else if(a==='hf'){hf=v;render()}
+  else if(a==='hf'){histSwitchType(v);render()}
   else if(a==='planPendingOpen'){if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';itab='save';window.scrollTo(0,0);render()}
   else if(a==='planPaydayManage'){closeSheet();itab='payments';window.scrollTo(0,0);render()}
   else if(a==='planBillsLater'){planBillsMonths=Math.min(119,Math.max(planBillsMonths+1,ymDiff(T.slice(0,7),v.slice(0,7))));render()}
@@ -12447,7 +12463,7 @@ document.addEventListener('click',function(ev){
   }
   else if(a==='hMore'){hMonths+=1;render()}
   else if(a==='hFilt'){hd={from:hfrom,to:hto,c:hc,acc:hacc,a:ha,sk:hsk};historyFiltersSheet()}
-  else if(a==='hApply'){if(hd){hfrom=hd.from||'';hto=hd.to||'';hc=hd.c||'';hacc=hd.acc||'';ha=hd.a||'';hsk=hd.sk||''}if(hfrom&&hto&&hfrom>hto){var tt=hfrom;hfrom=hto;hto=tt}hfo=false;closeSheet();render();window.scrollTo(0,0)}
+  else if(a==='hApply'){if(hd){hfrom=hd.from||'';hto=hd.to||'';hc=histCategoryChoices(hf).some(function(c){return c.id===hd.c})?hd.c:'';hacc=hd.acc||'';ha=hd.a||'';hsk=hd.sk||''}if(hfrom&&hto&&hfrom>hto){var tt=hfrom;hfrom=hto;hto=tt}hfo=false;closeSheet();render();window.scrollTo(0,0)}
   else if(a==='dayHist'){hq='';ha='';hacc='';hsk='';hc='';hd=null;hfo=false;hf='all';hfrom=v;hto=v;if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='hist';window.scrollTo(0,0);render()}
   else if(a==='smallHist'||a==='noteHist'){hacc='';hsk='';hc='';hd=null;hfo=false;hf='e';hq=a==='noteHist'?v:'';ha=a==='smallHist'?'lt300':'';var cha=vym.split('-');hfrom=vym+'-01';hto=vym+'-'+p2(dim(+cha[0],+cha[1]-1));if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='hist';window.scrollTo(0,0);render()}
   else if(a==='analysisSection'){analysisSection=v;render();window.scrollTo(0,0)}

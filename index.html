@@ -6489,7 +6489,10 @@ function histCategoryChoices(type){
   if(type==='all'||type==='e')out=out.concat(CATS.map(function(c){return {id:c.id,name:c.name}}));
   if(type==='all'||type==='i')out=out.concat(ICATS.map(function(c){return {id:c.id,name:c.name+(type==='all'?' (доход)':'')}}));
   if(type==='all'||type==='t')out.push({id:'__t',name:'Переводы'});
-  return out;
+  // В общем списке сортируем обе строки подарков как одну группу.
+  // Стабильная сортировка сохраняет порядок «другим», затем «мне».
+  function sortName(c){return type==='all'&&c.id==='gift_in'?CMAP.gift.name:c.name}
+  return out.sort(function(a,b){return sortName(a).localeCompare(sortName(b),'ru')});
 }
 function histSwitchType(type){
   if(type!==hf)hScope='';
@@ -6671,7 +6674,7 @@ function historyFiltersSheet(){
   var fp='<div class="card" style="gap:8px"><div class="help f" style="gap:6px">'+
     grp('per','Период',hdLabel('per'),'<div class="two"><input id="h_from" type="date" value="'+esc(D.from||'')+'" style="'+SEL+'"><input id="h_to" type="date" value="'+esc(D.to||'')+'" style="'+SEL+'"></div>'+
       '<div style="display:flex;gap:6px;flex-wrap:wrap">'+[['m0','этот месяц'],['m1','прошлый месяц'],['d7','7 дней'],['d30','30 дней'],['','любой']].map(function(o){return '<button type="button" class="btn ghost sm" style="flex:none;padding:6px 10px;font-size:13px" data-a="hPer" data-v="'+o[0]+'">'+o[1]+'</button>'}).join('')+'</div>')+
-    grp('c','Категория',hdLabel('c'),'<select id="h_c" style="'+SEL+'"><option value="">все</option>'+histCategoryChoices(hf).map(function(c){return '<option value="'+c.id+'"'+(D.c===c.id?' selected':'')+'>'+esc(c.name)+'</option>'}).join('')+'</select>')+
+    grp('c','Категория',hdLabel('c'),'<select id="h_c" style="'+SEL+'"><option value="">Все</option>'+histCategoryChoices(hf).map(function(c){return '<option value="'+c.id+'"'+(D.c===c.id?' selected':'')+'>'+esc(c.name)+'</option>'}).join('')+'</select>')+
     grp('acc','Счёт',hdLabel('acc'),'<select id="h_acc" style="'+SEL+'"><option value="">все</option>'+S.accounts.map(function(a){return '<option value="'+a.id+'"'+(D.acc===a.id?' selected':'')+'>'+esc(accName(a))+'</option>'}).join('')+'</select>')+
     grp('a','Сумма',hdLabel('a'),'<select id="h_a" style="'+SEL+'">'+haOpts().map(function(o){return '<option value="'+o[0]+'"'+((D.a||'')===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>')+
     grp('sk','Особые',hdLabel('sk'),'<select id="h_sk" style="'+SEL+'">'+HSKOPT.map(function(o){return '<option value="'+o[0]+'"'+((D.sk||'')===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>')+

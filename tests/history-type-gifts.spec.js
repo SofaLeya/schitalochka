@@ -11,7 +11,7 @@ const data=[
  {id:'move',type:'t',amt:1000,date:'2026-12-04',from:'m',to:'card'},
  {id:'custom',type:'i',cat:'c_in',amt:800,date:'2026-12-05',acc:'m'},
 ];
-async function open(page,width){
+async function open(page,width,ccats=[{id:'c_in',name:'Донаты',inc:true}]){
  await page.setViewportSize({width,height:width===320?600:740});
  await page.clock.setFixedTime(new Date(2026,11,13,12));
  await page.route(u=>!['localhost','127.0.0.1'].includes(u.hostname),r=>r.abort());
@@ -20,10 +20,10 @@ async function open(page,width){
   if(!html.includes(marker))throw Error('missing test marker');
   await route.fulfill({response,body:html.replace(marker,'window.giftImportAliases=()=>[xlCat("Подарки","e"),xlCat("Подарок","i"),xlCat("Подарки другим","e"),xlCat("Подарки мне","i"),newCat("Подарок",true),newCat("Подарки",false)];\n'+marker)});
  });
- await page.addInitScript(({data,storageKey})=>{
+ await page.addInitScript(({data,storageKey,ccats})=>{
   if(localStorage.getItem(storageKey))return;
-  localStorage.setItem(storageKey,JSON.stringify({v:1,setup:1,onb:1,unameAsked:1,planAsked:1,demo:false,simple:true,cardsOn:true,cur:'RUB',dayLimit:2000,accounts:[{id:'m',name:'Карта 1',type:'main',start:10000,live:true,planSpend:true},{id:'card',name:'Карта 2',type:'other',start:5000,live:true,planSpend:true}],entries:data,ccats:[{id:'c_in',name:'Донаты',inc:true}],rules:[],recur:[],incomes:[],rare:[]}));
- },{data,storageKey});
+  localStorage.setItem(storageKey,JSON.stringify({v:1,setup:1,onb:1,unameAsked:1,planAsked:1,demo:false,simple:true,cardsOn:true,cur:'RUB',dayLimit:2000,accounts:[{id:'m',name:'Карта 1',type:'main',start:10000,live:true,planSpend:true},{id:'card',name:'Карта 2',type:'other',start:5000,live:true,planSpend:true}],entries:data,ccats,rules:[],recur:[],incomes:[],rare:[]}));
+ },{data,storageKey,ccats});
  await page.goto('/index.html');
 }
 const row=(p,id)=>p.locator('#hlist [data-id="'+id+'"]');
@@ -67,4 +67,40 @@ for(const width of [320,390])test('gift direction, compatible filters, totals an
  const actual=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),storageKey);
  expect(actual.entries.map(e=>[e.id,e.type,e.cat,e.amt])).toEqual(data.map(e=>[e.id,e.type,e.cat,e.amt]));
  expect(actual.ccats).toHaveLength(1);
+});
+
+for(const width of [320,390])test('русский порядок категорий и сохранение выбора '+width,async({page})=>{
+ const custom=[
+  {id:'c_last',name:'Яхта'},{id:'c_in',name:'Донаты',inc:true},
+  {id:'c_first',name:'Абонемент'},{id:'c_tree',name:'Ёлка',inc:true},
+  {id:'c_between',name:'Подарки коллегам'}
+ ];
+ await open(page,width,custom);
+ await page.locator('.tabs [data-v=hist]').click();
+ for(const [type,selected] of [['all','gift_in'],['e','c_first'],['i','c_in']]){
+  await switchTo(page,type);
+  await filter(page,'c');
+  const choices=await page.locator('#h_c option').evaluateAll(opts=>opts.map(o=>[o.value,o.text]));
+  expect(choices.shift()).toEqual(['','Все']);
+  const names=new Map(choices);
+  for(const c of custom){
+   const visible=type==='all'||(type==='i')===!!c.inc;
+   expect(names.get(c.id)).toBe(visible?c.name+(type==='all'&&c.inc?' (доход)':''):undefined);
+  }
+  expect(names.has('gift')).toBe(type!=='i');
+  expect(names.has('gift_in')).toBe(type!=='e');
+  if(type==='all'){
+   const start=choices.findIndex(([id])=>id==='gift');
+   expect(choices.slice(start,start+2)).toEqual([['gift','Подарки другим'],['gift_in','Подарки мне (доход)']]);
+   choices.splice(start+1,1);
+  }
+  const labels=choices.map(([,label])=>label);
+  expect(labels).toEqual([...labels].sort((a,b)=>a.localeCompare(b,'ru')));
+  await page.selectOption('#h_c',selected);
+  await apply(page);
+  await filter(page,'c');
+  await expect(page.locator('#h_c')).toHaveValue(selected);
+  await apply(page);
+  if(type==='i')await expect(row(page,'custom')).toBeVisible();
+ }
 });

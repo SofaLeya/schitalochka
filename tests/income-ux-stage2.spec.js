@@ -39,14 +39,10 @@ function seedState(extra) {
   incomeViewMonth = null;
   save();
   render();
-  window.__stage2Read = () => {
-    const strip = v => JSON.parse(JSON.stringify(v, (k, val) => k === 'upd' ? undefined : val));
-    return {
-      incomes: strip(S.incomes), entries: strip(S.entries), periods: strip(S.periods),
-      leaveLog: strip(S.leaveLog), rules: strip(S.rules), payoutPrefs: strip(S.payoutPrefs),
-      carry: strip(S.carry), accounts: strip(S.accounts),
-    };
-  };
+  window.__stage2Read = () => JSON.parse(JSON.stringify({
+    incomes: S.incomes, entries: S.entries, periods: S.periods, leaveLog: S.leaveLog,
+    rules: S.rules, payoutPrefs: S.payoutPrefs, carry: S.carry, accounts: S.accounts,
+  }, (k, val) => k === 'upd' ? undefined : val));
   window.__stage2Rows = months => months.map(month => incomeRows(month).map(row => ({
     id: row.id, key: row.occKey, date: row.scheduled, amount: row.amt, earning: row.earningYM,
   })));

@@ -1958,7 +1958,7 @@ function saveLocal(){try{
 function adoptStored(raw){try{var o=JSON.parse(raw);if(!o||!o.entries)return;S=migrate(o);lastRaw=raw;syncCats();
   if(typeof render==='function'){if(document.getElementById('ov')&&!document.getElementById('ov').hidden){try{closeSheet()}catch(e){}}render()}}catch(e){}}
 window.addEventListener('storage',function(e){if(e.key===KEY&&e.newValue&&e.newValue!==lastRaw)adoptStored(e.newValue)});
-function save(){saveLocal();try{remSync()}catch(e){}syncSoon();ydChanged();clearTimeout(save.sn);save.sn=setTimeout(function(){snapTake('day')},1500)}
+function save(){try{syncBumpChanged()}catch(e0){}saveLocal();try{remSync()}catch(e){}syncSoon();ydChanged();clearTimeout(save.sn);save.sn=setTimeout(function(){snapTake('day')},1500)}
 S=load();
 function syncCats(){
   for(var i=CATS.length-1;i>=0;i--)if(CATS[i].custom){delete CMAP[CATS[i].id];CATS.splice(i,1)}
@@ -2053,8 +2053,10 @@ function applyBackup(o,opts){
   var prior=(S&&S.accounts||[]);extra.forEach(function(e){entryAccountIds(e).forEach(function(id){if(!id||accIds[id])return;var old=prior.filter(function(a){return a.id===id})[0];if(old&&old.type!=='main'){o.accounts.push(Object.assign({},old));accIds[id]=1}})});
   o.entries=o.entries.concat(extra);
   /* restore не создаёт tombstone для id, которых просто нет в копии — иначе sync сотрёт чужие операции */
+  var extraIds={};extra.forEach(function(e){if(e&&e.id)extraIds[e.id]=1});
   S=migrate(o);S.demo=false;g2ProgressLift(keepProgress);
-  try{ydBaseSet(JSON.parse(JSON.stringify(S)))}catch(e){}
+  /* восстановление — новое изменение (upd), не старые версии; ydBase не подменяем на копию (иначе sync отменит) */
+  try{restoreTouchAll(extraIds)}catch(eR){var _t=Date.now();(S.entries||[]).forEach(function(e){if(e&&e.id&&!extraIds[e.id])e.upd=_t})}
   save();closeSheet();render();
   toast('Готово: восстановлено записей '+(S.entries.length-extra.length)+(extra.length?', и сохранено '+extra.length+' сделанных после копии':''));
   return true;
@@ -13102,7 +13104,7 @@ document.addEventListener('click',function(ev){
   else if(a==='splitSave'){var sz=sh&&S.entries.filter(function(e){return e.id===sh.id})[0],gv=num(document.getElementById('f_spgot').value);
     if(!(gv>0)){var er=document.getElementById('f_sperr');er.textContent='Впиши сумму больше нуля.';er.hidden=false;return}
     if(sz){gv=Math.round(gv*100)/100;var rid=uid();S.entries.push({id:rid,type:'i',amt:gv,cat:'refund',date:petDay(),note:'Возврат: '+(sz.note||(CMAP[sz.cat]||CMAP.other).name),acc:defAcc()});sz.splitDone=rid;save();closeSheet();render();toast('Возврат записан: '+money(gv))}}
-  else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(!y)return;snapTake('pre',true);try{var so=JSON.parse(sx.raw),keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;S=migrate(so);g2ProgressLift(keepProgress);save();closeSheet();render();toast('Данные возвращены на '+dlabel(sx.d))}catch(e){toast('Не получилось',true)}})}
+  else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(!y)return;snapTake('pre',true);try{var so=JSON.parse(sx.raw),keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;S=migrate(so);g2ProgressLift(keepProgress);restoreTouchAll();save();closeSheet();render();toast('Данные возвращены на '+dlabel(sx.d))}catch(e){toast('Не получилось',true)}})}
   else if(a==='ydIn'){ydLogin()}
   else if(a==='gdIn'){gdLogin(false)}
   else if(a==='gdRe'){gdLogin(true)}
@@ -13712,7 +13714,7 @@ document.addEventListener('submit',function(ev){
     var gl=ad.type==='save'&&ad.goal?num(ad.goal):0;if(ad.goal&&ad.type==='save'&&!(gl>0))return showErr('Цель - сумма числом.');
     var mo=ad.type==='save'&&ad.monthly?num(ad.monthly):0;if(ad.monthly&&ad.type==='save'&&!(mo>0))return showErr('«Откладываю в месяц» - сумма числом.');
     var aic=(document.getElementById('a_ico')||{}).value||'';
-    if(sh.id)next=next.map(function(a){if(a.id!==sh.id)return a;var o={id:a.id,name:nm2,type:ad.type,start:+a.start||0};if(ad.type==='save'&&aic&&aic!=='💰')o.ico=aic;if(ad.cur&&ad.cur!==baseCur())o.cur=ad.cur;if(ad.type==='other'){if(ad.live)o.live=true;o.planSpend=!!ad.planSpend;}if(ad.type==='debt'&&ad.dk&&ad.dk!=='other')o.dk=ad.dk;if(a.adj)o.adj=a.adj.slice();if((o.cur||'')!==(a.cur&&a.cur!==baseCur()?a.cur:'')){o.start=val;delete o.adj;var ob=accBalN(o);o.start=val-(ob-val)}else addAdj(o,val-accBalN(o));if(gl>0)o.goal=Math.round(gl);if(mo>0)o.monthly=Math.round(mo);return o});else{var no={id:uid(),name:nm2,type:ad.type,start:val};if(ad.type==='save'&&aic&&aic!=='💰')no.ico=aic;if(ad.cur&&ad.cur!==baseCur())no.cur=ad.cur;if(ad.type==='other'){if(ad.live)no.live=true;no.planSpend=!!ad.planSpend;}if(ad.type==='debt'&&ad.dk&&ad.dk!=='other')no.dk=ad.dk;if(gl>0)no.goal=Math.round(gl);if(mo>0)no.monthly=Math.round(mo);next.push(no)}
+    if(sh.id)next=next.map(function(a){if(a.id!==sh.id)return a;var o={id:a.id,name:nm2,type:ad.type,start:+a.start||0};if(ad.type==='save'&&aic&&aic!=='💰')o.ico=aic;if(ad.cur&&ad.cur!==baseCur())o.cur=ad.cur;if(ad.type==='other'){if(ad.live)o.live=true;o.planSpend=!!ad.planSpend;}if(ad.type==='debt'&&ad.dk&&ad.dk!=='other')o.dk=ad.dk;if(a.adj)o.adj=a.adj.slice();if((o.cur||'')!==(a.cur&&a.cur!==baseCur()?a.cur:'')){o.start=val;delete o.adj;var ob=accBalN(o);o.start=val-(ob-val)}else addAdj(o,val-accBalN(o));if(gl>0)o.goal=Math.round(gl);if(mo>0)o.monthly=Math.round(mo);itemTouch('accounts',o);return o});else{var no={id:uid(),name:nm2,type:ad.type,start:val};if(ad.type==='save'&&aic&&aic!=='💰')no.ico=aic;if(ad.cur&&ad.cur!==baseCur())no.cur=ad.cur;if(ad.type==='other'){if(ad.live)no.live=true;no.planSpend=!!ad.planSpend;}if(ad.type==='debt'&&ad.dk&&ad.dk!=='other')no.dk=ad.dk;if(gl>0)no.goal=Math.round(gl);if(mo>0)no.monthly=Math.round(mo);itemTouch('accounts',no);next.push(no)}
     if(!next.some(function(a){return a.type==='main'}))return showErr('Должны остаться свободные деньги.');
     S.accounts=next;save();closeSheet();render();toast('Остаток сохранён');try{rtFetch()}catch(e){}
   }else if(document.getElementById('s_lim')){
@@ -14447,6 +14449,15 @@ function m3prims(a){return Array.isArray(a)&&a.every(function(x){return x===null
 var FUNDING_FIELDS=['type','amt','acc','funding','oa','oc','ca','fa','ta','from','to','date','nobal','hist'];
 var SYNC_ENTRY_FIELDS=['type','amt','cat','date','note','acc','from','to','for','funding','oa','oc','ca','fa','ta','nobal','hist','cls','rid','iid','rule','payYm','recurOn','grp','split','splitDone'];
 var SYNC_ID_LISTS={entries:1,rules:1,recur:1,incomes:1,accounts:1,rare:1};
+var SYNC_KIND_FIELDS={
+  entries:SYNC_ENTRY_FIELDS,
+  accounts:['name','type','start','cur','goal','monthly','live','planSpend','dk','ico','archived','archivedAt','adj','unknownAccount','demoStart'],
+  rules:['name','amt','day','acc','after','stop','cur'],
+  recur:['name','amt','day','cat','acc','cur','every','from','repeat','repeatPast','payroll','legacyBefore'],
+  incomes:['name','day','amt','acc','cur','source','sourceParent','added','payroll'],
+  rare:['name','amt','mon','cat']
+};
+var _syncIdx=null;
 function fundingFields(e){return FUNDING_FIELDS.map(function(k){return e&&e[k]})}
 function tombMap(s){return (s&&m3obj(s.tomb))?s.tomb:{}}
 function goneMap(s,kind){return (s&&s.gone&&m3obj(s.gone[kind]))?s.gone[kind]:{}}
@@ -14460,6 +14471,52 @@ function goneTouch(kind,ids){goneEnsure();if(!S.gone[kind]||typeof S.gone[kind]!
 function goneClear(kind,id){if(S.gone&&S.gone[kind]&&id)delete S.gone[kind][id]}
 function entryTouch(e){if(e&&typeof e==='object'){e.upd=Date.now();if(e.id)tombClear(e.id)}}
 function itemTouch(kind,e){if(e&&typeof e==='object'){e.upd=Date.now();if(e.id)goneClear(kind,e.id)}}
+function syncContentSig(kind,e){
+  if(!e)return '';
+  var fields=SYNC_KIND_FIELDS[kind]||SYNC_ENTRY_FIELDS,o={},i,k;
+  for(i=0;i<fields.length;i++){k=fields[i];if(e[k]!==undefined)o[k]=e[k]}
+  return JSON.stringify(o);
+}
+function syncBuildIdx(s){
+  var idx={},kind;
+  for(kind in SYNC_ID_LISTS){if(!Object.prototype.hasOwnProperty.call(SYNC_ID_LISTS,kind))continue;
+    idx[kind]={};(s[kind]||[]).forEach(function(e){if(e&&e.id!=null&&!e.demo)idx[kind][e.id]=syncContentSig(kind,e)})}
+  return idx;
+}
+function syncIdxReset(){_syncIdx=syncBuildIdx(S)}
+function syncBumpChanged(){
+  if(!SYNC_KIND_FIELDS||typeof itemTouch!=='function')return;
+  if(!_syncIdx){_syncIdx=syncBuildIdx(S);return}
+  var prev=_syncIdx,kind;
+  for(kind in SYNC_ID_LISTS){if(!Object.prototype.hasOwnProperty.call(SYNC_ID_LISTS,kind))continue;
+    var nowIds={};
+    (S[kind]||[]).forEach(function(e){
+      if(!e||e.id==null||e.demo)return;
+      nowIds[e.id]=1;
+      var sig=syncContentSig(kind,e);
+      if(prev[kind]&&prev[kind][e.id]===sig)return;
+      if(kind==='entries')entryTouch(e);else itemTouch(kind,e);
+    });
+    Object.keys(prev[kind]||{}).forEach(function(id){
+      if(nowIds[id])return;
+      if(kind==='entries')tombTouch([id]);else goneTouch(kind,[id]);
+    });
+  }
+  _syncIdx=syncBuildIdx(S);
+}
+function restoreTouchAll(exceptIds){
+  if(!SYNC_KIND_FIELDS)return;
+  exceptIds=exceptIds||{};
+  var t=Date.now(),kind;
+  for(kind in SYNC_ID_LISTS){if(!Object.prototype.hasOwnProperty.call(SYNC_ID_LISTS,kind))continue;
+    (S[kind]||[]).forEach(function(e){
+      if(!e||e.id==null||e.demo||exceptIds[e.id])return;
+      e.upd=t;
+      if(kind==='entries')tombClear(e.id);else goneClear(kind,e.id);
+    })}
+  syncIdxReset();
+  try{ydChanged()}catch(e1){try{ydSet({chg:Date.now()})}catch(e2){}}
+}
 function mergeTombs(b,l,r){
   var o={},ks={};
   [b,l,r].forEach(function(m){if(m&&typeof m==='object')Object.keys(m).forEach(function(k){ks[k]=1})});
@@ -14592,24 +14649,19 @@ function merge3(b,l,r){
   return l;
 }
 function merge3State(b,l,r){return merge3(b,l,r)}
-function entrySyncSig(e){
-  if(!e)return '';
-  var o={upd:entryUpd(e)};
-  SYNC_ENTRY_FIELDS.forEach(function(k){if(e[k]!==undefined)o[k]=e[k]});
-  return JSON.stringify(o);
-}
-function ydEntityCovered(localArr,cloudArr,localGone,cloudGone){
+function entrySyncSig(e){return syncContentSig('entries',e)}
+function ydEntityCovered(localArr,cloudArr,localGone,cloudGone,kind){
+  kind=kind||'entries';
   var map={};(cloudArr||[]).forEach(function(e){if(e&&e.id!=null)map[e.id]=e});
   for(var i=0;i<(localArr||[]).length;i++){
     var e=localArr[i];if(!e||e.demo||e.id==null)continue;
     var c=map[e.id];if(!c)return false;
-    if(entryUpd(c)<entryUpd(e))return false;
-    if(entryUpd(c)===entryUpd(e)&&entrySyncSig(c)!==entrySyncSig(e))return false;
+    if(itemUpd(c)<itemUpd(e))return false;
+    if(itemUpd(c)===itemUpd(e)&&syncContentSig(kind,c)!==syncContentSig(kind,e))return false;
   }
   var lg=localGone||{};
   for(var id in lg){if(!Object.prototype.hasOwnProperty.call(lg,id))continue;
     var tomb=+lg[id]||0;if(!tomb)continue;
-    // удаление не покрыто, пока сущность ещё есть в cloud (даже со старым upd)
     if(map[id])return false;
   }
   return true;
@@ -14663,18 +14715,18 @@ async function ydCloudUnion(mainPack){
 }
 function ydLocalCoveredByCloud(local,cloud){
   if(!local||!cloud)return false;
-  if(!ydEntityCovered(local.entries,cloud.entries,local.tomb,cloud.tomb))return false;
-  if(!ydEntityCovered(local.rules,cloud.rules,goneMap(local,'rules'),goneMap(cloud,'rules')))return false;
-  if(!ydEntityCovered(local.recur,cloud.recur,goneMap(local,'recur'),goneMap(cloud,'recur')))return false;
-  if(!ydEntityCovered(local.incomes,cloud.incomes,goneMap(local,'incomes'),goneMap(cloud,'incomes')))return false;
-  if(!ydEntityCovered(local.accounts,cloud.accounts,goneMap(local,'accounts'),goneMap(cloud,'accounts')))return false;
-  if(!ydEntityCovered(local.rare,cloud.rare,goneMap(local,'rare'),goneMap(cloud,'rare')))return false;
+  if(!ydEntityCovered(local.entries,cloud.entries,local.tomb,cloud.tomb,'entries'))return false;
+  if(!ydEntityCovered(local.rules,cloud.rules,goneMap(local,'rules'),goneMap(cloud,'rules'),'rules'))return false;
+  if(!ydEntityCovered(local.recur,cloud.recur,goneMap(local,'recur'),goneMap(cloud,'recur'),'recur'))return false;
+  if(!ydEntityCovered(local.incomes,cloud.incomes,goneMap(local,'incomes'),goneMap(cloud,'incomes'),'incomes'))return false;
+  if(!ydEntityCovered(local.accounts,cloud.accounts,goneMap(local,'accounts'),goneMap(cloud,'accounts'),'accounts'))return false;
+  if(!ydEntityCovered(local.rare,cloud.rare,goneMap(local,'rare'),goneMap(cloud,'rare'),'rare'))return false;
   return true;
 }
 function ydApplyMerged(merged,mod){
   var keepH=S.planDayHistory,keepA=S.planDayHistoryApprox,keepR=S.planHistRestored,keepRev=S.planHistRestoreRev,keepF=S.dlForm,keepRepair=S.planDayHistoryRepair;
   var keepG2=g2ProgressFromState(S);
-  snapTake('pre',true);S=migrate(merged);S.demo=false;
+  snapTake('pre',true);S=migrate(merged);S.demo=false;try{syncIdxReset()}catch(e0){}
   if(keepH)planHistMergeIntoS(keepH,keepA);
   if(keepRepair)planHistApplyCycleRepair(+keepRepair[PLAN_HIST_REPAIR_DAY]);planHistReapplyRepair();
   if(keepR)S.planHistRestored=1;
@@ -14706,10 +14758,11 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
     return {ok:false,merged:merged,union:union};
   }
   var nm2=await ydMeta();
-  // sent=chg снимка; если live новее (ydChanged поднял chg) — dirty останется
+  // успех: подтянуть в S всё из union (напр. B222), не теряя live; base = облачный консенсус
+  if(!m3eq(merged,live))ydApplyMerged(merged,nm2&&nm2.modified);
   ydSet({mod:nm2&&nm2.modified,sent:Math.min(chg,ydGet().chg||chg),bk:ydGet().bk||iso(new Date()),shadowAt:Date.now()});
   ydBaseSet(union);
-  return {ok:true,union:union,meta:nm2};
+  return {ok:true,union:union,merged:merged,meta:nm2};
 }
 async function ydSync(){
   if(!ydOn())return;if(YD.phrBusy){YD.again=true;return}if(YD.busy){YD.again=true;return}

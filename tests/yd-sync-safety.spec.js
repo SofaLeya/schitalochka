@@ -744,3 +744,274 @@ test('REVIEW: equal upd does not stack-overflow in merge3', async ({ page }) => 
   expect(r.nullAmt).toBe(100);
   expect(r.nullCat).toBe('food'); // tie → r
 });
+
+/* —— Review #2 blockers (e86fbfa) —— */
+
+function mockDisk(pageEvalStore) {
+  // helper text only — real mocks live inside probe callbacks
+}
+
+test('REVIEW2-P0: push success applies union into S (B222 visible, not only base)', async ({ page }) => {
+  const r = await probe(page, async () => {
+    const acc = [{ id: 'a1', type: 'main', start: 5000, name: 'Карта' }];
+    const store = { mod: 'm0', main: null, shadows: {} };
+    ydMeta = async () => (store.main ? { modified: store.mod } : null);
+    ydDir = async () => {};
+    ydListDevPacks = async () => Object.keys(store.shadows).map(n => ({ name: n, path: 'app:/Копии/' + n }));
+    ydDownloadPath = async (p) => {
+      const n = String(p).split('/').pop();
+      if (!store.shadows[n]) throw { code: 404 };
+      return { data: store.shadows[n], v: 1 };
+    };
+    ydDownload = async () => {
+      if (!store.main) throw { code: 404 };
+      return { data: JSON.parse(JSON.stringify(store.main)), v: 1 };
+    };
+    ydUpload = async (path, body) => {
+      const pack = typeof body === 'string' ? JSON.parse(body) : body;
+      const data = pack.data || pack;
+      if (String(path).indexOf('schitalochka.json') >= 0 || path === YD.file) {
+        store.main = JSON.parse(JSON.stringify(data));
+        store.mod = 'm' + Date.now();
+      }
+      if (String(path).indexOf('dev-') >= 0) {
+        store.shadows[String(path).split('/').pop()] = JSON.parse(JSON.stringify(data));
+      }
+      return { ok: true };
+    };
+
+    // Peer already has B222 on main+shadow; A only has A111 locally
+    store.main = {
+      accounts: acc, tomb: {}, gone: {}, rules: [], incomes: [], recur: [],
+      entries: [
+        { id: 'A111', type: 'e', amt: 111, cat: 'cafe', date: '2026-12-14', acc: 'a1', upd: 1 },
+        { id: 'B222', type: 'e', amt: 222, cat: 'cafe', date: '2026-12-14', acc: 'a1', upd: 1 },
+      ],
+    };
+    store.shadows['dev-peer.json'] = JSON.parse(JSON.stringify(store.main));
+    store.mod = 'mPeer';
+
+    S = migrate({
+      cur: 'RUB', demo: false, simple: true, setup: 1, onb: 1,
+      accounts: acc,
+      entries: [{ id: 'A111', type: 'e', amt: 111, cat: 'cafe', date: '2026-12-14', acc: 'a1', upd: 1 }],
+      rules: [], incomes: [], recur: [], tomb: {}, gone: {},
+    });
+    S.demo = false;
+    ydSet({ tok: 't', mod: store.mod, sent: 0, chg: Date.now(), dev: 'devA' });
+    ydBaseSet({ accounts: acc, entries: [], tomb: {}, gone: {} });
+    try { syncIdxReset(); } catch (e) {}
+
+    const snap = JSON.parse(JSON.stringify(S));
+    const push = await ydPushConfirmed(snap, ydGet().chg, ydBase());
+    const idsAfterPush = (S.entries || []).map(e => e.id).sort();
+    const baseIds = ((ydBase() || {}).entries || []).map(e => e.id).sort();
+
+    // Next sync with unchanged main.modified must not drop B222
+    YD.busy = false; YD.again = false;
+    await ydSync();
+    await new Promise(r => setTimeout(r, 50));
+    return {
+      ok: push.ok,
+      dirty: ydDirty(),
+      idsAfterPush,
+      baseIds,
+      idsAfterSync: (S.entries || []).map(e => e.id).sort(),
+      st: YD.st,
+      amts: Object.fromEntries((S.entries || []).map(e => [e.id, e.amt])),
+    };
+  });
+  expect(r.ok).toBe(true);
+  expect(r.idsAfterPush).toEqual(['A111', 'B222']);
+  expect(r.baseIds).toEqual(['A111', 'B222']);
+  expect(r.idsAfterSync).toEqual(['A111', 'B222']);
+  expect(r.amts.B222).toBe(222);
+  expect(r.dirty).toBe(false);
+});
+
+test('REVIEW2-P0: account edit bumps upd; coverage sees start; null-base keeps newer', async ({ page }) => {
+  const r = await probe(page, async () => {
+    T = '2026-12-14';
+    S = migrate({
+      cur: 'RUB', demo: false, simple: true, setup: 1, onb: 1,
+      accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 10000 }],
+      entries: [{ id: 'e1', type: 'e', amt: 10, cat: 'cafe', date: '2026-12-14', acc: 'a1', upd: 1 }],
+      rules: [], incomes: [], recur: [], tomb: {}, gone: {},
+    });
+    S.demo = false;
+    try { syncIdxReset(); } catch (e) {}
+    const beforeUpd = itemUpd(S.accounts[0]);
+    // simulate a_name handler: replace account object without manual touch, via save()
+    const old = S.accounts[0];
+    const o = { id: old.id, name: 'Карта', type: 'main', start: 3000 };
+    S.accounts = [o];
+    save();
+    const after = S.accounts[0];
+    const local = JSON.parse(JSON.stringify(S));
+    const staleShadow = {
+      accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 10000, upd: after.upd }],
+      entries: local.entries, rules: [], tomb: {}, gone: {},
+    };
+    // same upd but different start — must NOT be covered
+    const coveredLie = ydLocalCoveredByCloud(local, {
+      accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 10000, upd: after.upd }],
+      entries: local.entries, rules: [], incomes: [], recur: [], rare: [], tomb: {}, gone: {},
+    });
+    const folded = merge3State(null, local, staleShadow);
+    const foldedStart = (folded.accounts.find(a => a.id === 'a1') || {}).start;
+    // newer local upd must win over older shadow start
+    const shadowOld = {
+      accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 10000, upd: 5 }],
+      entries: local.entries, rules: [], tomb: {}, gone: {},
+    };
+    const folded2 = merge3State(null, local, shadowOld);
+    return {
+      beforeUpd,
+      afterUpd: itemUpd(after),
+      afterStart: after.start,
+      coveredLie,
+      foldedStart,
+      folded2Start: (folded2.accounts.find(a => a.id === 'a1') || {}).start,
+    };
+  });
+  expect(r.afterUpd).toBeGreaterThan(r.beforeUpd);
+  expect(r.afterStart).toBe(3000);
+  expect(r.coveredLie).toBe(false);
+  expect(r.folded2Start).toBe(3000);
+});
+
+test('REVIEW2-P1: confirmed restore keeps 100 vs cloud 250; peer-only id survives', async ({ page }) => {
+  const r = await probe(page, async () => {
+    const acc = [{ id: 'a1', type: 'main', start: 5000, name: 'Карта' }];
+    const store = { mod: 'mCloud', main: null, shadows: {} };
+    ydMeta = async () => ({ modified: store.mod });
+    ydDir = async () => {};
+    ydListDevPacks = async () => Object.keys(store.shadows).map(n => ({ name: n, path: 'app:/Копии/' + n }));
+    ydDownloadPath = async (p) => {
+      const n = String(p).split('/').pop();
+      if (!store.shadows[n]) throw { code: 404 };
+      return { data: store.shadows[n], v: 1 };
+    };
+    ydDownload = async () => ({ data: JSON.parse(JSON.stringify(store.main)), v: 1 });
+    ydUpload = async (path, body) => {
+      const pack = typeof body === 'string' ? JSON.parse(body) : body;
+      const data = pack.data || pack;
+      if (String(path).indexOf('schitalochka.json') >= 0 || path === YD.file) {
+        store.main = JSON.parse(JSON.stringify(data));
+        store.mod = 'm' + Date.now();
+      }
+      if (String(path).indexOf('dev-') >= 0) {
+        store.shadows[String(path).split('/').pop()] = JSON.parse(JSON.stringify(data));
+      }
+      return { ok: true };
+    };
+
+    store.main = {
+      accounts: acc, rules: [], incomes: [], recur: [], tomb: {}, gone: {},
+      entries: [
+        { id: 'x', type: 'e', amt: 250, cat: 'cafe', date: '2026-12-01', acc: 'a1', upd: 20 },
+        { id: 'peerOnly', type: 'e', amt: 40, cat: 'cafe', date: '2026-12-10', acc: 'a1', upd: 30 },
+      ],
+    };
+    store.shadows['dev-peer.json'] = JSON.parse(JSON.stringify(store.main));
+
+    // Local was synced earlier with cloud
+    S = migrate(JSON.parse(JSON.stringify(store.main)));
+    S.demo = false;
+    ydSet({ tok: 't', mod: store.mod, sent: Date.now(), chg: 1, dev: 'devA' });
+    ydBaseSet(JSON.parse(JSON.stringify(store.main)));
+    try { syncIdxReset(); } catch (e) {}
+
+    const backup = {
+      cur: 'RUB', demo: false, simple: true,
+      accounts: acc,
+      entries: [{ id: 'x', type: 'e', amt: 100, cat: 'cafe', date: '2026-12-01', acc: 'a1', upd: 10 }],
+      incomes: [], recur: [], rules: [], tomb: {}, gone: {},
+    };
+    applyBackup(JSON.parse(JSON.stringify(backup)), { confirmed: true });
+    const afterRestore = {
+      amt: (S.entries.find(e => e.id === 'x') || {}).amt,
+      upd: (S.entries.find(e => e.id === 'x') || {}).upd,
+      hasPeer: S.entries.some(e => e.id === 'peerOnly'),
+      baseIsRestore: ((ydBase() || {}).entries || []).some(e => e.id === 'x' && e.amt === 100 && e.upd === 10),
+    };
+
+    YD.busy = false; YD.again = false;
+    ydSet({ chg: Date.now(), sent: 1 });
+    await ydSync();
+    await new Promise(r => setTimeout(r, 400));
+    // force settle
+    for (let i = 0; i < 5 && ydDirty(); i++) {
+      YD.busy = false;
+      await ydSync();
+      await new Promise(r => setTimeout(r, 300));
+    }
+    return {
+      afterRestore,
+      finalAmt: (S.entries.find(e => e.id === 'x') || {}).amt,
+      finalUpd: (S.entries.find(e => e.id === 'x') || {}).upd,
+      hasPeer: S.entries.some(e => e.id === 'peerOnly'),
+      ids: (S.entries || []).map(e => e.id).sort(),
+      st: YD.st,
+    };
+  });
+  expect(r.afterRestore.amt).toBe(100);
+  expect(r.afterRestore.upd).toBeGreaterThan(10);
+  expect(r.afterRestore.hasPeer).toBe(true); // extras from current kept
+  expect(r.afterRestore.baseIsRestore).toBe(false);
+  expect(r.finalAmt).toBe(100);
+  expect(r.hasPeer).toBe(true);
+  expect(r.ids).toEqual(['peerOnly', 'x']);
+});
+
+test('REVIEW2: last entry delete (ydEmpty path) + rule import + income source touch', async ({ page }) => {
+  const r = await probe(page, async () => {
+    T = '2026-12-14';
+    S = migrate({
+      cur: 'RUB', demo: false, simple: true, setup: 1, onb: 1,
+      accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 1000 }],
+      entries: [{ id: 'last', type: 'e', amt: 5, cat: 'cafe', date: '2026-12-14', acc: 'a1', upd: 1 }],
+      rules: [{ id: 'r1', name: 'Старое', amt: 100, day: 1, acc: 'a1', upd: 1 }],
+      incomes: [{ id: 'inc1', name: 'ЗП', day: 10, amt: 10000, upd: 1, source: { leaveYears: { 2027: 7 } } }],
+      recur: [], tomb: {}, gone: {},
+    });
+    S.demo = false;
+    try { syncIdxReset(); } catch (e) {}
+
+    delEntryUndo('last');
+    const empty = { count: realCount(), tomb: S.tomb && S.tomb.last, ydEmpty: ydEmpty() };
+
+    // replace rules like import
+    const oldRuleUpd = itemUpd(S.rules[0]);
+    S.rules = [{ id: 'r2', name: 'Новое', amt: 200, day: 5, acc: 'a1' }];
+    save();
+    const rules = { ids: S.rules.map(r => r.id), upd: itemUpd(S.rules[0]), oldGone: !!(S.gone && S.gone.rules && S.gone.rules.r1) };
+
+    // income source field change via save()
+    const incBefore = itemUpd(S.incomes[0]);
+    S.incomes[0].source = Object.assign({}, S.incomes[0].source, { leaveYears: { 2027: 0, 2028: 39 } });
+    save();
+    const income = { upd: itemUpd(S.incomes[0]), years: S.incomes[0].source.leaveYears, bumped: itemUpd(S.incomes[0]) > incBefore };
+
+    // coverage: local account start change
+    S.accounts[0].start = 777;
+    save();
+    const accUpd = itemUpd(S.accounts[0]);
+    const cloudAcc = {
+      accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 1000, upd: accUpd }],
+      entries: S.entries, rules: S.rules, incomes: S.incomes, recur: [], rare: [], tomb: S.tomb, gone: S.gone,
+    };
+    const covered = ydLocalCoveredByCloud(S, cloudAcc);
+    return { empty, rules, income, accUpd, covered, accStart: S.accounts[0].start };
+  });
+  expect(r.empty.count).toBe(0);
+  expect(r.empty.tomb).toBeGreaterThan(0);
+  expect(r.rules.ids).toEqual(['r2']);
+  expect(r.rules.upd).toBeGreaterThan(0);
+  expect(r.rules.oldGone).toBe(true);
+  expect(r.income.bumped).toBe(true);
+  expect(r.income.years[2028]).toBe(39);
+  expect(r.covered).toBe(false);
+  expect(r.accStart).toBe(777);
+});
+

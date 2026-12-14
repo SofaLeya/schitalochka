@@ -90,3 +90,23 @@ test('2D гардероб: 20 героев, сохранение наряда, �
  expect(profile.visualStyle).toBe('flat');expect(profile.acc[0].x).not.toBe(3);
  expect(profile.acc.slice(1)).toEqual(acc.slice(1));expect(profile.orbitStar).toBe(true);expect(profile.fireflyColor).toBe('pink');
 });
+
+test('2D Скелетон и Скелетесса — прежний силуэт без ног, 3D не меняется',async({page})=>{
+ await page.setViewportSize({width:320,height:820});
+ await boot(page,{visualStyle:'flat',acc:[{id:'d3',x:0,y:0,s:1,r:0},{id:'star-brooch',x:0,y:0,s:1,r:0}]});
+ await open(page);
+ for(const id of ['skel','skelf']){
+  await page.locator('.mgrid .mopt[data-v='+id+']').click();
+  const sprite=page.locator('#pvm .flat-sprite');
+  await expect(sprite.locator('g[transform="translate(0 -16)"]')).toHaveCount(1);
+  await expect(sprite.locator('g[transform="translate(9 -1) scale(.87)"]')).toHaveCount(0);
+  await expect(sprite.locator('path[d^="M56 109Q56 105"],path[d^="M79 105Q83 105"]')).toHaveCount(0);
+  await expect(page.locator('#pvm [data-fit=d3]')).toHaveAttribute('transform','translate(70 48.4) rotate(0) scale(1) translate(-70 -48.4)');
+  await expect(page.locator('#pvm [data-fit=star-brooch]')).toHaveAttribute('transform','translate(84 109) rotate(0) scale(0.92)');
+  await choose(page,'glossy');await expect(page.locator('#pvm image.gl-sprite')).toHaveCount(1);
+  await choose(page,'flat');
+ }
+ await save(page);await page.reload();
+ await expect(page.locator('.mbox .flat-sprite g[transform="translate(0 -16)"]')).toHaveCount(1);
+ await expect(page.locator('.mbox .flat-sprite path[d^="M56 109Q56 105"],.mbox .flat-sprite path[d^="M79 105Q83 105"]')).toHaveCount(0);
+});

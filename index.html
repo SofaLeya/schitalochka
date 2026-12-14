@@ -14531,10 +14531,14 @@ function mergeIdList(bArr,lArr,rArr,bGone,lGone,rGone){
   order.forEach(function(id){
     var be=bm[id],le=lm[id],re=rm[id];
     var goneT=Math.max(+(bGone&&bGone[id])||0,+(lGone&&lGone[id])||0,+(rGone&&rGone[id])||0);
-    var v=pickByUpd(be,le,re);
-    if(v===undefined&&(le||re||be)){
-      if(m3eq(be,le))v=re; else if(m3eq(be,re))v=le; else if(m3eq(le,re))v=le;
-      else v=pickByUpd(be,le,re);
+    var v;
+    if(le&&re&&be)v=merge3(be,le,re);
+    else{
+      v=pickByUpd(be,le,re);
+      if(v===undefined&&(le||re||be)){
+        if(m3eq(be,le))v=re; else if(m3eq(be,re))v=le; else if(m3eq(le,re))v=le;
+        else v=pickByUpd(be,le,re);
+      }
     }
     var newest=Math.max(itemUpd(be),itemUpd(le),itemUpd(re),itemUpd(v));
     if(goneT&&goneT>=newest)return;

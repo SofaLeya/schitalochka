@@ -725,3 +725,22 @@ test('REVIEW: UI reload — three device fold keeps A111+B222+C333, no dupes', a
   expect(r.amts.B222).toBe(222);
   expect(r.amts.C333).toBe(333);
 });
+
+test('REVIEW: equal upd does not stack-overflow in merge3', async ({ page }) => {
+  const r = await probe(page, () => {
+    const a = { id: 'e1', type: 'e', amt: 100, cat: 'cafe', date: '2026-12-01', acc: 'a1', upd: 10, note: 'a' };
+    const b = { id: 'e1', type: 'e', amt: 100, cat: 'food', date: '2026-12-01', acc: 'a1', upd: 10, note: 'b' };
+    const base = { id: 'e1', type: 'e', amt: 50, cat: 'cafe', date: '2026-12-01', acc: 'a1', upd: 10 };
+    const s1 = merge3State(null, { entries: [a], accounts: [], tomb: {} }, { entries: [b], accounts: [], tomb: {} });
+    const s2 = merge3State({ entries: [base], accounts: [], tomb: {} }, { entries: [a], accounts: [], tomb: {} }, { entries: [b], accounts: [], tomb: {} });
+    return {
+      nullAmt: s1.entries[0].amt,
+      nullCat: s1.entries[0].cat,
+      baseCat: s2.entries[0].cat,
+      ok: true,
+    };
+  });
+  expect(r.ok).toBe(true);
+  expect(r.nullAmt).toBe(100);
+  expect(r.nullCat).toBe('food'); // tie → r
+});

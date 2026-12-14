@@ -14473,12 +14473,12 @@ function mergeGoneMaps(b,l,r){
   return o;
 }
 function pickByUpd(be,le,re){
-  var lu=itemUpd(le),ru=itemUpd(re),bu=itemUpd(be);
+  var lu=itemUpd(le),ru=itemUpd(re);
   if(le&&re){
     if(ru>lu)return re;
     if(lu>ru)return le;
-    // равный upd: при наличии base — полевая склейка; без base — r (поздний операнд fold)
-    if(be)return merge3(be,le,re);
+    // равный upd: не вызываем merge3 целиком (цикл pickByUpd↔merge3). Без base — r; с base — r как tie-break,
+    // полевая склейка делается в merge3 при fall-through на равном upd.
     return re;
   }
   if(!le)return re;
@@ -14497,11 +14497,21 @@ function mergeEntries(bArr,lArr,rArr,bTomb,lTomb,rTomb){
   order.forEach(function(id){
     var be=bm[id],le=lm[id],re=rm[id];
     var tombT=Math.max(+(bTomb&&bTomb[id])||0,+(lTomb&&lTomb[id])||0,+(rTomb&&rTomb[id])||0);
-    var v=pickByUpd(be,le,re);
-    if(v===undefined&&be&&!le&&!re)v=undefined;
-    if(v===undefined&&(le||re||be)){
-      if(m3eq(be,le))v=re; else if(m3eq(be,re))v=le; else if(m3eq(le,re))v=le;
-      else v=pickByUpd(be,le,re);
+    var v;
+    if(le&&re&&be){
+      // 3-way по полям (funding-блок внутри merge3); upd влияет на выбор amt/funding через payment/LWW полей
+      if(itemUpd(le)!==itemUpd(re)&&m3eq(fundingFields(le),fundingFields(re))===false&&!m3eq(fundingFields(be),fundingFields(le))&&!m3eq(fundingFields(be),fundingFields(re))){
+        v=itemUpd(re)>itemUpd(le)?re:le;
+      }else{
+        // полевая склейка без раннего object-LWW: временно убираем id-метку? проще ручной merge ключевых полей через merge3 на копиях без id early — merge3 с base id сработает fall-through
+        v=merge3(be,le,re);
+      }
+    }else{
+      v=pickByUpd(be,le,re);
+      if(v===undefined&&(le||re||be)){
+        if(m3eq(be,le))v=re; else if(m3eq(be,re))v=le; else if(m3eq(le,re))v=le;
+        else v=pickByUpd(be,le,re);
+      }
     }
     var newest=Math.max(entryUpd(be),entryUpd(le),entryUpd(re),entryUpd(v));
     if(tombT&&tombT>=newest)return;
@@ -14540,10 +14550,12 @@ function merge3(b,l,r){
   if(r===undefined)return l;
   if(m3obj(l)&&m3obj(r)){var bo=m3obj(b)?b:{},o={},ks={};
     var payment=(bo.funding||l.funding||r.funding)?(m3eq(fundingFields(bo),fundingFields(l))?r:l):null;
-    // целые объекты-записи с id+upd: LWW по upd (в т.ч. null-base fold теней)
-    if((l.id!=null||r.id!=null)&&(l.upd!=null||r.upd!=null||(bo&&bo.upd!=null)||l.amt!=null||r.amt!=null||l.type||r.type)){
-      var picked=pickByUpd(bo&&bo.id!=null?bo:undefined,l,r);
-      if(picked)return picked;
+    // null-base fold целых id-объектов: LWW по upd (с base — полевая склейка ниже, без рекурсии pickByUpd↔merge3)
+    if(!(bo&&bo.id!=null)&&(l.id!=null||r.id!=null)&&(l.upd!=null||r.upd!=null||l.amt!=null||r.amt!=null||l.type||r.type)){
+      if(itemUpd(l)!==itemUpd(r)){
+        var picked=pickByUpd(undefined,l,r);
+        if(picked!==undefined)return picked;
+      }else return r;
     }
     Object.keys(r).concat(Object.keys(l)).forEach(function(k){
       if(ks[k])return;ks[k]=1;
@@ -14701,20 +14713,28 @@ async function ydSync(){
   YD.busy=true;YD.st='wait';YD.msg='';ydBadge();
   try{
     var m=ydGet(),meta=await ydMeta();
-    // Всегда читаем main+тени: peer мог обновить только dev-*.json при том же main.modified
-    var r=null;
-    try{r=await ydDownload()}catch(eDl){if(eDl&&eDl.code===401)throw eDl;if(!(eDl&&eDl.code===404)&&meta)throw eDl}
-    var cloud=null;
-    if(r&&okBackup(r.data))cloud=await ydCloudUnion(r)||r.data;
-    else if(!r||(r&&!okBackup(r.data))){if(meta)throw {code:'bad'};cloud=await ydCloudUnion({data:{entries:[],accounts:[],tomb:{},gone:{}}})}
-    var base=ydBase();
+    // Если main.modified не менялся — main не качаем, но тени всё равно читаем (peer мог обновить только dev-*.json).
+    var r=null,cloud=null, base=ydBase();
+    var mainUnchanged=!!(meta&&m.mod&&meta.modified===m.mod&&base);
+    if(mainUnchanged){
+      var seed=base;
+      if(!seed||typeof seed!=='object')seed=(!ydEmpty()?JSON.parse(JSON.stringify(S)):{entries:[],accounts:[],tomb:{},gone:{}});
+      cloud=await ydCloudUnion({data:seed});
+      if(!cloud)cloud=seed;
+    }else{
+      try{r=await ydDownload()}catch(eDl){if(eDl&&eDl.code===401)throw eDl;if(!(eDl&&eDl.code===404)&&meta)throw eDl}
+      if(r&&okBackup(r.data))cloud=await ydCloudUnion(r)||r.data;
+      else if(!r||(r&&!okBackup(r.data))){if(meta)throw {code:'bad'};cloud=await ydCloudUnion({data:{entries:[],accounts:[],tomb:{},gone:{}}})}
+    }
     var cloudChanged=!!(cloud&&(!base||!m3eq(cloud,base)|| (meta&&meta.modified!==m.mod)));
     if(cloud&&cloudChanged){
       var same=JSON.stringify(cloud)===JSON.stringify(S);
       if(same){if(meta)ydSet({mod:meta.modified});ydBaseSet(cloud)}
       else if(!m.mod&&!ydEmpty()){
         var cnt=(cloud.entries||[]).filter(function(e){return !e.demo}).length;
-        if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){ydAdopt({data:cloud},meta&&meta.modified)}
+        // пустой Диск — не спрашиваем, просто отправим локальные данные
+        if(!cnt){ydBaseSet(cloud);ydSet({chg:Date.now()});if(meta)ydSet({mod:meta.modified})}
+        else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){ydAdopt({data:cloud},meta&&meta.modified)}
         else{await ydDir();if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));ydSet({mod:meta&&meta.modified,chg:Date.now()});ydBaseSet(cloud)}
       }
       else if(ydEmpty())ydAdopt({data:cloud},meta&&meta.modified);

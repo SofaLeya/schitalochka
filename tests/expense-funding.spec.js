@@ -30,19 +30,25 @@ async function openApp(page, { simple = true, accounts = initialAccounts, bank =
       exportText: () => exportText('all'),
       merge3, validFunding, getToday: () => T, doneFor,
       async syncFixture(base, remote) {
-        const original = [ydMeta, ydDownload, ydUpload];
+        const original = [ydMeta, ydDownload, ydUpload, ydListDevPacks, ydDir, ydDownloadPath];
         let version = 'remote', uploaded;
         ydMeta = async () => ({ modified: version });
-        ydDownload = async () => ({ data: remote });
+        ydDownload = async () => ({ data: uploaded || remote });
         ydUpload = async (_, data) => { uploaded = JSON.parse(data).data; version = 'merged'; };
+        ydListDevPacks = async () => [];
+        ydDir = async () => {};
+        ydDownloadPath = async () => { throw { code: 404 }; };
         try {
           ydBaseSet(base);
-          ydSet({ tok: 'fixture', mod: 'base', bk: T, chg: 1, sent: 0 });
+          ydSet({ tok: 'fixture', mod: 'base', bk: T, chg: 1, sent: 0, dev: 'test' });
           await ydSync();
-          return { state: YD.st, uploaded };
+          for (let i = 0; i < 10 && (YD.st === 'wait' || ydDirty()); i++) {
+            await new Promise(r => setTimeout(r, 350));
+          }
+          return { state: YD.st, uploaded, msg: YD.msg, dirty: ydDirty() };
         } finally {
           ydSet({ tok: undefined });
-          [ydMeta, ydDownload, ydUpload] = original;
+          [ydMeta, ydDownload, ydUpload, ydListDevPacks, ydDir, ydDownloadPath] = original;
         }
       }
     };\n`;

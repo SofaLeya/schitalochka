@@ -50,15 +50,35 @@ test('все 20 плоских персонажей: выбор и превью'
    expect(await page.locator('#pvm svg').evaluate(e=>/NaN|undefined/.test(e.outerHTML)),id).toBe(false);
  }
 });
-test('плоская реакция меняет кадр, сальто и возврат к подсказке',async({page})=>{
- await boot(page,{kind:'octopus',visualStyle:'flat'});
+const ROLL_COLORS={fluff:'#8f6bff',puff:'#ff6fae',slime:'#34d3a0',rat:'#8b94a2',mouse:'#f5dcb6',frog:'#7bd85a',duck:'#ffd84d',cat:'#ffa45c',skel:'#f3efe6',skelf:'#f1eef8',straw:'#e3213a',cher:'#cc1632',rozhastik:'#f7b7da',octopus:'#b94dea',one_eye:'#b6c8ef',tonguey:'#f4ddbc',puhlik:'#ddd1fb',rozhok:'#a9dc5c',ushastik:'#4ed9bc',listik:'#43d0b1'};
+for(const [i,kind] of IDS.entries())test('старое 2D сальто: '+kind,async({page})=>{
+ await page.setViewportSize({width:i%2?320:390,height:820});
+ await boot(page,{kind,visualStyle:'flat',acc:[{id:'d3',x:0,y:0,s:1,r:0}],accK:kind});
+ const b=page.locator('.mbox'),base=await b.locator('.flat-sprite').getAttribute('data-flat-frame');
  await page.evaluate(()=>{window._tapBag=['flip'];document.querySelector('.mbox').click()});
- await expect(page.locator('.mbox .trk')).toHaveClass(/gl-flipping/);
- await expect(page.locator('.mbox .flat-sprite')).toHaveAttribute('data-flat-frame','flip');
- await expect(page.locator('.mbox .trk')).not.toHaveClass(/gl-flipping/,{timeout:3500});
- await expect(page.locator('.mbox svg[data-flat="1"]')).toHaveCount(1);
- await page.emulateMedia({reducedMotion:'reduce'});await page.reload();
- await expect(page.locator('.mbox svg[data-flat="1"]')).toHaveCount(1);
+ await expect(b).toHaveClass(/rx10/);
+ await expect(b.locator('.fl2 .fb svg>circle[r="41"]')).toHaveAttribute('fill',ROLL_COLORS[kind]);
+ await expect(b.locator('.fl2 .fb .roll')).toHaveCount(1);
+ const signature=await b.evaluate(el=>{
+  const anim=el.getAnimations({subtree:true});
+  const jump=anim.find(a=>a.animationName==='rxflip'),roll=anim.find(a=>a.animationName==='flroll'),ball=anim.find(a=>a.animationName==='flball');
+  if(!jump||!roll||!ball)return null;
+  // Inspect the actual historical CSS keyframes, not a stand-in.
+  return {jump:jump.effect.getKeyframes().some(k=>k.transform?.includes('translateY(-50px)')),roll:roll.effect.getKeyframes().at(-1).transform,timing:jump.effect.getTiming().duration,ball:ball.effect.getKeyframes().some(k=>Number(k.opacity)===1)};
+ });
+ expect(signature).toEqual({jump:true,roll:'translateY(-104px)',timing:1500,ball:true});
+ await expect(b).not.toHaveClass(/rx10/,{timeout:3500});
+ await expect(b.locator('.flat-sprite')).toHaveAttribute('data-flat-frame',base);
+ await expect(b.locator('.fl2')).toHaveCount(0);
+ await expect(b.locator('.gl-face')).toHaveCount(1);
+});
+test('2D сальто учитывает уменьшенное движение',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});await boot(page,{kind:'octopus',visualStyle:'flat'});
+ const b=page.locator('.mbox');
+ await page.evaluate(()=>{window._tapBag=['flip'];document.querySelector('.mbox').click()});
+ await expect(b.locator('.fl2')).toHaveCount(0);
+ await expect(b.locator('.trk')).not.toHaveClass(/gl-flipping/);
+ await expect(b.locator('svg[data-flat="1"]')).toHaveCount(1);
 });
 test('сон без очков и будильника, тап не запускает сальто',async({page})=>{
  await boot(page,{visualStyle:'flat',acc:[{id:'d3',x:0,y:0,r:0,s:1}]},2);

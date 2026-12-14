@@ -179,6 +179,6 @@ test('отмена отметки точной даты отвязывает с�
     .toEqual([1,'r','2026-12-01']);
   await page.locator('[data-a=fold][data-v=planBillsMarked]').click();
   await button.click();
-  expect(await run(page,()=>S.entries)).toEqual([{id:'existing',type:'e',amt:400,date:'2026-12-01',note:'Трата из выписки',cat:'other',acc:'m'}]);
+  expect(await run(page,()=>S.entries.map(({upd,...e})=>e))).toEqual([{id:'existing',type:'e',amt:400,date:'2026-12-01',note:'Трата из выписки',cat:'other',acc:'m'}]);
   await expect(button).toHaveText('Оплачено');
 });

@@ -1955,7 +1955,7 @@ function saveLocal(){try{
   try{localStorage.setItem(KEY,js)}catch(q){ // не хватило места: сначала выкидываем то, что можно восстановить
     ['podkopka-snap',KEY+'-pre-sync'].forEach(function(k){try{localStorage.removeItem(k)}catch(e){}});localStorage.setItem(KEY,js)}
   lastRaw=js;canSave=true}catch(e){if(canSave&&typeof toast==='function')setTimeout(function(){toast('Не получилось сохранить: в браузере кончилось место. Сделай копию: Настройки → «Копии и синхронизация».',true)},50);canSave=false}}
-function adoptStored(raw){try{var o=JSON.parse(raw);if(!o||!o.entries)return;S=migrate(o);lastRaw=raw;syncCats();
+function adoptStored(raw){try{var o=JSON.parse(raw);if(!o||!o.entries)return;S=migrate(o);lastRaw=raw;try{syncIdxReset()}catch(e0){}syncCats();
   if(typeof render==='function'){if(document.getElementById('ov')&&!document.getElementById('ov').hidden){try{closeSheet()}catch(e){}}render()}}catch(e){}}
 window.addEventListener('storage',function(e){if(e.key===KEY&&e.newValue&&e.newValue!==lastRaw)adoptStored(e.newValue)});
 function save(){try{syncBumpChanged()}catch(e0){}saveLocal();try{remSync()}catch(e){}syncSoon();ydChanged();clearTimeout(save.sn);save.sn=setTimeout(function(){snapTake('day')},1500)}
@@ -14457,7 +14457,7 @@ var SYNC_KIND_FIELDS={
   incomes:['name','day','amt','acc','cur','source','sourceParent','added','payroll'],
   rare:['name','amt','mon','cat']
 };
-var _syncIdx=null;
+var _syncIdx=lastRaw?syncBuildIdx(S):null; // сохранённые данные индексируем до первой правки после загрузки
 function fundingFields(e){return FUNDING_FIELDS.map(function(k){return e&&e[k]})}
 function tombMap(s){return (s&&m3obj(s.tomb))?s.tomb:{}}
 function goneMap(s,kind){return (s&&s.gone&&m3obj(s.gone[kind]))?s.gone[kind]:{}}
@@ -14662,7 +14662,7 @@ function ydEntityCovered(localArr,cloudArr,localGone,cloudGone,kind){
   var lg=localGone||{};
   for(var id in lg){if(!Object.prototype.hasOwnProperty.call(lg,id))continue;
     var tomb=+lg[id]||0;if(!tomb)continue;
-    if(map[id])return false;
+    if(map[id]||(+((cloudGone||{})[id])||0)<tomb)return false;
   }
   return true;
 }
@@ -14675,7 +14675,21 @@ function ydPack(d){
   if(data&&typeof data==='object'&&!data.demo&&data.dlForm==null)data.dlForm=DL_FORM;
   return JSON.stringify({v:1,app:'schitalochka',dlForm:DL_FORM,savedAt:Date.now(),dev:ydGet().dev,data:data});
 }
-function ydEmpty(){return S.demo||!realCount()}
+function ydEmpty(state){
+  var d=state||S;
+  if(d.demo)return true;
+  if((d.entries||[]).some(function(e){return !e.demo}))return false;
+  // Пустая история не означает пустое устройство: удаление последней записи,
+  // платежи и правила без операций должны быть отправлены и объединены с облаком.
+  if(Object.keys(tombMap(d)).length)return false;
+  for(var kind in SYNC_ID_LISTS){
+    if(Object.keys(goneMap(d,kind)).length)return false;
+    if(kind!=='entries'&&kind!=='accounts'&&(d[kind]||[]).some(function(e){return !e.demo}))return false;
+  }
+  return !(d.accounts||[]).some(function(a){
+    return !a.demo&&!a.demoStart&&(a.id!=='a1'||a.name!=='Основная карта'||a.type!=='main'||(+a.start||0)!==0||itemUpd(a)>0||!!a.cur||!!(a.adj&&a.adj.length));
+  });
+}
 function ydDevFile(dev){return 'dev-'+(dev||ydGet().dev||'x')+'.json'}
 function ydDevPath(dev){return YD.dir+'/'+ydDevFile(dev)}
 async function ydListDevPacks(){
@@ -14749,15 +14763,16 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   await ydUpload(ydDevPath(),body);
   var got=await ydDownload();if(!got||!okBackup(got.data))throw {code:'bad'};
   var union=await ydCloudUnion(got);if(!union)union=got.data;
-  // всё, что пользователь успел сохранить ПОСЛЕ снимка отправки
+  var nm2=await ydMeta();
+  // Снимок live только после ПОСЛЕДНЕГО await: сохранение во время
+  // запроса метаданных тоже должно пережить применение облачного union.
   var live=JSON.parse(JSON.stringify(S));
   var merged=merge3State(prevBase,live,union);
   if(!ydLocalCoveredByCloud(snapObj,union)||!ydLocalCoveredByCloud(live,union)){
     if(!m3eq(merged,live))ydApplyMerged(merged,null);
-    ydSet({chg:Date.now()}); // pending не сбрасываем, пока live не покрыт
+    ydSet({chg:Math.max(Date.now(),(ydGet().sent||0)+1,(ydGet().chg||0)+1)}); // pending не сбрасываем, пока live не покрыт
     return {ok:false,merged:merged,union:union};
   }
-  var nm2=await ydMeta();
   // успех: подтянуть в S всё из union (напр. B222), не теряя live; base = облачный консенсус
   if(!m3eq(merged,live))ydApplyMerged(merged,nm2&&nm2.modified);
   ydSet({mod:nm2&&nm2.modified,sent:Math.min(chg,ydGet().chg||chg),bk:ydGet().bk||iso(new Date()),shadowAt:Date.now()});
@@ -14790,7 +14805,7 @@ async function ydSync(){
       else if(!m.mod&&!ydEmpty()){
         var cnt=(cloud.entries||[]).filter(function(e){return !e.demo}).length;
         // пустой Диск — не спрашиваем, просто отправим локальные данные
-        if(!cnt){ydBaseSet(cloud);ydSet({chg:Date.now()});if(meta)ydSet({mod:meta.modified})}
+        if(ydEmpty(cloud)){ydBaseSet(cloud);ydSet({chg:Date.now()});if(meta)ydSet({mod:meta.modified})}
         else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){ydAdopt({data:cloud},meta&&meta.modified)}
         else{await ydDir();if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));ydSet({mod:meta&&meta.modified,chg:Date.now()});ydBaseSet(cloud)}
       }
@@ -14814,7 +14829,7 @@ async function ydSync(){
       else{
         var day=iso(new Date());
         if(pre&&m.bk!==day){try{await ydDaily(day);ydSet({bk:day})}catch(e){if(e&&e.code===401)throw e}}
-        var chg=m.chg||Date.now(),prevBase=ydBase(),snapObj=JSON.parse(JSON.stringify(S));
+        var chg=ydGet().chg||Date.now(),prevBase=ydBase(),snapObj=JSON.parse(JSON.stringify(S));
         var push=await ydPushConfirmed(snapObj,chg,prevBase);
         if(!push.ok){YD.again=true}
       }
@@ -14829,7 +14844,7 @@ function ydTap(){ // одна кнопка в шапке: забрать нов�
   if(!ydOn())return;if(gdExpired()){gdLogin(true);return}if(YD.busy){toast('Уже синхронизирую…');return}
   toast('Синхронизирую…');
   Promise.resolve(ydSync()).then(function(){if(YD.st==='ok'&&!ydDirty())toast('Готово, всё синхронизировано с Диском');else if(YD.st==='err')toast('Не получилось: '+(YD.msg||ydErr()),true);else if(ydDirty())toast('Ещё синхронизирую…')})}
-function ydChanged(){if(!ydOn())return;if(YD.phrBusy){YD.phrNeedSync=true;return}ydSet({chg:Date.now()});clearTimeout(YD.t);YD.t=setTimeout(ydSync,1000)}
+function ydChanged(){if(!ydOn())return;if(YD.phrBusy){YD.phrNeedSync=true;return}var m=ydGet();ydSet({chg:Math.max(Date.now(),(m.chg||0)+1,(m.sent||0)+1)});clearTimeout(YD.t);YD.t=setTimeout(ydSync,1000)}
 function ydLabel(){if(!ydOn())return '';if(YD.st!=='err'&&YD.st!=='wait'&&ydDirty())return 'синхронизация…';return YD.st==='ok'?'Диск ✓':YD.st==='wait'?'синхронизация…':YD.st==='err'?'нет связи с Диском':YD.st==='exp'?'войди в Google':''}
 function ydPanel(){var m=ydGet(),h='';
   if(!m.tok){

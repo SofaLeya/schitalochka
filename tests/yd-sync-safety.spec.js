@@ -6,7 +6,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 
-async function probe(page, scenario) {
+async function probe(page, scenario, arg) {
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
     const response = await route.fetch();
@@ -15,7 +15,7 @@ async function probe(page, scenario) {
     if (!html.includes(marker)) throw new Error('probe marker missing');
     await route.fulfill({
       response,
-      body: html.replace(marker, 'window.__ydSafe = ' + scenario.toString() + ';\n' + marker),
+      body: html.replace(marker, 'window.__ydSafe = () => (' + scenario.toString() + ')(' + JSON.stringify(arg) + ');\n' + marker),
     });
   });
   await page.goto('/index.html');
@@ -651,6 +651,7 @@ test('REVIEW: UI reload — three device fold keeps A111+B222+C333, no dupes', a
   const r = await probe(page, async () => {
     const acc = [{ id: 'a1', type: 'main', start: 5000, name: 'Карта' }];
     const store = { mod: 'm0', main: null, shadows: {} };
+    let revision=0;
     ydMeta = async () => (store.main ? { modified: store.mod } : null);
     ydDir = async () => {};
     ydListDevPacks = async () => Object.keys(store.shadows).map(n => ({ name: n, path: 'app:/Копии/' + n }));
@@ -668,7 +669,7 @@ test('REVIEW: UI reload — three device fold keeps A111+B222+C333, no dupes', a
       const data = pack.data || pack;
       if (String(path).indexOf('schitalochka.json') >= 0 || path === YD.file) {
         store.main = JSON.parse(JSON.stringify(data));
-        store.mod = 'm' + Date.now();
+        store.mod = 'm' + (++revision);
       }
       if (String(path).indexOf('dev-') >= 0) {
         store.shadows[String(path).split('/').pop()] = JSON.parse(JSON.stringify(data));
@@ -681,6 +682,8 @@ test('REVIEW: UI reload — three device fold keeps A111+B222+C333, no dupes', a
     function boot(dev, entries) {
       S = migrate({ cur: 'RUB', demo: false, simple: true, setup: 1, onb: 1, accounts: acc, entries, rules: [], incomes: [], recur: [], tomb: {}, gone: {} });
       S.demo = false;
+      clearTimeout(YD.t);
+      syncIdxReset();
       ydSet({ tok: 't', mod: store.mod, sent: 0, chg: Date.now(), dev });
       ydBaseSet(undefined);
       try { localStorage.removeItem(YDBASE); } catch (e) {}
@@ -698,6 +701,8 @@ test('REVIEW: UI reload — three device fold keeps A111+B222+C333, no dupes', a
     const afterB = { main: (store.main && store.main.entries || []).map(e => e.id).sort(), local: (S.entries || []).map(e => e.id).sort(), st: YD.st };
 
     boot('C', []);
+    S=seed(); syncIdxReset(); // a genuinely new device, not a configured account with a balance
+
     // simulate reload: empty local, same cloud mod — must still pull shadows
     ydSet({ tok: 't', mod: store.mod, sent: 0, chg: 0, dev: 'C' });
     await ydSync();
@@ -1015,3 +1020,144 @@ test('REVIEW2: last entry delete (ydEmpty path) + rule import + income source to
   expect(r.accStart).toBe(777);
 });
 
+
+test('REVIEW3: save during final metadata read stays local, dirty, then reaches cloud', async ({ page }) => {
+  const r = await probe(page, async () => {
+    const clone = x => JSON.parse(JSON.stringify(x));
+    const acc = [{ id: 'a1', type: 'main', name: 'Основная карта', start: 10000 }];
+    const mk = (id, amt) => ({ id, amt, type: 'e', cat: 'cafe', date: '2026-12-14', acc: 'a1', upd: 1 });
+    const data = entries => ({ cur:'RUB', demo:false, simple:true, accounts:acc, entries, rules:[], incomes:[], recur:[], tomb:{}, gone:{} });
+    S = migrate(clone(data([mk('A111',111)])));
+    syncIdxReset();
+    const disk = { main: clone(data([mk('B222',222)])), mod:'m0', shadows:{peer:clone(data([mk('B222',222)]))} };
+    let late = true, n = 0;
+    ydDir = async () => {};
+    ydDownload = async () => ({data:clone(disk.main)});
+    ydListDevPacks = async () => Object.keys(disk.shadows).map(path => ({path}));
+    ydDownloadPath = async path => ({data:clone(disk.shadows[path])});
+    ydUpload = async (path, body) => {
+      const d = JSON.parse(body).data;
+      if (path === YD.file) { disk.main=d; disk.mod='m'+(++n); }
+      else disk.shadows[path]=d;
+    };
+    ydMeta = async () => {
+      if(late) {
+        late=false;
+        S.entries.push(mk('C333',333));
+        save();
+        clearTimeout(YD.t);
+      }
+      return {modified:disk.mod};
+    };
+    ydSet({tok:'test',mod:disk.mod,sent:0,chg:Date.now(),dev:'A',bk:iso(new Date())});
+    ydBaseSet(data([]));
+    const ids = s => s.entries.map(e=>e.id).sort();
+    const first = await ydPushConfirmed(clone(S),ydGet().chg,ydBase());
+    const after = {ok:first.ok, ids:ids(S), dirty:ydDirty(), stored:ids(JSON.parse(localStorage.getItem(KEY)))};
+    await ydSync();
+    clearTimeout(YD.t);
+    const fresh = await ydCloudUnion(await ydDownload());
+    return {after, local:ids(S), cloud:ids(fresh), dirty:ydDirty(), status:YD.st};
+  });
+  expect(r.after).toEqual({ok:false, ids:['A111','B222','C333'], dirty:true, stored:['A111','B222','C333']});
+  expect(r.local).toEqual(['A111','B222','C333']);
+  expect(r.cloud).toEqual(r.local);
+  expect(r.dirty).toBe(false);
+  expect(r.status).toBe('ok');
+});
+
+for (const changed of [false,true]) test('REVIEW3: delete last entry propagates to cloud, stale peer cannot resurrect ('+(changed?'changed':'unchanged')+' main)', async ({page}) => {
+  const scenario = async changedMain => {
+    const clone = x => JSON.parse(JSON.stringify(x));
+    const initial = {cur:'RUB',demo:false,simple:true,accounts:[{id:'a1',type:'main',name:'Основная карта',start:1000}],entries:[{id:'last',type:'e',amt:5,cat:'cafe',date:'2026-12-14',acc:'a1',upd:1}],rules:[],incomes:[],recur:[],tomb:{},gone:{}};
+    S = migrate(clone(initial)); syncIdxReset(); saveLocal();
+    const store = {main:clone(S),mod:'m0',shadows:{stale:clone(S)}};
+    let n=0;
+    ydDir=async()=>{};
+    ydMeta=async()=>({modified:store.mod});
+    ydDownload=async()=>({data:clone(store.main)});
+    ydListDevPacks=async()=>Object.keys(store.shadows).map(path=>({path}));
+    ydDownloadPath=async path=>({data:clone(store.shadows[path])});
+    ydUpload=async(path,body)=>{
+      const d=JSON.parse(body).data;
+      if(path===YD.file){store.main=d;store.mod='m'+(++n)}
+      else store.shadows[path]=d;
+    };
+    ydSet({tok:'test',mod:store.mod,chg:0,sent:0,dev:'A',bk:iso(new Date())});
+    ydBaseSet(clone(S));
+    delEntryUndo('last'); clearTimeout(YD.t);
+    const before={empty:ydEmpty(),count:realCount(),tomb:S.tomb.last};
+    if(changedMain)store.mod='mPeer';
+    await ydSync(); clearTimeout(YD.t);
+    const a={count:realCount(),dirty:ydDirty(),status:YD.st,cloud:store.main.entries.length,tomb:store.main.tomb.last};
+    const stored=clone(JSON.parse(localStorage.getItem(KEY)));
+    S=migrate(clone(stored)); syncIdxReset();
+    await ydSync(); clearTimeout(YD.t);
+    const reloadCount=realCount();
+    // A brand new third device reads union including stale peer shadow.
+    S=seed(); syncIdxReset();
+    localStorage.removeItem(YDBASE);
+    ydSet({mod:undefined,sent:0,chg:0,dev:'third'});
+    await ydSync(); clearTimeout(YD.t);
+    return {before,a,reloadCount,third:{count:realCount(),tomb:S.tomb.last,dirty:ydDirty(),status:YD.st}};
+  };
+  const r = await probe(page, scenario, changed);
+  expect(r.before.empty).toBe(false);
+  expect(r.before.count).toBe(0);
+  expect(r.a).toEqual({count:0,dirty:false,status:'ok',cloud:0,tomb:r.before.tomb});
+  expect(r.reloadCount).toBe(0);
+  expect(r.third).toEqual({count:0,tomb:r.before.tomb,dirty:false,status:'ok'});
+});
+
+test('REVIEW3: no transactions does not mean no financial data', async ({page}) => {
+  const r = await probe(page, () => {
+    const blank={demo:false,entries:[],accounts:[{id:'a1',type:'main',name:'Основная карта',start:0}],rules:[],incomes:[],recur:[],tomb:{},gone:{}};
+    const states=[
+      seed(), blank,
+      {...blank,accounts:[{...blank.accounts[0],start:12000}]},
+      {...blank,rules:[{id:'r',amt:300}]},
+      {...blank,incomes:[{id:'i',amt:10000}]},
+      {...blank,recur:[{id:'p',amt:700}]},
+      {...blank,rare:[{id:'b',amt:700}]},
+      {...blank,tomb:{last:12}},
+      {...blank,gone:{rules:{r:12}}}
+    ];
+    return states.map(s=>ydEmpty(s));
+  });
+  expect(r).toEqual([true,true,false,false,false,false,false,false,false]);
+});
+
+test('REVIEW3: first account edit after real reload is versioned', async ({page}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('podkopka-v1', JSON.stringify({
+      cur:'RUB',demo:false,simple:true,setup:1,onb:1,
+      accounts:[{id:'a1',type:'main',name:'Основная карта',start:10000,upd:10}],
+      entries:[],rules:[],incomes:[],recur:[],tomb:{},gone:{}
+    }));
+  });
+  const r=await probe(page, () => {
+    const old=JSON.parse(JSON.stringify(S));
+    S.accounts[0].start=3000;
+    save();
+    const local=JSON.parse(JSON.stringify(S));
+    const cloud=merge3State(null,local,old);
+    return {upd:local.accounts[0].upd,start:cloud.accounts[0].start,covered:ydLocalCoveredByCloud(local,old)};
+  });
+  expect(r.upd).toBeGreaterThan(10);
+  expect(r.start).toBe(3000);
+  expect(r.covered).toBe(false);
+});
+
+test('REVIEW3: absent item is not proof of durable deletion without its marker', async ({page}) => {
+  const r = await probe(page, () => {
+    const blank={entries:[],accounts:[],rules:[],tomb:{},gone:{}};
+    const local={...blank,tomb:{last:20},gone:{rules:{r:30}}};
+    return [
+      ydLocalCoveredByCloud(local,blank),
+      ydLocalCoveredByCloud(local,{...blank,tomb:{last:19},gone:{rules:{r:30}}}),
+      ydLocalCoveredByCloud(local,{...blank,tomb:{last:20},gone:{rules:{r:29}}}),
+      ydLocalCoveredByCloud(local,{...blank,tomb:{last:20},gone:{rules:{r:30}}})
+    ];
+  });
+  expect(r).toEqual([false,false,false,true]);
+});

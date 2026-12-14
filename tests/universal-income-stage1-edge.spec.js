@@ -53,7 +53,7 @@ test('EDGE-1: two same-day manual payouts — independent receive/undo, +13000, 
     };
     const snap = JSON.parse(JSON.stringify(S));
     S.entries = []; S.incomes = [];
-    applyBackup(snap);
+    applyBackup(snap,{confirmed:true});
     const rows2 = incomeRows('2026-07').filter(x => sourceRootId(x) === 'gig').sort((a2, b2) => a2.amt - b2.amt);
     return {
       n: rows.length, ids, keys, idsUnique: new Set(ids).size === ids.length, keysUnique: new Set(keys).size === keys.length,

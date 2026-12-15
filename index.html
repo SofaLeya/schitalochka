@@ -1915,7 +1915,7 @@ var T=iso(new Date());
 var RU_HOLIDAY_MD=['01-01','01-02','01-03','01-04','01-05','01-06','01-07','01-08','02-23','03-08','05-01','05-09','06-12','11-04'];
 
 /* ---------- state ---------- */
-var S=null,canSave=true;
+var S=null,canSave=true,loadCorrupt=false,corruptRaw=null,quotaBlocked=false,quotaToastShown=false;
 function dropDemoAccs(){S.accounts=(S.accounts||[]).filter(function(a){return !a.demo})}
 function seed(){
   var t=new Date(),e=[];
@@ -1942,23 +1942,54 @@ function refreshDemo(o){
   }catch(e){}
   return o}
 var lastRaw=null; // что последним прочитали/записали в хранилище - чтобы другое окно не затёрло данные
-function load(){
-  try{var raw=localStorage.getItem(KEY);lastRaw=raw;if(raw){var o=JSON.parse(raw);if(o&&o.entries)return refreshDemo(migrate(o))}}catch(e){canSave=false}
-  return seed();
+function isValidStoredState(o){return !!(o&&typeof o==='object'&&!Array.isArray(o)&&Array.isArray(o.entries))}
+function emptyCorruptShell(){
+  return {v:1,start:0,demo:false,setup:1,onb:1,unameAsked:1,planAsked:1,nopet:true,entries:[],accounts:[{id:'a1',name:'Основная карта',type:'main',start:0}],recur:[],incomes:[],rules:[],skips:[],simple:true};
 }
-function saveLocal(){try{
-  var cur=localStorage.getItem(KEY);
-  if(cur&&lastRaw!==null&&cur!==lastRaw){ // данные уже поменяли в другом окне (вкладка Chrome / установленное приложение)
-    adoptStored(cur);if(typeof toast==='function')setTimeout(function(){toast('Данные обновились в другом окне. Повтори последнее действие.',true)},50);return}
-  advancePlanPhase();
-  var js=JSON.stringify(S);
-  try{localStorage.setItem(KEY,js)}catch(q){ // не хватило места: сначала выкидываем то, что можно восстановить
-    ['podkopka-snap',KEY+'-pre-sync'].forEach(function(k){try{localStorage.removeItem(k)}catch(e){}});localStorage.setItem(KEY,js)}
-  lastRaw=js;canSave=true}catch(e){if(canSave&&typeof toast==='function')setTimeout(function(){toast('Не получилось сохранить: в браузере кончилось место. Сделай копию: Настройки → «Копии и синхронизация».',true)},50);canSave=false}}
-function adoptStored(raw){try{var o=JSON.parse(raw);if(!o||!o.entries)return;S=migrate(o);lastRaw=raw;try{syncIdxReset()}catch(e0){}syncCats();
+function markCorrupt(raw){
+  loadCorrupt=true;canSave=false;corruptRaw=raw;lastRaw=raw;quotaBlocked=false;
+  return emptyCorruptShell();
+}
+function clearCorrupt(){loadCorrupt=false;corruptRaw=null;canSave=true}
+function load(){
+  try{
+    var raw=null;try{raw=localStorage.getItem(KEY)}catch(e0){return markCorrupt(null)}
+    lastRaw=raw;
+    if(raw==null||raw===''){loadCorrupt=false;canSave=true;corruptRaw=null;return seed()}
+    try{
+      var o=JSON.parse(raw);
+      if(isValidStoredState(o)){loadCorrupt=false;canSave=true;corruptRaw=null;return refreshDemo(migrate(o))}
+    }catch(e1){}
+    return markCorrupt(raw);
+  }catch(e){return markCorrupt(null)}
+}
+function saveLocal(){
+  if(loadCorrupt)return false;
+  try{
+    var cur=localStorage.getItem(KEY);
+    if(cur&&lastRaw!==null&&cur!==lastRaw){ // данные уже поменяли в другом окне (вкладка Chrome / установленное приложение)
+      adoptStored(cur);if(typeof toast==='function')setTimeout(function(){toast('Данные обновились в другом окне. Повтори последнее действие.',true)},50);return false}
+    advancePlanPhase();
+    var js=JSON.stringify(S);
+    try{localStorage.setItem(KEY,js)}catch(q){ // не хватило места: сначала выкидываем то, что можно восстановить
+      ['podkopka-snap',KEY+'-pre-sync'].forEach(function(k){try{localStorage.removeItem(k)}catch(e){}});localStorage.setItem(KEY,js)}
+    lastRaw=js;canSave=true;quotaBlocked=false;quotaToastShown=false;return true;
+  }catch(e){
+    canSave=false;quotaBlocked=true;
+    if(!quotaToastShown&&typeof toast==='function'){quotaToastShown=true;setTimeout(function(){toast('Не получилось сохранить: в браузере кончилось место. Сделай копию: Настройки → «Копии и синхронизация».',true)},50)}
+    return false;
+  }
+}
+function adoptStored(raw){try{var o=JSON.parse(raw);if(!isValidStoredState(o))return;S=migrate(o);lastRaw=raw;loadCorrupt=false;canSave=true;corruptRaw=null;try{syncIdxReset()}catch(e0){}syncCats();
   if(typeof render==='function'){if(document.getElementById('ov')&&!document.getElementById('ov').hidden){try{closeSheet()}catch(e){}}render()}}catch(e){}}
 window.addEventListener('storage',function(e){if(e.key===KEY&&e.newValue&&e.newValue!==lastRaw)adoptStored(e.newValue)});
-function save(){try{syncBumpChanged()}catch(e0){}saveLocal();try{remSync()}catch(e){}syncSoon();ydChanged();clearTimeout(save.sn);save.sn=setTimeout(function(){snapTake('day')},1500)}
+function save(){
+  if(loadCorrupt)return false;
+  try{syncBumpChanged()}catch(e0){}
+  if(!saveLocal())return false;
+  try{remSync()}catch(e){}syncSoon();ydChanged();clearTimeout(save.sn);save.sn=setTimeout(function(){snapTake('day')},1500);
+  return true;
+}
 S=load();
 function syncCats(){
   for(var i=CATS.length-1;i>=0;i--)if(CATS[i].custom){delete CMAP[CATS[i].id];CATS.splice(i,1)}
@@ -2046,15 +2077,15 @@ function applyBackup(o,opts){
       note:'Существующие записи с тем же id могут вернуться к суммам и полям на дату копии.'
     }).then(function(y){if(!y)return false;return applyBackup(o,{confirmed:true})});
   }
-  var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;snapTake('pre',true);
+  var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;if(!loadCorrupt)snapTake('pre',true);
   var ids={};o.entries.forEach(function(e){ids[e.id]=1});
-  var extra=(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
+  var extra=loadCorrupt?[]:(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
   if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];var accIds={};(o.accounts||[]).forEach(function(a){accIds[a.id]=1});
   var prior=(S&&S.accounts||[]);extra.forEach(function(e){entryAccountIds(e).forEach(function(id){if(!id||accIds[id])return;var old=prior.filter(function(a){return a.id===id})[0];if(old&&old.type!=='main'){o.accounts.push(Object.assign({},old));accIds[id]=1}})});
   o.entries=o.entries.concat(extra);
   /* restore не создаёт tombstone для id, которых просто нет в копии — иначе sync сотрёт чужие операции */
   var extraIds={};extra.forEach(function(e){if(e&&e.id)extraIds[e.id]=1});
-  S=migrate(o);S.demo=false;g2ProgressLift(keepProgress);
+  S=migrate(o);S.demo=false;clearCorrupt();g2ProgressLift(keepProgress);
   /* восстановление — новое изменение (upd), не старые версии; ydBase не подменяем на копию (иначе sync отменит) */
   try{restoreTouchAll(extraIds)}catch(eR){var _t=Date.now();(S.entries||[]).forEach(function(e){if(e&&e.id&&!extraIds[e.id])e.upd=_t})}
   save();closeSheet();render();
@@ -2081,7 +2112,7 @@ function snapInit(){snapDb(function(db){
     SNAPS=a};g.onerror=function(){SNAPS=snapLS()}}catch(e){SNAPS=snapLS()}})}
 function snaps(){return SNAPS||snapLS()}
 snapInit();
-function snapTake(why,force){try{
+function snapTake(why,force){if(loadCorrupt)return;try{
   if(!S||S.demo||!S.entries||!S.entries.filter(function(e){return !e.demo}).length)return;
   var a=snaps(),day=iso(new Date());
   if(!force&&a.length&&a[0].d===day&&a[0].why==='day'){a[0]={d:day,t:Date.now(),why:'day',n:S.entries.length,raw:JSON.stringify(S)}}
@@ -10011,8 +10042,10 @@ function render(){try{document.documentElement.classList.toggle('firstrec',!S.de
   if(S.simple&&(tab==='plan'||tab==='game'))tab='home';
   if(tab==='game')tab='home';
   /* пока рисуется экран, данные не меняются: план считаем один раз, а не на каждую запись (иначе с годом истории главная тормозит) */
-  PI_ON=1;PI_C=null;var v;try{var penaltyStart=g2PenaltyStart();if(rememberDayLimit()||penaltyStart)saveLocal();v=tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan()}finally{PI_ON=0;PI_C=null}
-  if(tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+walletSyncHeader()+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':'')+v;
+  PI_ON=1;PI_C=null;var v;try{var penaltyStart=g2PenaltyStart();if(!loadCorrupt&&(rememberDayLimit()||penaltyStart))saveLocal();v=loadCorrupt?'<div class="card"><h2>Данные недоступны</h2><p class="fine">Сначала восстанови сохранение или подтверди сброс.</p></div>':(tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan())}finally{PI_ON=0;PI_C=null}
+  if(!loadCorrupt&&tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+walletSyncHeader()+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':'')+v;
+  if(loadCorrupt)v='<div class="top"><h1>считалОчка</h1></div>'+v;
+  v=storageBanners()+v;
   var y=window.scrollY||0;renderApp(v);
   fitWalletAmounts();
   renderTabs();
@@ -12461,8 +12494,26 @@ function motionBlock(){
   return '<div class="srow"><div class="grow"><b>Анимации монстрика и фона</b><span class="ss">'+(motionOff()?'Отключены':'По настройкам устройства')+'</span></div><button type="button" class="btn ghost sm" data-a="optMotion">'+(motionOff()?'Включить':'Отключить')+'</button></div>';
 }
 function viewBlock(){return '<div class="srow"><div class="grow"><b>🔤 Крупный текст</b><span class="ss">буквы и кнопки побольше</span></div><button type="button" class="btn sm ghost" style="flex:none" data-a="optBig">'+(bigOn()?'Включён':'Выключен')+'</button></div>'}
+function storageRecoveryHtml(){
+  if(!loadCorrupt)return '';
+  return '<div class="note info" id="storage-recovery" role="alert"><b>Не удалось прочитать данные</b>'+
+    '<span class="fine">Сохранение в этом браузере повреждено. Исходные данные не трогаем и никуда не отправляем. Восстанови из файла копии или вставь JSON. Сброс удалит повреждённые байты только после подтверждения.</span>'+
+    '<div class="btns" style="margin-top:8px">'+
+      '<button type="button" class="btn sm" data-a="corruptRestoreFile">Восстановить из файла</button>'+
+      '<button type="button" class="btn sm ghost" data-a="corruptRestorePaste">Вставить копию</button>'+
+      '<button type="button" class="btn sm ghost" data-a="corruptReset">Сбросить и начать заново</button>'+
+    '</div>'+
+    '<input id="corrupt_file" type="file" accept=".json,.txt,application/json,text/plain" hidden>'+
+  '</div>';
+}
+function saveWarnHtml(){
+  if(loadCorrupt||!quotaBlocked)return '';
+  return '<div id="save-warn" class="note info" role="status"><b>Изменения не сохранились</b>'+
+    '<span class="fine">В браузере кончилось место. Сделай копию: Настройки → «Копии и синхронизация», освободи место — сохранение повторится без дублей.</span></div>';
+}
+function storageBanners(){return storageRecoveryHtml()+saveWarnHtml()}
 function onbMaybe(){if(!S.demo||S.setup||document.querySelector('#ov .sheet'))return;
-  if(!S.seenVer){S.seenVer=APP_VER;saveLocal()}
+  if(!S.seenVer){S.seenVer=APP_VER;if(!loadCorrupt)saveLocal()}
   sh={onb:true,step:1,d:{bal:'',lim:'',kind:petKind(),name:''}};onbSheet()}
 /* понятный итог после сохранения: что записано и что это значит для сегодняшнего дня */
 function savedMsg(r,isNew){
@@ -13302,6 +13353,20 @@ document.addEventListener('click',function(ev){
       if(S.demo){S.recur=(S.recur||[]).filter(function(e){return !e.demo});S.incomes=(S.incomes||[]).filter(function(e){return !e.demo});S.start=0;S.accounts.forEach(function(x){if(x.demoStart){x.start=0;delete x.demoStart}});dropDemoAccs()}S.entries=S.entries.filter(function(e){return !e.demo});S.demo=false;save();am.textContent='✓ Добавлено записей: '+cn+(up?', обновлено: '+up:'');am.hidden=false;closeSheet();render();toast(cn||up?('Готово: добавлено '+cn+(up?', обновлено '+up:'')):'Новых записей нет, всё уже добавлено')
     }).catch(function(e){am.textContent='Не получилось прочитать. Вставь текст целиком.';am.hidden=false;toast('Не получилось прочитать файл',true)})
   }
+  else if(a==='corruptRestoreFile'){var cf=document.getElementById('corrupt_file');if(cf){try{if(typeof cf.showPicker==='function')cf.showPicker();else cf.click()}catch(e){try{cf.click()}catch(e2){toast('Не удалось открыть выбор файла',true)}}}}
+  else if(a==='corruptRestorePaste'){
+    uiAsk('Вставь текст резервной копии (JSON)',{input:true,ph:'{ ... }',yes:'Восстановить',no:'Отмена'}).then(function(txt){
+      if(txt==null)return;
+      readBackupText(txt).then(function(o){if(!okBackup(o)||!Array.isArray(o.entries))throw 0;return applyBackup(o,{confirmed:true})}).then(function(ok){if(ok)toast('Данные восстановлены')}).catch(function(){toast('Не получилось прочитать копию',true)});
+    });
+  }
+  else if(a==='corruptReset'){
+    uiConfirm('Сбросить повреждённые данные и начать заново? Исходные байты в браузере будут удалены.','Сбросить','Отмена').then(function(y){
+      if(!y)return;
+      try{localStorage.removeItem(KEY)}catch(e){}
+      try{location.reload()}catch(e2){clearCorrupt();S=seed();lastRaw=null;save();render()}
+    });
+  }
   else if(a==='wipe'){snapTake('pre',true);var ydWas=false;try{if(ydOn()){ydWas=true;var yd0=ydGet().dev;localStorage.removeItem(YD.key);ydSet({dev:yd0});YD.st='off'}}catch(e){}S={v:1,start:0,demo:false,entries:[],recur:[],incomes:[],accounts:[{id:'a1',name:'Основная карта',type:'main',start:0}],rules:[],skips:[],onb:1,seenVer:APP_VER};save();closeSheet();render();toast('Всё очищено'+(ydWas?'. Яндекс Диск отключён, копия там осталась':''))}
 });
 /* тёмный выбор из списка вместо системного (системный на Android всегда светлый) */
@@ -13658,15 +13723,17 @@ document.addEventListener('submit',function(ev){
     if(rec.type!=='t')learn(rec);
     vym=rec.date.slice(0,7);
     if(firstReward)S.starterReward=true;
-    save();closeSheet();render();
-    firstReward=firstReward&&canSave&&S.entries.some(function(e){return e.id===newId});
+    var savedOk=save();closeSheet();render();
+    firstReward=firstReward&&savedOk&&canSave&&S.entries.some(function(e){return e.id===newId});
     if(firstReward){
       var petJoy=document.querySelector('.monster .mbox');
       if(petJoy&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)petReact(petJoy,false,'joy');
     }
-    if(extraIds.length){toast('Записано: '+(extraIds.length+1)+' '+plw(extraIds.length+1,'трата','траты','трат')+' на '+mon(n+pUsed,fxC)+', разложено по категориям',false,function(){S.entries=S.entries.filter(function(e){return extraIds.indexOf(e.id)<0&&(!wasNew||e.id!==newId)});save();render();toast('Отменено')},firstReward)}
-    else toast(savedMsg(rec,wasNew),false,wasNew?function(){S.entries=S.entries.filter(function(e){return e.id!==newId});save();render();toast('Запись отменена')}:null,firstReward);
-    if(onPaid)onPaid(rec.amt);
+    if(savedOk){
+      if(extraIds.length){toast('Записано: '+(extraIds.length+1)+' '+plw(extraIds.length+1,'трата','траты','трат')+' на '+mon(n+pUsed,fxC)+', разложено по категориям',false,function(){S.entries=S.entries.filter(function(e){return extraIds.indexOf(e.id)<0&&(!wasNew||e.id!==newId)});save();render();toast('Отменено')},firstReward)}
+      else toast(savedMsg(rec,wasNew),false,wasNew?function(){S.entries=S.entries.filter(function(e){return e.id!==newId});save();render();toast('Запись отменена')}:null,firstReward);
+      if(onPaid)onPaid(rec.amt);
+    }
     if(wasNew&&rec.type==='i'&&rec.cat!=='refund'&&!rec.skip&&!rec.nobal&&S.irreg&&pctSum()>0)setTimeout(function(){pctOffer(newId)},350);
   }else if(document.getElementById('x_name')){
     var xn=document.getElementById('x_name').value.trim(),xa=num(document.getElementById('x_amt').value),xm=+document.getElementById('x_mon').value||0,xc=document.getElementById('x_cat').value||'other';
@@ -14222,6 +14289,16 @@ document.addEventListener('change',function(ev){
   try{fr.readAsText(file)}catch(e){planImportError(e)}return
  }
   if(ev.target.id==='s_afile'&&ev.target.files&&ev.target.files[0]){var fr2=new FileReader();fr2.onload=function(){document.getElementById('s_add').value=fr2.result;var bt=document.querySelector('[data-a=addRecs]');if(bt)bt.click()};fr2.readAsText(ev.target.files[0]);return}
+  if(ev.target.id==='corrupt_file'){
+    var m=document.getElementById('storage-recovery');
+    var file=ev.target.files&&ev.target.files[0];ev.target.value='';
+    if(!file)return;
+    var fr=new FileReader();
+    fr.onerror=function(){toast('Не удалось прочитать файл',true)};
+    fr.onload=function(){readBackupText(fr.result).then(function(o){if(!okBackup(o)||!Array.isArray(o.entries))throw 0;return applyBackup(o,{confirmed:true})}).then(function(ok){if(ok)toast('Данные восстановлены')}).catch(function(){toast('Не получилось прочитать файл копии',true)})};
+    try{fr.readAsText(file)}catch(e){toast('Не удалось прочитать файл',true)}
+    return;
+  }
   if(ev.target.id!=='s_file'||!ev.target.files||!ev.target.files[0])return;
   var fr=new FileReader(),m=document.getElementById('s_msg');
   fr.onload=function(){readBackupText(fr.result).then(function(o){if(!okBackup(o))throw 0;applyBackup(o)}).catch(function(e){m.textContent='Не получилось прочитать файл. Это точно файл копии schitalochka-….json?';m.hidden=false})};
@@ -14267,7 +14344,7 @@ function partsOf(){
   Object.keys(known).forEach(function(id){if(id!=='cfg'&&p[id]===undefined)p[id]='[]'});
   return p;
 }
-function syncSoon(){if(!DB||!initDone)return;clearTimeout(pushT);pushT=setTimeout(push,700);syncState='wait';renderBadge()}
+function syncSoon(){if(loadCorrupt||!DB||!initDone)return;clearTimeout(pushT);pushT=setTimeout(push,700);syncState='wait';renderBadge()}
 async function push(){
   if(pushing){pushT=setTimeout(push,700);return}
   pushing=true;
@@ -14861,7 +14938,7 @@ function ydTap(){ // одна кнопка в шапке: забрать нов�
   if(!ydOn())return;if(gdExpired()){gdLogin(true);return}if(YD.busy){toast('Уже синхронизирую…');return}
   toast('Синхронизирую…');
   Promise.resolve(ydSync()).then(function(){if(YD.st==='ok'&&!ydDirty())toast('Готово, всё синхронизировано с Диском');else if(YD.st==='err')toast('Не получилось: '+(YD.msg||ydErr()),true);else if(ydDirty())toast('Ещё синхронизирую…')})}
-function ydChanged(){if(!ydOn())return;if(YD.phrBusy){YD.phrNeedSync=true;return}var m=ydGet();ydSet({chg:Math.max(Date.now(),(m.chg||0)+1,(m.sent||0)+1)});clearTimeout(YD.t);YD.t=setTimeout(ydSync,1000)}
+function ydChanged(){if(loadCorrupt||!ydOn())return;if(YD.phrBusy){YD.phrNeedSync=true;return}var m=ydGet();ydSet({chg:Math.max(Date.now(),(m.chg||0)+1,(m.sent||0)+1)});clearTimeout(YD.t);YD.t=setTimeout(ydSync,1000)}
 function ydLabel(){if(!ydOn())return '';if(YD.st!=='err'&&YD.st!=='wait'&&ydDirty())return 'синхронизация…';return YD.st==='ok'?'Диск ✓':YD.st==='wait'?'синхронизация…':YD.st==='err'?'нет связи с Диском':YD.st==='exp'?'войди в Google':''}
 function ydPanel(){var m=ydGet(),h='';
   if(!m.tok){
@@ -14905,15 +14982,15 @@ window.addEventListener('pagehide',function(){if(ydOn()&&ydDirty()&&!YD.busy){cl
 window.addEventListener('beforeunload',function(e){if(!YD.leaving&&ydOn()&&YD.st!=='err'&&(ydDirty()||YD.busy)){clearTimeout(YD.t);if(!YD.busy)ydSync();e.preventDefault();e.returnValue=''}});
 setInterval(function(){if(ydOn()&&!YD.busy&&document.visibilityState==='visible')ydSync()},60000); // открыто долго - раз в минуту проверяем, не появилось ли новое
 window.addEventListener('storage',function(e){if(e.key===YD.key){var was=YD.st==='off';if(ydOn()&&was)ydSync();else ydBadge()}});
-if(ydOn()){YD.st='wait';setTimeout(function(){ydSync();if(YD.justIn)toast(cloudName()+' подключён')},600)}
-else setTimeout(function(){schedulePlanHistRestore()},800); // без Диска — только локальные снимки, в фоне
+if(!loadCorrupt&&ydOn()){YD.st='wait';setTimeout(function(){ydSync();if(YD.justIn)toast(cloudName()+' подключён')},600)}
+else if(!loadCorrupt)setTimeout(function(){schedulePlanHistRestore()},800); // без Диска — только локальные снимки, в фоне
 /* Google даёт вход на час: при открытии приложения тихо берём новый (не чаще раза в 10 минут) */
 try{if(GD.cid&&gdExpired()&&document.visibilityState==='visible'){var gt0=+sessionStorage.getItem('gd-try')||0;if(Date.now()-gt0>600000)setTimeout(function(){if(!(sh&&document.getElementById('ov')&&!document.getElementById('ov').hidden))gdLogin(true)},700)}}catch(e){}
 
-if(ensureDlForm())try{saveLocal()}catch(e){}
-snapTake('day');
-try{if(window.TGBK)TGBK.init({app:'schitalochka',title:'считалОчка',accent:'#6a45e8',file:function(d){return 'schitalochka-'+d+'.json'},data:function(){return S.demo||!realCount()?'':JSON.stringify(S)}})}catch(e){}
-if(!S.onb&&(realCount()>0||S.accounts.length>1||S.pet)){S.onb=1;saveLocal()}
+if(!loadCorrupt&&ensureDlForm())try{saveLocal()}catch(e){}
+if(!loadCorrupt)snapTake('day');
+try{if(window.TGBK)TGBK.init({app:'schitalochka',title:'считалОчка',accent:'#6a45e8',file:function(d){return 'schitalochka-'+d+'.json'},data:function(){return loadCorrupt||S.demo||!realCount()?'':JSON.stringify(S)}})}catch(e){}
+if(!loadCorrupt&&!S.onb&&(realCount()>0||S.accounts.length>1||S.pet)){S.onb=1;saveLocal()}
 bigApply();render();try{onbMaybe()}catch(e){}try{rtFetch()}catch(e){}try{remSync()}catch(e){}try{if(remApk()&&remGet().on&&!AndroidApp.notificationsAllowed())AndroidApp.askNotifications()}catch(e){}
 (function(){var q='',ns='',focus='';try{var up=new URLSearchParams(location.search);q=up.get('new')||'';ns=up.get('ns')||'';focus=up.get('focus')||''}catch(e){}
   if(ns){try{history.replaceState(null,'',location.pathname)}catch(e){}var pd1=petDay();if(S.entries.some(function(x){return !x.demo&&x.type==='e'&&x.date===pd1})){setTimeout(function(){toast('Сегодня уже есть траты',true)},300);return}

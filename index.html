@@ -10179,10 +10179,12 @@ function forOpts(d){
   var dt=d.date||T,ym=dt.slice(0,7),cur=d.for||'',prev=iso(addDays(parse(dt),-1)),ry=dt.slice(0,4);
   var qEl=document.getElementById('f_forq'),q=d.forQ!=null?String(d.forQ):(qEl?qEl.value:'');
   if(!cur&&!d.forManual){var am=refMatch(d.note,dt,num(d.amt)||0,S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip}));if(am)cur=am.id}
-  var all=forExpenseCandidates(dt);
+  var all=forExpenseCandidates(dt),goneFor='';
   if(cur&&!all.some(function(x){return x.id===cur})){
     var linked=S.entries.find(function(x){return x.id===cur&&!x.demo&&x.type==='e'&&!x.skip});
     if(linked)all=all.concat([linked]);
+    /* keep-ref: покупка удалена, for сохранён — не подменять на «Ни к какой» */
+    else if(cur&&cur!=='none')goneFor=cur;
   }
   var same=all.filter(function(x){return x.date.slice(0,7)===ym}),olderAll=all.filter(function(x){return x.date.slice(0,7)!==ym});
   var OLD_CAP=60,FIND_CAP=40,qTrim=String(q||'').trim();
@@ -10192,7 +10194,7 @@ function forOpts(d){
   if(qTrim){
     found=all.filter(function(x){return forExpenseMatch(x,qTrim)&&!compactIds[x.id]}).slice(0,FIND_CAP);
   }
-  if(cur&&!compactIds[cur]&&!found.some(function(x){return x.id===cur})){
+  if(cur&&!goneFor&&!compactIds[cur]&&!found.some(function(x){return x.id===cur})){
     var keep=all.find(function(x){return x.id===cur});if(keep)found.unshift(keep);
   }
   var g1=same.filter(function(x){return x.date===dt}),g2=same.filter(function(x){return x.date===prev}),g3=same.filter(function(x){return x.date!==dt&&x.date!==prev});
@@ -10200,7 +10202,8 @@ function forOpts(d){
   var byYm={},ymOrder=[];older.forEach(function(x){var m=x.date.slice(0,7);if(!byYm[m]){byYm[m]=[];ymOrder.push(m)}byYm[m].push(x)});
   var olderHtml=ymOrder.map(function(m){return og(cap(MONTHS[+m.slice(5)-1])+' '+m.slice(0,4),byYm[m])}).join('');
   d._forHidden=Math.max(0,olderAll.length-older.length);
-  return '<option value="">Ни к какой (общий возврат)</option>'+og(qTrim?'Найдено':'Связанная трата',found)+og('В день возврата',g1)+og('Накануне',g2)+og('Раньше в этом месяце',g3)+olderHtml;
+  var goneOpt=goneFor?'<option value="'+esc(goneFor)+'" selected>Покупка удалена</option>':'';
+  return '<option value="">Ни к какой (общий возврат)</option>'+goneOpt+og(qTrim?'Найдено':'Связанная трата',found)+og('В день возврата',g1)+og('Накануне',g2)+og('Раньше в этом месяце',g3)+olderHtml;
 }
 function forSelect(d){
   var opts=forOpts(d),hidden=+d._forHidden||0,q=d.forQ||'';

@@ -1969,7 +1969,11 @@ function saveLocal(){
   try{
     var cur=localStorage.getItem(KEY);
     if(cur&&lastRaw!==null&&cur!==lastRaw){ // данные уже поменяли в другом окне (вкладка Chrome / установленное приложение)
-      adoptStored(cur);if(typeof toast==='function')setTimeout(function(){toast('Данные обновились в другом окне. Повтори последнее действие.',true)},50);return false}
+      if(quotaBlocked){
+        /* не adopt: сохраняем несохранённые операции поверх чужого снимка */
+      }else{
+        adoptStored(cur);if(typeof toast==='function')setTimeout(function(){toast('Данные обновились в другом окне. Повтори последнее действие.',true)},50);return false}
+    }
     advancePlanPhase();
     var js=JSON.stringify(S);
     try{localStorage.setItem(KEY,js)}catch(q){ // не хватило места: pre-sync можно сбросить, автокопии (snap) не трогаем
@@ -1985,6 +1989,11 @@ function saveLocal(){
 function adoptStored(raw){
   try{
     if(raw==null)return;
+    /* при несохранённых изменениях из‑за квоты не подменяем память чужим снимком */
+    if(quotaBlocked){
+      if(typeof toast==='function')setTimeout(function(){toast('В другом окне данные изменились, но у тебя есть несохранённые изменения. Сначала сохрани их («Сохранить снова») или отмени.',true)},50);
+      return;
+    }
     if(raw===''){S=markCorrupt('');try{syncIdxReset()}catch(e0){}if(typeof render==='function'){try{closeSheet()}catch(e1){}render()}return}
     var o=JSON.parse(raw);
     if(!isValidStoredState(o)){S=markCorrupt(raw);try{syncIdxReset()}catch(e0){}if(typeof render==='function'){try{closeSheet()}catch(e1){}render()}return}
@@ -2092,37 +2101,47 @@ function applyBackup(o,opts){
     }).then(function(y){if(!y)return false;return applyBackup(o,{confirmed:true})});
   }
   var wasCorrupt=loadCorrupt,keptRaw=corruptRaw!=null?corruptRaw:(function(){try{return localStorage.getItem(KEY)}catch(e){return null}})();
-  var prevS=S,prevLast=lastRaw,prevCan=canSave,prevQuota=quotaBlocked,prevToast=quotaToastShown;
-  var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;if(!wasCorrupt)snapTake('pre',true);
-  var ids={};o.entries.forEach(function(e){ids[e.id]=1});
-  var extra=wasCorrupt?[]:(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
-  if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];var accIds={};(o.accounts||[]).forEach(function(a){accIds[a.id]=1});
-  var prior=(S&&S.accounts||[]);extra.forEach(function(e){entryAccountIds(e).forEach(function(id){if(!id||accIds[id])return;var old=prior.filter(function(a){return a.id===id})[0];if(old&&old.type!=='main'){o.accounts.push(Object.assign({},old));accIds[id]=1}})});
-  o.entries=o.entries.concat(extra);
-  /* restore не создаёт tombstone для id, которых просто нет в копии — иначе sync сотрёт чужие операции */
-  var extraIds={};extra.forEach(function(e){if(e&&e.id)extraIds[e.id]=1});
-  /* разрешаем запись восстановления; при ошибке вернём защиту и исходные байты */
-  clearCorrupt();
-  S=migrate(o);S.demo=false;g2ProgressLift(keepProgress);
-  /* восстановление — новое изменение (upd), не старые версии; ydBase не подменяем на копию (иначе sync отменит) */
-  try{restoreTouchAll(extraIds)}catch(eR){var _t=Date.now();(S.entries||[]).forEach(function(e){if(e&&e.id&&!extraIds[e.id])e.upd=_t})}
-  var ok=save();
-  if(!ok){
+  var prevS=S,prevLast=lastRaw,prevCan=canSave,prevQuota=quotaBlocked,prevToast=quotaToastShown,prevRaw=corruptRaw;
+  var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;
+  function restorePrev(msg){
     if(wasCorrupt){
       S=markCorrupt(keptRaw);
       try{if(keptRaw!=null){localStorage.setItem(KEY,keptRaw);lastRaw=keptRaw}}catch(eK){lastRaw=keptRaw}
     }else{
-      S=prevS;lastRaw=prevLast;canSave=prevCan;corruptRaw=null;loadCorrupt=false;
-      quotaBlocked=true;quotaToastShown=prevToast;
+      S=prevS;lastRaw=prevLast;canSave=prevCan;corruptRaw=prevRaw;loadCorrupt=false;
+      quotaBlocked=prevQuota;quotaToastShown=prevToast;
     }
     try{syncCats()}catch(eC){}
-    render();
-    if(typeof toast==='function')toast('Не получилось сохранить восстановление. Исходные данные на месте — освободи место и попробуй снова.',true);
+    try{render()}catch(eR){}
+    if(msg&&typeof toast==='function')toast(msg,true);
     return false;
   }
-  closeSheet();render();
-  toast('Готово: восстановлено записей '+(S.entries.length-extra.length)+(extra.length?', и сохранено '+extra.length+' сделанных после копии':''));
-  return true;
+  try{
+    if(!wasCorrupt)snapTake('pre',true);
+    var draft=JSON.parse(JSON.stringify(o));
+    if(!Array.isArray(draft.entries))throw 0;
+    var ids={};draft.entries.forEach(function(e){if(e&&e.id)ids[e.id]=1});
+    var extra=wasCorrupt?[]:(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
+    if(!Array.isArray(draft.accounts)||!draft.accounts.length)draft.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+draft.start||0}];
+    var accIds={};(draft.accounts||[]).forEach(function(a){accIds[a.id]=1});
+    var prior=(S&&S.accounts||[]);extra.forEach(function(e){entryAccountIds(e).forEach(function(id){if(!id||accIds[id])return;var old=prior.filter(function(a){return a.id===id})[0];if(old&&old.type!=='main'){draft.accounts.push(Object.assign({},old));accIds[id]=1}})});
+    draft.entries=draft.entries.concat(extra);
+    /* restore не создаёт tombstone для id, которых просто нет в копии — иначе sync сотрёт чужие операции */
+    var extraIds={};extra.forEach(function(e){if(e&&e.id)extraIds[e.id]=1});
+    /* мигрируем копию до снятия защиты — иначе исключение оставит canSave=true и затрёт KEY */
+    var migrated=migrate(draft);
+    migrated.demo=false;
+    clearCorrupt();
+    S=migrated;g2ProgressLift(keepProgress);
+    try{restoreTouchAll(extraIds)}catch(eR){var _t=Date.now();(S.entries||[]).forEach(function(e){if(e&&e.id&&!extraIds[e.id])e.upd=_t})}
+    var ok=save();
+    if(!ok)return restorePrev('Не получилось сохранить восстановление. Исходные данные на месте — освободи место и попробуй снова.');
+    closeSheet();render();
+    toast('Готово: восстановлено записей '+(S.entries.length-extra.length)+(extra.length?', и сохранено '+extra.length+' сделанных после копии':''));
+    return true;
+  }catch(e){
+    return restorePrev('Не получилось прочитать копию. Исходные данные на месте — попробуй другой файл.');
+  }
 }
 function isFullBackup(o){return o&&!Array.isArray(o)&&Array.isArray(o.entries)&&Array.isArray(o.accounts)}
 /* ---------- автокопии внутри телефона: снимок раз в день и перед восстановлением/стиранием ---------- */
@@ -14890,12 +14909,16 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   if(loadCorrupt)return {ok:false};
   var body=ydPack(snapObj);
   await ydUpload(YD.file,body);
+  if(loadCorrupt)return {ok:false};
   // тень обязательна: без неё нельзя подтверждать успех при LWW main
   await ydDir();
+  if(loadCorrupt)return {ok:false};
   await ydUpload(ydDevPath(),body);
-  var got=await ydDownload();if(!got||!okBackup(got.data))throw {code:'bad'};
-  var union=await ydCloudUnion(got);if(!union)union=got.data;
+  if(loadCorrupt)return {ok:false};
+  var got=await ydDownload();if(loadCorrupt)return {ok:false};if(!got||!okBackup(got.data))throw {code:'bad'};
+  var union=await ydCloudUnion(got);if(loadCorrupt)return {ok:false};if(!union)union=got.data;
   var nm2=await ydMeta();
+  if(loadCorrupt)return {ok:false};
   // Снимок live только после ПОСЛЕДНЕГО await: сохранение во время
   // запроса метаданных тоже должно пережить применение облачного union.
   var live=JSON.parse(JSON.stringify(S));
@@ -14905,8 +14928,10 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
     ydSet({chg:Math.max(Date.now(),(ydGet().sent||0)+1,(ydGet().chg||0)+1)}); // pending не сбрасываем, пока live не покрыт
     return {ok:false,merged:merged,union:union};
   }
+  if(loadCorrupt)return {ok:false};
   // успех: подтянуть в S всё из union (напр. B222), не теряя live; base = облачный консенсус
   if(!m3eq(merged,live))ydApplyMerged(merged,nm2&&nm2.modified);
+  if(loadCorrupt)return {ok:false};
   ydSet({mod:nm2&&nm2.modified,sent:Math.min(chg,ydGet().chg||chg),bk:ydGet().bk||iso(new Date()),shadowAt:Date.now()});
   ydBaseSet(union);
   return {ok:true,union:union,merged:merged,meta:nm2};
@@ -14926,12 +14951,16 @@ async function ydSync(){
       var seed=base;
       if(!seed||typeof seed!=='object')seed=(!ydEmpty()?JSON.parse(JSON.stringify(S)):{entries:[],accounts:[],tomb:{},gone:{}});
       cloud=await ydCloudUnion({data:seed});
+      if(loadCorrupt){YD.busy=false;ydBadge();return}
       if(!cloud)cloud=seed;
     }else{
       try{r=await ydDownload()}catch(eDl){if(eDl&&eDl.code===401)throw eDl;if(!(eDl&&eDl.code===404)&&meta)throw eDl}
+      if(loadCorrupt){YD.busy=false;ydBadge();return}
       if(r&&okBackup(r.data))cloud=await ydCloudUnion(r)||r.data;
       else if(!r||(r&&!okBackup(r.data))){if(meta)throw {code:'bad'};cloud=await ydCloudUnion({data:{entries:[],accounts:[],tomb:{},gone:{}}})}
+      if(loadCorrupt){YD.busy=false;ydBadge();return}
     }
+    if(loadCorrupt){YD.busy=false;ydBadge();return}
     var cloudChanged=!!(cloud&&(!base||!m3eq(cloud,base)|| (meta&&meta.modified!==m.mod)));
     if(cloud&&cloudChanged){
       var same=JSON.stringify(cloud)===JSON.stringify(S);
@@ -14940,8 +14969,8 @@ async function ydSync(){
         var cnt=(cloud.entries||[]).filter(function(e){return !e.demo}).length;
         // пустой Диск — не спрашиваем, просто отправим локальные данные
         if(ydEmpty(cloud)){ydBaseSet(cloud);ydSet({chg:Date.now()});if(meta)ydSet({mod:meta.modified})}
-        else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){ydAdopt({data:cloud},meta&&meta.modified)}
-        else{await ydDir();if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));ydSet({mod:meta&&meta.modified,chg:Date.now()});ydBaseSet(cloud)}
+        else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){if(loadCorrupt){YD.busy=false;ydBadge();return}ydAdopt({data:cloud},meta&&meta.modified)}
+        else{await ydDir();if(loadCorrupt){YD.busy=false;ydBadge();return}if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));if(loadCorrupt){YD.busy=false;ydBadge();return}ydSet({mod:meta&&meta.modified,chg:Date.now()});ydBaseSet(cloud)}
       }
       else if(ydEmpty())ydAdopt({data:cloud},meta&&meta.modified);
       else{

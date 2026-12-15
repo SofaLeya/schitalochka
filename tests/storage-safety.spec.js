@@ -578,3 +578,182 @@ test.describe('P2 quota', () => {
     expect(poObs.storedPo).toBe(false);
   });
 });
+
+test.describe('P1 applyBackup migrate-before-unlock', () => {
+  test('bad incomes shape via recovery UI keeps corrupt KEY after reload', async ({ page }) => {
+    const broken = '{migrate-fail-raw}';
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWithRaw(page, broken, { trackWrites: true, clock: null });
+    await page.evaluate(() => new Promise(r => setTimeout(r, 250)));
+    await expect(page.getByText('Не удалось прочитать данные')).toBeVisible();
+
+    const bad = {
+      entries: [],
+      accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 0 }],
+      incomes: { not: 'array' },
+    };
+    await page.setInputFiles('#corrupt_file', {
+      name: 'bad-restore.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(bad)),
+    });
+    await page.waitForTimeout(300);
+
+    const after = await run(page, () => ({
+      raw: localStorage.getItem('podkopka-v1'),
+      loadCorrupt: !!loadCorrupt,
+      canSave: !!canSave,
+      demo: !!S.demo,
+      writes: (window.__ssWrites || []).slice(),
+      hasMsg: !!(document.body.innerText || '').includes('Не удалось прочитать данные'),
+    }));
+    expect(after.raw).toBe(broken);
+    expect(after.loadCorrupt).toBe(true);
+    expect(after.canSave).toBe(false);
+    expect(after.demo).toBe(false);
+    expect(after.hasMsg).toBe(true);
+    expect(after.writes.every(w => w === broken || !w.includes('"demo":true'))).toBe(true);
+    expect(after.writes.some(w => w.includes('"demo":true') && w.includes('entries'))).toBe(false);
+
+    await page.evaluate(() => sessionStorage.setItem('ss-keep-ls', '1'));
+    await page.reload();
+    await page.waitForFunction(() => window.__SS);
+    const re = await run(page, () => ({
+      raw: localStorage.getItem('podkopka-v1'),
+      loadCorrupt: !!loadCorrupt,
+      canSave: !!canSave,
+    }));
+    expect(re.raw).toBe(broken);
+    expect(re.loadCorrupt).toBe(true);
+    expect(re.canSave).toBe(false);
+  });
+});
+
+test.describe('P1/P2 races: ydPush + quota storage', () => {
+  test('ydPushConfirmed aborts after await if loadCorrupt mid-flight', async ({ page }) => {
+    await openWithRaw(page, JSON.stringify(validEmpty), { clock: '2026-12-15' });
+    const obs = await page.evaluate(async code => window.__SS.run(code), (async () => {
+      ydSet({ tok: 't', prov: 'yd', chg: 5, sent: 0, mod: 'm1' });
+      const calls = [];
+      ydUpload = async function (path, body) {
+        calls.push('up:' + path);
+        if (calls.filter(c => c.indexOf('up:') === 0).length === 1) {
+          loadCorrupt = true;
+          corruptRaw = '{race}';
+          canSave = false;
+        }
+        return true;
+      };
+      ydDir = async function () { calls.push('dir'); return true; };
+      ydDownload = async function () { calls.push('dl'); return { data: { entries: [], accounts: [] } }; };
+      ydCloudUnion = async function () { calls.push('union'); return { entries: [], accounts: [] }; };
+      ydMeta = async function () { calls.push('meta'); return { modified: 'm2' }; };
+      let baseN = 0, setN = 0;
+      const b0 = ydBaseSet, s0 = ydSet;
+      ydBaseSet = function () { baseN++; return b0.apply(this, arguments); };
+      ydSet = function (p) { setN++; return s0.apply(this, arguments); };
+      const snap = JSON.parse(JSON.stringify(S));
+      const r = await ydPushConfirmed(snap, 5, undefined);
+      ydBaseSet = b0; ydSet = s0;
+      return { ok: !!(r && r.ok), calls, baseN, setN, loadCorrupt: !!loadCorrupt };
+    }).toString());
+    expect(obs.ok).toBe(false);
+    expect(obs.loadCorrupt).toBe(true);
+    expect(obs.baseN).toBe(0);
+    // no success metadata/base after corrupt mid-flight
+    expect(obs.calls.filter(c => c === 'dir').length).toBe(0);
+  });
+
+  test('ydSync after cloudUnion stops if corrupt', async ({ page }) => {
+    await openWithRaw(page, JSON.stringify(validEmpty), { clock: '2026-12-15' });
+    const obs = await page.evaluate(async code => window.__SS.run(code), (async () => {
+      ydSet({ tok: 't', prov: 'yd', chg: 1, sent: 0, mod: 'old' });
+      let adoptN = 0, applyN = 0, baseN = 0;
+      const a0 = ydAdopt, m0 = ydApplyMerged, b0 = ydBaseSet;
+      ydAdopt = function () { adoptN++; return a0.apply(this, arguments); };
+      ydApplyMerged = function () { applyN++; return m0.apply(this, arguments); };
+      ydBaseSet = function () { baseN++; return b0.apply(this, arguments); };
+      ydMeta = async function () { return { modified: 'new' }; };
+      ydDownload = async function () {
+        return { data: { v: 1, entries: [{ id: 'c1', type: 'e', amt: 1, date: '2026-12-01', note: 'cloud', cat: 'other', acc: 'a1' }], accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 0 }] } };
+      };
+      ydCloudUnion = async function (got) {
+        loadCorrupt = true; corruptRaw = '{sync-race}'; canSave = false;
+        return got && got.data;
+      };
+      await ydSync();
+      ydAdopt = a0; ydApplyMerged = m0; ydBaseSet = b0;
+      return { adoptN, applyN, baseN, loadCorrupt: !!loadCorrupt, note: (S.entries.find(e => e.id === 'c1') || {}).note };
+    }).toString());
+    expect(obs.loadCorrupt).toBe(true);
+    expect(obs.adoptN).toBe(0);
+    expect(obs.applyN).toBe(0);
+    expect(obs.baseN).toBe(0);
+    expect(obs.note).toBeUndefined();
+  });
+
+  test('storage during quotaBlocked keeps unsaved ops; retry does not adopt over them', async ({ page }) => {
+    const state = Object.assign({}, validEmpty, { seenVer: '99.0.0' });
+    await openWithRaw(page, JSON.stringify(state), { clock: '2026-12-15' });
+    await installQuotaMock(page);
+    await run(page, () => {
+      S.entries.push({ id: 'unsaved1', type: 'e', amt: 7, date: T, note: 'keep-me', cat: 'other', acc: 'a1' });
+      save();
+      try { render(); } catch (e) {}
+    });
+    const mid = await run(page, () => ({
+      quotaBlocked: !!quotaBlocked,
+      mem: !!(S.entries || []).some(e => e.id === 'unsaved1'),
+      stored: (localStorage.getItem('podkopka-v1') || '').indexOf('unsaved1') >= 0,
+    }));
+    expect(mid.quotaBlocked).toBe(true);
+    expect(mid.mem).toBe(true);
+    expect(mid.stored).toBe(false);
+
+    const foreign = JSON.stringify(Object.assign({}, validEmpty, {
+      seenVer: '99.0.0',
+      entries: [{ id: 'foreign', type: 'e', amt: 1, date: '2026-12-15', note: 'other-tab', cat: 'other', acc: 'a1' }],
+    }));
+    await page.evaluate(f => {
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'podkopka-v1', newValue: f, oldValue: window.__SS.run('()=>lastRaw'), storageArea: localStorage,
+      }));
+      try { localStorage.setItem('podkopka-v1', f); } catch (e) {}
+    }, foreign);
+    // force storage handler with known lastRaw mismatch
+    await run(page, () => {
+      const f = localStorage.getItem('podkopka-v1');
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'podkopka-v1', newValue: f, oldValue: lastRaw, storageArea: localStorage,
+      }));
+      return null;
+    });
+
+    const kept = await run(page, () => ({
+      memKeep: !!(S.entries || []).some(e => e.id === 'unsaved1'),
+      memForeign: !!(S.entries || []).some(e => e.id === 'foreign'),
+      quotaBlocked: !!quotaBlocked,
+    }));
+    expect(kept.memKeep).toBe(true);
+    expect(kept.memForeign).toBe(false);
+    expect(kept.quotaBlocked).toBe(true);
+
+    await clearQuotaMock(page);
+    // leave foreign bytes in LS; retry must write OUR unsaved, not adopt foreign into S first
+    const retried = await run(page, () => {
+      const ok = save();
+      try { render(); } catch (e) {}
+      const raw = localStorage.getItem('podkopka-v1') || '';
+      return {
+        ok: !!ok,
+        rawKeep: raw.indexOf('unsaved1') >= 0,
+        rawForeign: raw.indexOf('foreign') >= 0,
+        memKeep: !!(S.entries || []).some(e => e.id === 'unsaved1'),
+      };
+    });
+    expect(retried.ok).toBe(true);
+    expect(retried.memKeep).toBe(true);
+    expect(retried.rawKeep).toBe(true);
+    expect(retried.rawForeign).toBe(false);
+  });
+});

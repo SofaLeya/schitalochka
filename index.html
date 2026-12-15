@@ -1970,7 +1970,25 @@ function saveLocal(){
     var cur=localStorage.getItem(KEY);
     if(cur&&lastRaw!==null&&cur!==lastRaw){ // данные уже поменяли в другом окне (вкладка Chrome / установленное приложение)
       if(quotaBlocked){
-        /* не adopt: сохраняем несохранённые операции поверх чужого снимка */
+        /* pending + чужой снимок: не затираем LS; склеиваем через merge3(lastRaw, S, cur) */
+        var baseObj=undefined,foreignObj=null;
+        try{if(lastRaw)baseObj=JSON.parse(lastRaw)}catch(eB){baseObj=undefined}
+        try{foreignObj=JSON.parse(cur)}catch(eF){foreignObj=null}
+        if(!foreignObj||!isValidStoredState(foreignObj)){
+          if(typeof toast==='function')setTimeout(function(){toast('В другом окне данные изменились или повреждены. Твои несохранённые изменения в памяти; байты в браузере не трогаем. Сделай копию: Настройки → «Копии и синхронизация».',true)},50);
+          return false;
+        }
+        try{
+          var base=baseObj&&isValidStoredState(baseObj)?migrate(JSON.parse(JSON.stringify(baseObj))):undefined;
+          var remote=migrate(JSON.parse(JSON.stringify(foreignObj)));
+          var mine=JSON.parse(JSON.stringify(S));
+          S=migrate(merge3State(base,mine,remote));
+          try{syncIdxReset()}catch(e0){}syncCats();
+          if(typeof toast==='function')setTimeout(function(){toast('Соединила твои несохранённые изменения с данными из другого окна.')},50);
+        }catch(eM){
+          if(typeof toast==='function')setTimeout(function(){toast('Не удалось объединить с другим окном. Несохранённые изменения в памяти, чужой снимок в браузере не тронут. Сделай копию.',true)},50);
+          return false;
+        }
       }else{
         adoptStored(cur);if(typeof toast==='function')setTimeout(function(){toast('Данные обновились в другом окне. Повтори последнее действие.',true)},50);return false}
     }

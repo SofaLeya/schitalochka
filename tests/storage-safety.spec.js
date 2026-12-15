@@ -692,7 +692,7 @@ test.describe('P1/P2 races: ydPush + quota storage', () => {
     expect(obs.note).toBeUndefined();
   });
 
-  test('storage during quotaBlocked keeps unsaved ops; retry does not adopt over them', async ({ page }) => {
+  test('storage during quotaBlocked merges A+B on retry; reload keeps both', async ({ page }) => {
     const state = Object.assign({}, validEmpty, { seenVer: '99.0.0' });
     await openWithRaw(page, JSON.stringify(state), { clock: '2026-12-15' });
     await installQuotaMock(page);
@@ -710,50 +710,89 @@ test.describe('P1/P2 races: ydPush + quota storage', () => {
     expect(mid.mem).toBe(true);
     expect(mid.stored).toBe(false);
 
+    await clearQuotaMock(page);
     const foreign = JSON.stringify(Object.assign({}, validEmpty, {
       seenVer: '99.0.0',
       entries: [{ id: 'foreign', type: 'e', amt: 1, date: '2026-12-15', note: 'other-tab', cat: 'other', acc: 'a1' }],
     }));
-    await page.evaluate(f => {
-      window.dispatchEvent(new StorageEvent('storage', {
-        key: 'podkopka-v1', newValue: f, oldValue: window.__SS.run('()=>lastRaw'), storageArea: localStorage,
-      }));
-      try { localStorage.setItem('podkopka-v1', f); } catch (e) {}
-    }, foreign);
-    // force storage handler with known lastRaw mismatch
+    // реально пишем B в LS после снятия mock (до retry)
+    await page.evaluate(f => { localStorage.setItem('podkopka-v1', f); }, foreign);
+    const beforeRetry = await page.evaluate(k => localStorage.getItem(k), KEY);
+    expect(beforeRetry).toBe(foreign);
+    expect(beforeRetry).toContain('foreign');
+    expect(beforeRetry).not.toContain('unsaved1');
+
     await run(page, () => {
-      const f = localStorage.getItem('podkopka-v1');
       window.dispatchEvent(new StorageEvent('storage', {
-        key: 'podkopka-v1', newValue: f, oldValue: lastRaw, storageArea: localStorage,
+        key: 'podkopka-v1', newValue: localStorage.getItem('podkopka-v1'), oldValue: lastRaw, storageArea: localStorage,
       }));
       return null;
     });
-
     const kept = await run(page, () => ({
       memKeep: !!(S.entries || []).some(e => e.id === 'unsaved1'),
       memForeign: !!(S.entries || []).some(e => e.id === 'foreign'),
       quotaBlocked: !!quotaBlocked,
+      lsForeign: (localStorage.getItem('podkopka-v1') || '').indexOf('foreign') >= 0,
     }));
     expect(kept.memKeep).toBe(true);
     expect(kept.memForeign).toBe(false);
     expect(kept.quotaBlocked).toBe(true);
+    expect(kept.lsForeign).toBe(true);
 
-    await clearQuotaMock(page);
-    // leave foreign bytes in LS; retry must write OUR unsaved, not adopt foreign into S first
     const retried = await run(page, () => {
       const ok = save();
       try { render(); } catch (e) {}
       const raw = localStorage.getItem('podkopka-v1') || '';
+      let ids = [];
+      try { ids = (JSON.parse(raw).entries || []).map(e => e.id); } catch (e) {}
       return {
         ok: !!ok,
-        rawKeep: raw.indexOf('unsaved1') >= 0,
-        rawForeign: raw.indexOf('foreign') >= 0,
-        memKeep: !!(S.entries || []).some(e => e.id === 'unsaved1'),
+        ids,
+        memA: !!(S.entries || []).some(e => e.id === 'unsaved1'),
+        memB: !!(S.entries || []).some(e => e.id === 'foreign'),
       };
     });
     expect(retried.ok).toBe(true);
-    expect(retried.memKeep).toBe(true);
-    expect(retried.rawKeep).toBe(true);
-    expect(retried.rawForeign).toBe(false);
+    expect(retried.memA).toBe(true);
+    expect(retried.memB).toBe(true);
+    expect(retried.ids).toEqual(expect.arrayContaining(['unsaved1', 'foreign']));
+
+    await page.evaluate(() => sessionStorage.setItem('ss-keep-ls', '1'));
+    await page.reload();
+    await page.waitForFunction(() => window.__SS);
+    const re = await run(page, () => {
+      const ids = (S.entries || []).map(e => e.id);
+      return { ids, loadCorrupt: !!loadCorrupt };
+    });
+    expect(re.loadCorrupt).toBe(false);
+    expect(re.ids).toEqual(expect.arrayContaining(['unsaved1', 'foreign']));
+  });
+
+  test('quota retry with corrupt foreign LS keeps A in memory and B bytes', async ({ page }) => {
+    const state = Object.assign({}, validEmpty, { seenVer: '99.0.0' });
+    await openWithRaw(page, JSON.stringify(state), { clock: '2026-12-15' });
+    await installQuotaMock(page);
+    await run(page, () => {
+      S.entries.push({ id: 'A111', type: 'e', amt: 3, date: T, note: 'A', cat: 'other', acc: 'a1' });
+      save();
+    });
+    await clearQuotaMock(page);
+    const badB = '{B222-corrupt';
+    await page.evaluate(b => { localStorage.setItem('podkopka-v1', b); }, badB);
+    expect(await page.evaluate(k => localStorage.getItem(k), KEY)).toBe(badB);
+
+    const out = await run(page, () => {
+      const ok = save();
+      return {
+        ok: !!ok,
+        memA: !!(S.entries || []).some(e => e.id === 'A111'),
+        raw: localStorage.getItem('podkopka-v1'),
+        quotaBlocked: !!quotaBlocked,
+      };
+    });
+    expect(out.ok).toBe(false);
+    expect(out.memA).toBe(true);
+    expect(out.raw).toBe(badB);
+    expect(out.quotaBlocked).toBe(true);
   });
 });

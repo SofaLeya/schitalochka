@@ -42,7 +42,7 @@ function seedState(extra) {
   window.__stage2Read = () => JSON.parse(JSON.stringify({
     incomes: S.incomes, entries: S.entries, periods: S.periods, leaveLog: S.leaveLog,
     rules: S.rules, payoutPrefs: S.payoutPrefs, carry: S.carry, accounts: S.accounts,
-  }));
+  }, (k, val) => k === 'upd' ? undefined : val));
   window.__stage2Rows = months => months.map(month => incomeRows(month).map(row => ({
     id: row.id, key: row.occKey, date: row.scheduled, amount: row.amt, earning: row.earningYM,
   })));

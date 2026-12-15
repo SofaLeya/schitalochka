@@ -43,7 +43,7 @@ test('BUG-01: occurrence keys unique across months, slots and sources; date move
     S.incomes[0].source.overrides[payKey(febAdv)] = { amt: 22222 };
     const marAmt = (incomeRows('2026-03').find(x => payKey(x) === payKey(marAdv)) || {}).amt;
     const snap = JSON.parse(JSON.stringify({ accounts: S.accounts, entries: [], incomes: S.incomes, rules: [], recur: [], incomeVac: { v: 1 }, ui: {} }));
-    applyBackup(snap);
+    applyBackup(snap,{confirmed:true});
     const keysAfter = [payKey(incomeRows('2026-01').find(x => +x.day === 10)), payKey(incomeRows('2026-02').find(x => payKey(x) === before)), payKey(incomeRows('2026-03').find(x => +x.day === 25))];
     return {
       keys, unique: new Set(keys).size === keys.length,
@@ -291,7 +291,7 @@ test('EXTRA: ledger fact on chosen cash acc; vacations restore; backup round-tri
     // real backup round-trip
     const raw = JSON.parse(JSON.stringify(S));
     S.entries = []; S.incomes = [];
-    applyBackup(raw);
+    applyBackup(raw,{confirmed:true});
     const after = S.incomes.find(x => x.id === 'pay').source.overrides[key].amt;
     const per2 = (S.periods || []).length;
     return { ledgerRows: ledgerRows.length, balCash, balMain, hide, showAgain, per, per2, calc, over, after };

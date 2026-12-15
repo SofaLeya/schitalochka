@@ -273,9 +273,10 @@ test.describe('P2 quota', () => {
       const orig = toast;
       toast = function (m, bad) { toasts.push({ m: String(m), bad: !!bad }); };
       const real = Storage.prototype.setItem;
-      let blow = true;
+      window.__ssNativeSetItem = real;
+      window.__ssQuotaBlow = true;
       Storage.prototype.setItem = function (k, v) {
-        if (blow && k === 'podkopka-v1') throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+        if (window.__ssQuotaBlow && k === 'podkopka-v1') throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
         return real.call(this, k, v);
       };
       S.entries.push({ id: 'q1', type: 'e', amt: 10, date: T, note: 'q1', cat: 'other', acc: 'a1' });
@@ -285,26 +286,11 @@ test.describe('P2 quota', () => {
       const warn = !!(document.getElementById('save-warn') && !document.getElementById('save-warn').hidden);
       const successToast = toasts.some(t => /Записано|Сохранено/i.test(t.m) && !t.bad);
       const stored = localStorage.getItem('podkopka-v1') || '';
-      // second save while still blocked — should not spam many quota toasts
-      const toastN1 = toasts.length;
-      save();
-      await new Promise(r => setTimeout(r, 100));
-      const toastN2 = toasts.length;
-      // free space and retry
-      blow = false;
-      Storage.prototype.setItem = real;
-      const ok2 = save();
-      try { render(); } catch (e) {}
-      await new Promise(r => setTimeout(r, 100));
-      const warnAfter = document.getElementById('save-warn') && !document.getElementById('save-warn').hidden;
       toast = orig;
       return {
-        ok: !!ok, ok2: !!ok2, warn, warnAfter: !!warnAfter, successToast,
+        ok: !!ok, warn, successToast,
         storedHasQ1: stored.indexOf('q1') >= 0,
-        afterHasQ1: (localStorage.getItem('podkopka-v1') || '').indexOf('q1') >= 0,
-        toastDelta: toastN2 - toastN1,
-        q1Count: ((localStorage.getItem('podkopka-v1') || '').match(/"id":"q1"/g) || []).length,
-        canSave: !!canSave,
+        toastN: toasts.length,
       };
     }).toString());
 
@@ -312,13 +298,42 @@ test.describe('P2 quota', () => {
     expect(first.successToast).toBe(false);
     expect(first.warn).toBe(true);
     expect(first.storedHasQ1).toBe(false);
-    expect(first.toastDelta).toBeLessThanOrEqual(1);
-    expect(first.ok2).toBe(true);
-    expect(first.afterHasQ1).toBe(true);
-    expect(first.q1Count).toBe(1);
-    expect(first.warnAfter).toBe(false);
-    expect(first.canSave).toBe(true);
 
-    await page.screenshot({ path: path.join(ART, 'quota-warn-390.png') }).catch(() => {});
+    await page.locator('#app').getByRole('button', { name: 'Понятно' }).click({ timeout: 2000 }).catch(() => {});
+    await page.screenshot({ path: path.join(ART, 'quota-warn-390.png') });
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.screenshot({ path: path.join(ART, 'quota-warn-320.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    const second = await page.evaluate(code => window.__SS.run(code), (async () => {
+      const toasts = [];
+      const orig = toast;
+      toast = function (m, bad) { toasts.push({ m: String(m), bad: !!bad }); };
+      const toastN1 = toasts.length;
+      save();
+      await new Promise(r => setTimeout(r, 100));
+      const toastN2 = toasts.length;
+      window.__ssQuotaBlow = false;
+      Storage.prototype.setItem = window.__ssNativeSetItem;
+      const ok2 = save();
+      try { render(); } catch (e) {}
+      await new Promise(r => setTimeout(r, 100));
+      const warnAfter = document.getElementById('save-warn') && !document.getElementById('save-warn').hidden;
+      toast = orig;
+      return {
+        ok2: !!ok2, warnAfter: !!warnAfter,
+        afterHasQ1: (localStorage.getItem('podkopka-v1') || '').indexOf('q1') >= 0,
+        toastDelta: toastN2 - toastN1,
+        q1Count: ((localStorage.getItem('podkopka-v1') || '').match(/"id":"q1"/g) || []).length,
+        canSave: !!canSave,
+      };
+    }).toString());
+
+    expect(second.toastDelta).toBeLessThanOrEqual(1);
+    expect(second.ok2).toBe(true);
+    expect(second.afterHasQ1).toBe(true);
+    expect(second.q1Count).toBe(1);
+    expect(second.warnAfter).toBe(false);
+    expect(second.canSave).toBe(true);
   });
 });

@@ -12911,7 +12911,7 @@ document.addEventListener('click',function(ev){
       var dv=am-expected;
       if(Math.abs(dv)<1){toast('Записано: '+item.name+' '+money(am));return}
       if(!isR){var lim1=dayLimit();toast('Пришло на '+money(Math.abs(dv))+(dv>0?' больше':' меньше')+' плана.'+(curM&&planInfo().src==='full'&&lim1!==lim0?' План на день: '+money(lim1)+' (было '+money(lim0)+').':''));return}
-      var pm=nextYM(ym,-(+item.every||1)),prev=S.entries.filter(function(x){return x.rid===id&&x.date.slice(0,7)===pm}).reduce(function(a2,x){return a2+x.amt},0),planBase=Number.isFinite(recurBase(item))?recurBase(item):item.amt;
+      var pm=nextYM(ym,-(+item.every||1)),prev=recurFact(id,pm),planBase=Number.isFinite(recurBase(item))?recurBase(item):item.amt;
       if(!ro&&prev>0&&Math.abs(prev-planBase)>=1){
         uiConfirm('«'+item.name+'» второй раз не как в плане: было '+money(prev)+', теперь '+money(am)+', а в плане '+money(planBase)+'. Поставить в план '+money(am)+'?','Поставить','Оставить').then(function(y){if(y){if(billCur!==baseCur()){var rt=rateOf(billCur);item.amt=rt>0?Math.round(am/rt*100)/100:am;item.cur=billCur}else{item.amt=am;delete item.cur}save();render();toast('В плане теперь '+money(am))}})}
       else toast('Записано: '+item.name+' '+money(am)+' ('+(dv>0?'на '+money(dv)+' больше':'на '+money(-dv)+' меньше')+' плана)')};

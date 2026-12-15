@@ -250,3 +250,33 @@ test('old entry without payYm: same-month matches; cross-month not guessed', asy
   expect(x.crossDec).toBe(true);
   expect(x.crossJan).toBe(false);
 });
+
+test('UI: Dec on-plan + early Jan off-plan in Dec — no second-deviation plan nudge', async ({ page }) => {
+  await openApp(page, {
+    entries: [{
+      id: 'dec', type: 'e', amt: 1200, date: '2026-12-05', note: 'Страховка',
+      cat: 'other', acc: 'm', rid: 'ins', payYm: '2026-12',
+    }],
+  }, '2026-12-28');
+
+  await goPayments(page);
+  await billRow(page, '2027-01-05').getByRole('button', { name: 'Оплачено', exact: true }).click();
+  const ask = page.locator('.dlg[role=dialog]');
+  await expect(ask).toBeVisible();
+  await ask.locator('input').fill('1500');
+  await ask.getByRole('button', { name: 'Записать' }).click();
+  await expect(ask).toBeHidden({ timeout: 5000 });
+  await expect(page.getByText('второй раз не как в плане')).toHaveCount(0);
+  await expect(page.locator('#toast')).toContainText(/больше|меньше|Записано/);
+
+  const x = await run(page, () => ({
+    planAmt: S.recur.find(r => r.id === 'ins').amt,
+    prevDec: recurFact('ins', '2026-12'),
+    jan: S.entries.filter(e => recurEntryFor(e, 'ins', '2027-01')).map(e => ({
+      date: e.date, amt: e.amt, payYm: e.payYm || null,
+    })),
+  }));
+  expect(x.planAmt).toBe(1200);
+  expect(x.prevDec).toBe(1200);
+  expect(x.jan).toEqual([{ date: '2026-12-28', amt: 1500, payYm: '2027-01' }]);
+});

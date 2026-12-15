@@ -1955,7 +1955,8 @@ function load(){
   try{
     var raw=null;try{raw=localStorage.getItem(KEY)}catch(e0){return markCorrupt(null)}
     lastRaw=raw;
-    if(raw==null||raw===''){loadCorrupt=false;canSave=true;corruptRaw=null;return seed()}
+    if(raw==null){loadCorrupt=false;canSave=true;corruptRaw=null;return seed()}
+    if(raw==='')return markCorrupt(raw);
     try{
       var o=JSON.parse(raw);
       if(isValidStoredState(o)){loadCorrupt=false;canSave=true;corruptRaw=null;return refreshDemo(migrate(o))}
@@ -1971,8 +1972,9 @@ function saveLocal(){
       adoptStored(cur);if(typeof toast==='function')setTimeout(function(){toast('Данные обновились в другом окне. Повтори последнее действие.',true)},50);return false}
     advancePlanPhase();
     var js=JSON.stringify(S);
-    try{localStorage.setItem(KEY,js)}catch(q){ // не хватило места: сначала выкидываем то, что можно восстановить
-      ['podkopka-snap',KEY+'-pre-sync'].forEach(function(k){try{localStorage.removeItem(k)}catch(e){}});localStorage.setItem(KEY,js)}
+    try{localStorage.setItem(KEY,js)}catch(q){ // не хватило места: pre-sync можно сбросить, автокопии (snap) не трогаем
+      try{localStorage.removeItem(KEY+'-pre-sync')}catch(e){}
+      localStorage.setItem(KEY,js)}
     lastRaw=js;canSave=true;quotaBlocked=false;quotaToastShown=false;return true;
   }catch(e){
     canSave=false;quotaBlocked=true;
@@ -1980,9 +1982,21 @@ function saveLocal(){
     return false;
   }
 }
-function adoptStored(raw){try{var o=JSON.parse(raw);if(!isValidStoredState(o))return;S=migrate(o);lastRaw=raw;loadCorrupt=false;canSave=true;corruptRaw=null;try{syncIdxReset()}catch(e0){}syncCats();
-  if(typeof render==='function'){if(document.getElementById('ov')&&!document.getElementById('ov').hidden){try{closeSheet()}catch(e){}}render()}}catch(e){}}
-window.addEventListener('storage',function(e){if(e.key===KEY&&e.newValue&&e.newValue!==lastRaw)adoptStored(e.newValue)});
+function adoptStored(raw){
+  try{
+    if(raw==null)return;
+    if(raw===''){S=markCorrupt('');try{syncIdxReset()}catch(e0){}if(typeof render==='function'){try{closeSheet()}catch(e1){}render()}return}
+    var o=JSON.parse(raw);
+    if(!isValidStoredState(o)){S=markCorrupt(raw);try{syncIdxReset()}catch(e0){}if(typeof render==='function'){try{closeSheet()}catch(e1){}render()}return}
+    S=migrate(o);lastRaw=raw;loadCorrupt=false;canSave=true;corruptRaw=null;try{syncIdxReset()}catch(e0){}syncCats();
+    if(typeof render==='function'){if(document.getElementById('ov')&&!document.getElementById('ov').hidden){try{closeSheet()}catch(e){}}render()}
+  }catch(e){S=markCorrupt(raw);if(typeof render==='function'){try{closeSheet()}catch(e2){}render()}}
+}
+window.addEventListener('storage',function(e){
+  if(e.key!==KEY||e.newValue===lastRaw)return;
+  if(e.newValue==null)return;
+  adoptStored(e.newValue);
+});
 function save(){
   if(loadCorrupt)return false;
   try{syncBumpChanged()}catch(e0){}
@@ -2077,18 +2091,36 @@ function applyBackup(o,opts){
       note:'Существующие записи с тем же id могут вернуться к суммам и полям на дату копии.'
     }).then(function(y){if(!y)return false;return applyBackup(o,{confirmed:true})});
   }
-  var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;if(!loadCorrupt)snapTake('pre',true);
+  var wasCorrupt=loadCorrupt,keptRaw=corruptRaw!=null?corruptRaw:(function(){try{return localStorage.getItem(KEY)}catch(e){return null}})();
+  var prevS=S,prevLast=lastRaw,prevCan=canSave,prevQuota=quotaBlocked,prevToast=quotaToastShown;
+  var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;if(!wasCorrupt)snapTake('pre',true);
   var ids={};o.entries.forEach(function(e){ids[e.id]=1});
-  var extra=loadCorrupt?[]:(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
+  var extra=wasCorrupt?[]:(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
   if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];var accIds={};(o.accounts||[]).forEach(function(a){accIds[a.id]=1});
   var prior=(S&&S.accounts||[]);extra.forEach(function(e){entryAccountIds(e).forEach(function(id){if(!id||accIds[id])return;var old=prior.filter(function(a){return a.id===id})[0];if(old&&old.type!=='main'){o.accounts.push(Object.assign({},old));accIds[id]=1}})});
   o.entries=o.entries.concat(extra);
   /* restore не создаёт tombstone для id, которых просто нет в копии — иначе sync сотрёт чужие операции */
   var extraIds={};extra.forEach(function(e){if(e&&e.id)extraIds[e.id]=1});
-  S=migrate(o);S.demo=false;clearCorrupt();g2ProgressLift(keepProgress);
+  /* разрешаем запись восстановления; при ошибке вернём защиту и исходные байты */
+  clearCorrupt();
+  S=migrate(o);S.demo=false;g2ProgressLift(keepProgress);
   /* восстановление — новое изменение (upd), не старые версии; ydBase не подменяем на копию (иначе sync отменит) */
   try{restoreTouchAll(extraIds)}catch(eR){var _t=Date.now();(S.entries||[]).forEach(function(e){if(e&&e.id&&!extraIds[e.id])e.upd=_t})}
-  save();closeSheet();render();
+  var ok=save();
+  if(!ok){
+    if(wasCorrupt){
+      S=markCorrupt(keptRaw);
+      try{if(keptRaw!=null){localStorage.setItem(KEY,keptRaw);lastRaw=keptRaw}}catch(eK){lastRaw=keptRaw}
+    }else{
+      S=prevS;lastRaw=prevLast;canSave=prevCan;corruptRaw=null;loadCorrupt=false;
+      quotaBlocked=true;quotaToastShown=prevToast;
+    }
+    try{syncCats()}catch(eC){}
+    render();
+    if(typeof toast==='function')toast('Не получилось сохранить восстановление. Исходные данные на месте — освободи место и попробуй снова.',true);
+    return false;
+  }
+  closeSheet();render();
   toast('Готово: восстановлено записей '+(S.entries.length-extra.length)+(extra.length?', и сохранено '+extra.length+' сделанных после копии':''));
   return true;
 }
@@ -12509,7 +12541,8 @@ function storageRecoveryHtml(){
 function saveWarnHtml(){
   if(loadCorrupt||!quotaBlocked)return '';
   return '<div id="save-warn" class="note info" role="status"><b>Изменения не сохранились</b>'+
-    '<span class="fine">В браузере кончилось место. Сделай копию: Настройки → «Копии и синхронизация», освободи место — сохранение повторится без дублей.</span></div>';
+    '<span class="fine">В браузере кончилось место. Сделай копию: Настройки → «Копии и синхронизация». Освободи место и нажми «Сохранить снова» — изменения пока только в памяти.</span>'+
+    '<div class="btns" style="margin-top:8px"><button type="button" class="btn sm" data-a="saveRetry">Сохранить снова</button></div></div>';
 }
 function storageBanners(){return storageRecoveryHtml()+saveWarnHtml()}
 function onbMaybe(){if(!S.demo||S.setup||document.querySelector('#ov .sheet'))return;
@@ -12778,7 +12811,8 @@ document.addEventListener('click',function(ev){
     hdSync();
   }
   else if(a==='hPer'){if(!hd)hd={};var tp=petDay(),ymp=tp.slice(0,7);if(v==='m0'){hd.from=ymp+'-01';hd.to=tp}else if(v==='m1'){var pm=nextYM(ymp,-1),pa=pm.split('-');hd.from=pm+'-01';hd.to=pm+'-'+p2(dim(+pa[0],+pa[1]-1))}else if(v==='d7'){hd.from=iso(addDays(parse(tp),-6));hd.to=tp}else if(v==='d30'){hd.from=iso(addDays(parse(tp),-29));hd.to=tp}else{hd.from='';hd.to=''}var f1=document.getElementById('h_from'),f2=document.getElementById('h_to');if(f1)f1.value=hd.from;if(f2)f2.value=hd.to;hdSync()}
-  else if(a==='newEntry'){sh={id:null,d:newDraft('e')};entrySheet()}
+  else if(a==='newEntry'){if(loadCorrupt){toast('Сначала восстанови данные или подтверди сброс',true);return}sh={id:null,d:newDraft('e')};entrySheet()}
+  else if(a==='saveRetry'){if(loadCorrupt)return;if(save()){render();toast('Сохранено')}else render()}
   else if(a==='edit'){
     var x=S.entries.find(function(e){return e.id===id});if(!x)return;
     if(archivedEntry(x)){
@@ -13134,7 +13168,8 @@ document.addEventListener('click',function(ev){
       else modePatch.surplusPolicy='life';
       setPayoutPref(occPrefKey(prefKey),modePatch);
     }
-    save();closeSheet();render();toast('Разложено: '+cnt+' '+plw(cnt,'копилка','копилки','копилок')+(nc.length?' · докинуть потом '+money(nc.reduce(function(a,c){return a+c.amt},0)):''))}
+    if(!save()){render();return}
+    closeSheet();render();toast('Разложено: '+cnt+' '+plw(cnt,'копилка','копилки','копилок')+(nc.length?' · докинуть потом '+money(nc.reduce(function(a,c){return a+c.amt},0)):''))}
   else if(a==='skipP'){S.skips.push(b.dataset.occ?'pot:'+b.dataset.occ:id+'|'+k);if(b.dataset.legacy)S.skips.push(id+'|'+k);save();render()}
   else if(a==='newRule'){if(!S.planFrom){S.planFrom=T}sh={ru:true,id:null,d:{name:'',amt:'',day:'',acc:(activeAccounts().filter(function(x){return x.type!=='main'})[0]||{}).id||''}};if(!activeAccounts().some(function(x){return x.type!=='main'})){sh=null;return}ruleSheet()}
   else if(a==='editRule'){var ru=S.rules.filter(function(x){return x.id===id})[0];if(ru){sh={ru:true,id:id,d:{name:ru.name,amt:ru.amt,day:ru.day,acc:ru.acc,after:ru.after||'',stop:!!ru.stop}};ruleSheet()}}
@@ -14456,14 +14491,14 @@ async function ydDownloadPath(path){
 }
 function planHistCloudPending(){return ydOn()&&!gdExpired()&&(!ydGet().phrCloud||ydGet().phrCloudRev!==PLAN_HIST_RESTORE_REV)}
 function schedulePlanHistRestore(){
-  if(S.demo||!realCount())return;
+  if(loadCorrupt||S.demo||!realCount())return;
   // локальный проход одноразовый; облако повторяем после ошибок и при позднем подключении
   if(S.planHistRestored&&S.planHistRestoreRev===PLAN_HIST_RESTORE_REV&&!planHistCloudPending())return;
   clearTimeout(YD.phrT);
   YD.phrT=setTimeout(function(){planHistRestore().catch(function(){})},50);
 }
 async function planHistRestore(){
-  if(S.demo||!realCount()||YD.phrBusy)return;
+  if(loadCorrupt||S.demo||!realCount()||YD.phrBusy)return;
   // не пересекаемся с синком: иначе ydAdopt/merge может стереть восстановленное
   if(YD.busy){clearTimeout(YD.phrT);YD.phrT=setTimeout(function(){planHistRestore().catch(function(){})},400);return}
   var needLocal=!S.planHistRestored||S.planHistRestoreRev!==PLAN_HIST_RESTORE_REV,needCloud=planHistCloudPending();
@@ -14832,6 +14867,7 @@ function ydLocalCoveredByCloud(local,cloud){
   return true;
 }
 function ydApplyMerged(merged,mod){
+  if(loadCorrupt)return;
   var keepH=S.planDayHistory,keepA=S.planDayHistoryApprox,keepR=S.planHistRestored,keepRev=S.planHistRestoreRev,keepF=S.dlForm,keepRepair=S.planDayHistoryRepair;
   var keepG2=g2ProgressFromState(S);
   snapTake('pre',true);S=migrate(merged);S.demo=false;try{syncIdxReset()}catch(e0){}
@@ -14846,10 +14882,12 @@ function ydApplyMerged(merged,mod){
   if(document.getElementById('ov')&&!document.getElementById('ov').hidden&&!document.getElementById('yd_box')){try{closeSheet()}catch(e){}}render();
 }
 function ydAdopt(r,mod){
+  if(loadCorrupt)return;
   var data=r&&r.data?r.data:r;
   ydApplyMerged(data,mod);ydSet({sent:ydGet().chg||0});ydBaseSet(data);
 }
 async function ydPushConfirmed(snapObj,chg,prevBase){
+  if(loadCorrupt)return {ok:false};
   var body=ydPack(snapObj);
   await ydUpload(YD.file,body);
   // тень обязательна: без неё нельзя подтверждать успех при LWW main
@@ -14874,11 +14912,13 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   return {ok:true,union:union,merged:merged,meta:nm2};
 }
 async function ydSync(){
-  if(!ydOn())return;if(YD.phrBusy){YD.again=true;return}if(YD.busy){YD.again=true;return}
+  if(loadCorrupt||!ydOn())return;if(YD.phrBusy){YD.again=true;return}if(YD.busy){YD.again=true;return}
   if(gdExpired()){YD.st='exp';ydBadge();return}
   YD.busy=true;YD.st='wait';YD.msg='';ydBadge();
   try{
+    if(loadCorrupt){YD.busy=false;YD.st='off';ydBadge();return}
     var m=ydGet(),meta=await ydMeta();
+    if(loadCorrupt){YD.busy=false;ydBadge();return}
     // Если main.modified не менялся — main не качаем, но тени всё равно читаем (peer мог обновить только dev-*.json).
     var r=null,cloud=null, base=ydBase();
     var mainUnchanged=!!(meta&&m.mod&&meta.modified===m.mod&&base);
@@ -14917,12 +14957,15 @@ async function ydSync(){
       ydSet({mod:meta.modified});
     }
     m=ydGet();
+    if(loadCorrupt){YD.busy=false;ydBadge();return}
     if(!ydEmpty()&&(ydDirty(m)||!meta)){
       var pre=await ydMeta();
+      if(loadCorrupt){YD.busy=false;ydBadge();return}
       if(pre&&pre.modified!==ydGet().mod){YD.again=true}
       else{
         var day=iso(new Date());
         if(pre&&m.bk!==day){try{await ydDaily(day);ydSet({bk:day})}catch(e){if(e&&e.code===401)throw e}}
+        if(loadCorrupt){YD.busy=false;ydBadge();return}
         var chg=ydGet().chg||Date.now(),prevBase=ydBase(),snapObj=JSON.parse(JSON.stringify(S));
         var push=await ydPushConfirmed(snapObj,chg,prevBase);
         if(!push.ok){YD.again=true}
@@ -14935,6 +14978,7 @@ async function ydSync(){
   if(YD.again){YD.again=false;setTimeout(ydSync,300)}
 }
 function ydTap(){ // одна кнопка в шапке: забрать новое из Диска и отправить своё
+  if(loadCorrupt){toast('Сначала восстанови данные',true);return}
   if(!ydOn())return;if(gdExpired()){gdLogin(true);return}if(YD.busy){toast('Уже синхронизирую…');return}
   toast('Синхронизирую…');
   Promise.resolve(ydSync()).then(function(){if(YD.st==='ok'&&!ydDirty())toast('Готово, всё синхронизировано с Диском');else if(YD.st==='err')toast('Не получилось: '+(YD.msg||ydErr()),true);else if(ydDirty())toast('Ещё синхронизирую…')})}
@@ -14956,10 +15000,10 @@ function ydBadge(){renderBadge();var b=document.getElementById('yd_box');if(b)b.
 function ydOut(){uiConfirm('Отключить '+cloudName()+' на этом устройстве? Данные останутся и тут, и в Диске.','Отключить').then(function(y){if(y)ydOut2()})}
 function ydOut2(){
   var d=ydGet().dev;try{localStorage.removeItem(YD.key)}catch(e){}ydSet({dev:d});YD.st='off';YD.msg='';ydBadge()}
-document.addEventListener('visibilitychange',function(){if(!ydOn())return;
+document.addEventListener('visibilitychange',function(){if(loadCorrupt||!ydOn())return;
   if(document.visibilityState==='visible')setTimeout(ydSync,800);
   else if(ydDirty()){clearTimeout(YD.t);ydSync()}}); // свернули с неотправленным - отправляем сразу
-window.addEventListener('pagehide',function(){if(ydOn()&&ydDirty()&&!YD.busy){clearTimeout(YD.t);ydSync()}});
+window.addEventListener('pagehide',function(){if(loadCorrupt||!(ydOn()&&ydDirty()&&!YD.busy))return;clearTimeout(YD.t);ydSync()});
 (function(){
   var sx=null,sy,row,ptrOn,dx=0,dy=0,swiping=false,ptr=null;
   function ind(){if(!ptr){ptr=document.createElement('div');ptr.id='ptr';document.body.appendChild(ptr)}return ptr}
@@ -14979,9 +15023,12 @@ window.addEventListener('pagehide',function(){if(ydOn()&&ydDirty()&&!YD.busy){cl
     sx=null;row=null;ptrOn=false;swiping=false},{passive:true});
   document.addEventListener('click',function(e){if(window.__swiped&&Date.now()-window.__swiped<350){window.__swiped=0;e.stopPropagation();e.preventDefault()}},true);
 })();
-window.addEventListener('beforeunload',function(e){if(!YD.leaving&&ydOn()&&YD.st!=='err'&&(ydDirty()||YD.busy)){clearTimeout(YD.t);if(!YD.busy)ydSync();e.preventDefault();e.returnValue=''}});
-setInterval(function(){if(ydOn()&&!YD.busy&&document.visibilityState==='visible')ydSync()},60000); // открыто долго - раз в минуту проверяем, не появилось ли новое
-window.addEventListener('storage',function(e){if(e.key===YD.key){var was=YD.st==='off';if(ydOn()&&was)ydSync();else ydBadge()}});
+window.addEventListener('beforeunload',function(e){
+  if(loadCorrupt||quotaBlocked){e.preventDefault();e.returnValue='';return}
+  if(!YD.leaving&&ydOn()&&YD.st!=='err'&&(ydDirty()||YD.busy)){clearTimeout(YD.t);if(!YD.busy)ydSync();e.preventDefault();e.returnValue=''}
+});
+setInterval(function(){if(loadCorrupt||!ydOn()||YD.busy||document.visibilityState!=='visible')return;ydSync()},60000); // открыто долго - раз в минуту проверяем, не появилось ли новое
+window.addEventListener('storage',function(e){if(e.key===YD.key){var was=YD.st==='off';if(loadCorrupt){ydBadge();return}if(ydOn()&&was)ydSync();else ydBadge()}});
 if(!loadCorrupt&&ydOn()){YD.st='wait';setTimeout(function(){ydSync();if(YD.justIn)toast(cloudName()+' подключён')},600)}
 else if(!loadCorrupt)setTimeout(function(){schedulePlanHistRestore()},800); // без Диска — только локальные снимки, в фоне
 /* Google даёт вход на час: при открытии приложения тихо берём новый (не чаще раза в 10 минут) */

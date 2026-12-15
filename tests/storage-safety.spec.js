@@ -262,78 +262,319 @@ test.describe('P1 corrupt storage', () => {
   });
 });
 
-test.describe('P2 quota', () => {
-  test('quota fail: no success toast, sticky warn, retry succeeds once', async ({ page }) => {
-    fs.mkdirSync(ART, { recursive: true });
+async function installQuotaMock(page) {
+  await run(page, () => {
+    window.__ssNativeSetItem = Storage.prototype.setItem;
+    window.__ssQuotaBlow = true;
+    window.__ssToasts = [];
+    Storage.prototype.setItem = function (k, v) {
+      if (window.__ssQuotaBlow && k === 'podkopka-v1') {
+        throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+      }
+      return window.__ssNativeSetItem.call(this, k, v);
+    };
+    const orig = toast;
+    toast = function (m, bad) {
+      window.__ssToasts.push({ m: String(m), bad: !!bad });
+      return orig.apply(this, arguments);
+    };
+    window.__ssToastOrig = orig;
+  });
+}
+
+async function clearQuotaMock(page) {
+  await run(page, () => {
+    window.__ssQuotaBlow = false;
+    if (window.__ssNativeSetItem) Storage.prototype.setItem = window.__ssNativeSetItem;
+  });
+}
+
+test.describe('P1 gaps: empty KEY, tab corrupt, ydSync', () => {
+  test('empty string KEY is corrupt, not demo first-run', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWithRaw(page, '', { trackWrites: true, clock: null });
+    await page.evaluate(() => new Promise(r => setTimeout(r, 300)));
+    const obs = await run(page, () => ({
+      raw: localStorage.getItem('podkopka-v1'),
+      loadCorrupt: !!loadCorrupt,
+      demo: !!S.demo,
+      writes: (window.__ssWrites || []).length,
+      hasMsg: !!(document.body.innerText || '').includes('Не удалось прочитать данные'),
+    }));
+    expect(obs.raw).toBe('');
+    expect(obs.loadCorrupt).toBe(true);
+    expect(obs.demo).toBe(false);
+    expect(obs.writes).toBe(0);
+    expect(obs.hasMsg).toBe(true);
+  });
+
+  test('corrupt from other tab marks recovery; bytes kept; editing blocked', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWithRaw(page, JSON.stringify(validEmpty), { clock: '2026-12-15' });
-
-    const first = await page.evaluate(code => window.__SS.run(code), (async () => {
-      const toasts = [];
-      const orig = toast;
-      toast = function (m, bad) { toasts.push({ m: String(m), bad: !!bad }); };
-      const real = Storage.prototype.setItem;
-      window.__ssNativeSetItem = real;
-      window.__ssQuotaBlow = true;
-      Storage.prototype.setItem = function (k, v) {
-        if (window.__ssQuotaBlow && k === 'podkopka-v1') throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
-        return real.call(this, k, v);
-      };
-      S.entries.push({ id: 'q1', type: 'e', amt: 10, date: T, note: 'q1', cat: 'other', acc: 'a1' });
-      const ok = save();
+    await page.locator('#app').getByRole('button', { name: 'Понятно' }).click({ timeout: 2000 }).catch(() => {});
+    const broken = '{tab-corrupt';
+    await run(page, () => {
+      const broken = '{tab-corrupt';
+      localStorage.setItem('podkopka-v1', broken);
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'podkopka-v1', newValue: broken, oldValue: lastRaw, storageArea: localStorage,
+      }));
       try { render(); } catch (e) {}
-      await new Promise(r => setTimeout(r, 100));
-      const warn = !!(document.getElementById('save-warn') && !document.getElementById('save-warn').hidden);
-      const successToast = toasts.some(t => /Записано|Сохранено/i.test(t.m) && !t.bad);
-      const stored = localStorage.getItem('podkopka-v1') || '';
-      toast = orig;
+      return null;
+    });
+    const obs = await run(page, () => ({
+      raw: localStorage.getItem('podkopka-v1'),
+      loadCorrupt: !!loadCorrupt,
+      demo: !!S.demo,
+      hasMsg: !!(document.body.innerText || '').includes('Не удалось прочитать данные'),
+    }));
+    expect(obs.raw).toBe(broken);
+    expect(obs.loadCorrupt).toBe(true);
+    expect(obs.demo).toBe(false);
+    expect(obs.hasMsg).toBe(true);
+
+    await page.click('.tabs .plus');
+    await expect(page.locator('#fm')).toHaveCount(0);
+  });
+
+  test('ydSync interval/manual/visibility no-ops while corrupt; no S/ydBase change', async ({ page }) => {
+    const broken = '{yd-block';
+    await openWithRaw(page, broken, { trackWrites: true, clock: null });
+    await page.evaluate(() => new Promise(r => setTimeout(r, 200)));
+    const obs = await page.evaluate(async code => window.__SS.run(code), (async () => {
+      ydSet({ tok: 'test-token', prov: 'yd', chg: 1, sent: 0, mod: 'm0' });
+      const baseBefore = localStorage.getItem('podkopka-yd-base') || localStorage.getItem('yd-base') || null;
+      let applyN = 0, adoptN = 0, baseN = 0;
+      const a0 = ydApplyMerged, d0 = ydAdopt, b0 = ydBaseSet;
+      ydApplyMerged = function () { applyN++; return a0.apply(this, arguments); };
+      ydAdopt = function () { adoptN++; return d0.apply(this, arguments); };
+      ydBaseSet = function () { baseN++; return b0.apply(this, arguments); };
+      await ydSync();
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(new Event('beforeunload'));
+      // simulate 60s tick body
+      if (typeof ydOn === 'function' && ydOn() && !YD.busy) await ydSync();
+      ydApplyMerged = a0; ydAdopt = d0; ydBaseSet = b0;
       return {
-        ok: !!ok, warn, successToast,
-        storedHasQ1: stored.indexOf('q1') >= 0,
-        toastN: toasts.length,
+        loadCorrupt: !!loadCorrupt,
+        raw: localStorage.getItem('podkopka-v1'),
+        applyN, adoptN, baseN,
+        writes: (window.__ssWrites || []).length,
+        demo: !!S.demo,
       };
     }).toString());
+    expect(obs.loadCorrupt).toBe(true);
+    expect(obs.raw).toBe(broken);
+    expect(obs.applyN).toBe(0);
+    expect(obs.adoptN).toBe(0);
+    expect(obs.baseN).toBe(0);
+    expect(obs.writes).toBe(0);
+    expect(obs.demo).toBe(false);
+  });
+});
 
-    expect(first.ok).toBe(false);
-    expect(first.successToast).toBe(false);
-    expect(first.warn).toBe(true);
-    expect(first.storedHasQ1).toBe(false);
+test.describe('P1 applyBackup + quota', () => {
+  test('restore fails on quota: keeps corrupt bytes, no success toast, retry works', async ({ page }) => {
+    const broken = '{"v":1,"broken":true}';
+    await openWithRaw(page, broken, { trackWrites: true, clock: null });
+    await page.evaluate(() => new Promise(r => setTimeout(r, 200)));
+    await installQuotaMock(page);
+    await run(page, () => {
+      try { localStorage.setItem('podkopka-snap', JSON.stringify([{ d: '2026-12-01', why: 'day', raw: '{"solo":1}' }])); } catch (e) {}
+    });
 
-    await page.locator('#app').getByRole('button', { name: 'Понятно' }).click({ timeout: 2000 }).catch(() => {});
+    const fail = await page.evaluate(async code => window.__SS.run(code), (async () => {
+      window.__ssToasts = [];
+      const o = {
+        v: 1, demo: false, onb: 1, setup: 1, simple: true, start: 9000,
+        accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 9000 }],
+        entries: [{ id: 'e1', type: 'e', amt: 120, date: '2026-11-02', note: 'Хлеб', cat: 'prod', acc: 'a1' }],
+        rules: [], recur: [], incomes: [],
+      };
+      const ok = await applyBackup(o, { confirmed: true });
+      return {
+        ok: !!ok,
+        loadCorrupt: !!loadCorrupt,
+        raw: localStorage.getItem('podkopka-v1'),
+        snap: localStorage.getItem('podkopka-snap'),
+        successToast: (window.__ssToasts || []).some(t => /Готово|восстановлен/i.test(t.m) && !t.bad),
+        hasMsg: !!(document.body.innerText || '').includes('Не удалось прочитать данные'),
+      };
+    }).toString());
+    expect(fail.ok).toBe(false);
+    expect(fail.loadCorrupt).toBe(true);
+    expect(fail.raw).toBe(broken);
+    expect(fail.successToast).toBe(false);
+    expect(fail.hasMsg).toBe(true);
+    expect(fail.snap).toContain('solo');
+
+    await clearQuotaMock(page);
+    const ok2 = await page.evaluate(async code => window.__SS.run(code), (async () => {
+      window.__ssToasts = [];
+      const o = {
+        v: 1, demo: false, onb: 1, setup: 1, simple: true, start: 9000,
+        accounts: [{ id: 'a1', name: 'Карта', type: 'main', start: 9000 }],
+        entries: [{ id: 'e1', type: 'e', amt: 120, date: '2026-11-02', note: 'Хлеб', cat: 'prod', acc: 'a1' }],
+        rules: [], recur: [], incomes: [],
+      };
+      const ok = await applyBackup(o, { confirmed: true });
+      return {
+        ok: !!ok,
+        loadCorrupt: !!loadCorrupt,
+        note: (S.entries.find(e => e.id === 'e1') || {}).note,
+        rawHasBread: (localStorage.getItem('podkopka-v1') || '').indexOf('Хлеб') >= 0,
+      };
+    }).toString());
+    expect(ok2.ok).toBe(true);
+    expect(ok2.loadCorrupt).toBe(false);
+    expect(ok2.note).toBe('Хлеб');
+    expect(ok2.rawHasBread).toBe(true);
+  });
+});
+
+test.describe('P2 quota', () => {
+  test('UI entry under quota: no success toast, sticky warn, explicit retry once', async ({ page }) => {
+    fs.mkdirSync(ART, { recursive: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const state = Object.assign({}, validEmpty, { seenVer: '99.0.0' });
+    await openWithRaw(page, JSON.stringify(state), { clock: '2026-12-15' });
+    await installQuotaMock(page);
+
+    await page.click('.tabs .plus');
+    await expect(page.locator('#fm')).toBeVisible();
+    await page.fill('#f_amt', '42');
+    await page.fill('#f_note', 'Хлеб quota-ui');
+    await page.waitForTimeout(80);
+    await page.locator('#fm button[type=submit]').click();
+    await expect(page.locator('#ov .sheet')).toBeHidden({ timeout: 5000 });
+    await run(page, () => { try { render(); } catch (e) {} });
+
+    const afterFail = await run(page, () => ({
+      quotaBlocked: !!quotaBlocked,
+      warn: !!(document.getElementById('save-warn') && !document.getElementById('save-warn').hidden),
+      warnText: (document.getElementById('save-warn') || {}).innerText || '',
+      successToast: (window.__ssToasts || []).some(t => /Записано|Сохранено/i.test(t.m) && !t.bad),
+      stored: (localStorage.getItem('podkopka-v1') || '').indexOf('quota-ui') >= 0,
+      mem: !!(S.entries || []).some(e => String(e.note || '').indexOf('quota-ui') >= 0),
+      autoRetryClaim: /сохранение повторится/i.test((document.getElementById('save-warn') || {}).innerText || ''),
+    }));
+    expect(afterFail.successToast).toBe(false);
+    expect(afterFail.mem).toBe(true);
+    expect(afterFail.stored).toBe(false);
+    expect(afterFail.quotaBlocked).toBe(true);
+    expect(afterFail.warn).toBe(true);
+    expect(afterFail.autoRetryClaim).toBe(false);
+
     await page.screenshot({ path: path.join(ART, 'quota-warn-390.png') });
     await page.setViewportSize({ width: 320, height: 720 });
     await page.screenshot({ path: path.join(ART, 'quota-warn-320.png') });
     await page.setViewportSize({ width: 390, height: 844 });
 
-    const second = await page.evaluate(code => window.__SS.run(code), (async () => {
-      const toasts = [];
-      const orig = toast;
-      toast = function (m, bad) { toasts.push({ m: String(m), bad: !!bad }); };
-      const toastN1 = toasts.length;
-      save();
-      await new Promise(r => setTimeout(r, 100));
-      const toastN2 = toasts.length;
-      window.__ssQuotaBlow = false;
-      Storage.prototype.setItem = window.__ssNativeSetItem;
-      const ok2 = save();
-      try { render(); } catch (e) {}
-      await new Promise(r => setTimeout(r, 100));
-      const warnAfter = document.getElementById('save-warn') && !document.getElementById('save-warn').hidden;
-      toast = orig;
-      return {
-        ok2: !!ok2, warnAfter: !!warnAfter,
-        afterHasQ1: (localStorage.getItem('podkopka-v1') || '').indexOf('q1') >= 0,
-        toastDelta: toastN2 - toastN1,
-        q1Count: ((localStorage.getItem('podkopka-v1') || '').match(/"id":"q1"/g) || []).length,
-        canSave: !!canSave,
-      };
-    }).toString());
+    // beforeunload should warn while unsaved
+    const unloadHit = await run(page, () => {
+      let hit = false;
+      const e = new Event('beforeunload', { cancelable: true });
+      Object.defineProperty(e, 'returnValue', {
+        configurable: true,
+        get() { return this._rv; },
+        set(v) { hit = true; this._rv = v; },
+      });
+      window.dispatchEvent(e);
+      return hit && !!quotaBlocked;
+    });
+    expect(unloadHit).toBe(true);
 
-    expect(second.toastDelta).toBeLessThanOrEqual(1);
-    expect(second.ok2).toBe(true);
-    expect(second.afterHasQ1).toBe(true);
-    expect(second.q1Count).toBe(1);
-    expect(second.warnAfter).toBe(false);
-    expect(second.canSave).toBe(true);
+    await clearQuotaMock(page);
+    const beforeRetry = await run(page, () => (S.entries || []).filter(e => /quota-ui/.test(e.note || '')).length);
+    expect(beforeRetry).toBe(1);
+    await page.getByRole('button', { name: /Сохранить снова/i }).click();
+    await page.waitForTimeout(150);
+
+    const afterOk = await run(page, () => {
+      const raw = localStorage.getItem('podkopka-v1') || '';
+      let lsN = 0;
+      try { lsN = (JSON.parse(raw).entries || []).filter(e => /quota-ui/.test(e.note || '')).length; } catch (e) {}
+      return {
+        warn: !!(document.getElementById('save-warn') && !document.getElementById('save-warn').hidden),
+        memN: (S.entries || []).filter(e => /quota-ui/.test(e.note || '')).length,
+        lsN,
+        canSave: !!canSave,
+        successToast: (window.__ssToasts || []).some(t => /Сохранено|Записано/i.test(t.m) && !t.bad),
+      };
+    });
+    expect(afterOk.warn).toBe(false);
+    expect(afterOk.memN).toBe(1);
+    expect(afterOk.lsN).toBe(1);
+    expect(afterOk.canSave).toBe(true);
+    expect(afterOk.successToast).toBe(true);
+  });
+
+  test('Разложить and bill pay under quota: no success toast', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const state = Object.assign({}, validEmpty, {
+      seenVer: '99.0.0', simple: false, planFrom: '2026-01-01',
+      accounts: [
+        { id: 'a1', name: 'Карта', type: 'main', start: 20000 },
+        { id: 's1', name: 'Копилка', type: 'save', start: 0 },
+      ],
+      incomes: [{ id: 'i1', name: 'Зарплата', amt: 10000, day: 15 }],
+      rules: [{ id: 'r1', name: 'В копилку', amt: 1000, day: 15, acc: 's1' }],
+      recur: [{ id: 'b1', name: 'Интернет', amt: 500, day: 15, cat: 'house' }],
+      entries: [],
+    });
+    await openWithRaw(page, JSON.stringify(state), { clock: '2026-12-15' });
+    await installQuotaMock(page);
+
+    // bill pay via toggle → entry sheet → submit
+    await page.click('[data-a=tab][data-v=plan], .tabs button:has-text("План")').catch(() => {});
+    const planTab = page.locator('.tabs button', { hasText: 'План' });
+    if (await planTab.count()) await planTab.click();
+    await page.waitForTimeout(100);
+
+    const payBtn = page.locator('[data-a=toggle][data-k=r]').first();
+    if (await payBtn.count()) {
+      await payBtn.click();
+      if (await page.locator('#fm').count()) {
+        await page.locator('#fm button[type=submit]').click();
+        await page.waitForTimeout(150);
+      }
+    }
+    const payObs = await run(page, () => ({
+      success: (window.__ssToasts || []).some(t => /Записано/i.test(t.m) && !t.bad),
+      storedPay: /Интернет/.test(localStorage.getItem('podkopka-v1') || '') && /"rid":"b1"/.test(localStorage.getItem('podkopka-v1') || ''),
+      warn: !!quotaBlocked,
+    }));
+    expect(payObs.success).toBe(false);
+
+    // Разложить: open payout sheet programmatically then poDo
+    await run(page, () => {
+      window.__ssToasts = [];
+      sh = {
+        day: 15, ym: '2026-12', date: '2026-12-15', from: 'a1',
+        prefKey: '15|2026-12', occKey: '15|2026-12', allSave: false, pref: {},
+      };
+      // minimal DOM for poDo
+      const ov = document.getElementById('ov') || document.body;
+      const box = document.createElement('div');
+      box.innerHTML = '<input id="po_short" value="free"><select id="po_carry_to"></select>'
+        + '<input class="po_in" data-acc="s1" data-rule="r1" data-base="1000" value="1000">'
+        + '<input id="po_inc" value="10000">';
+      ov.appendChild(box);
+      document.querySelector('[data-a=poDo]') || ov.insertAdjacentHTML('beforeend', '<button data-a="poDo">Разложить</button>');
+    });
+    // click through handler
+    await page.evaluate(() => {
+      const b = document.querySelector('[data-a=poDo]');
+      b.click();
+    });
+    await page.waitForTimeout(150);
+    const poObs = await run(page, () => ({
+      success: (window.__ssToasts || []).some(t => /Разложено/i.test(t.m) && !t.bad),
+      storedPo: (localStorage.getItem('podkopka-v1') || '').indexOf('по плану') >= 0,
+      memPo: (S.entries || []).some(e => e.rule === 'r1'),
+    }));
+    expect(poObs.success).toBe(false);
+    expect(poObs.storedPo).toBe(false);
   });
 });

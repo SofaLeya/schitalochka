@@ -160,8 +160,9 @@ test('пропуск последнего месяца не закрывает �
   await previous.locator('[data-a=toggle][data-id="r~r~2026-11-26"]').click();
   await page.locator('.dlg[role=dialog]').getByRole('button',{name:'Записать'}).click();
   await expect(previous).toHaveCount(0);
+  // Касса = сегодня (T=2026-12-01); срок остаётся в recurOn.
   expect(await run(page,()=>[S.entries[0].date, S.entries[0].recurOn,S.markSkip[0]]))
-    .toEqual(['2026-11-26','2026-11-26','r:r~r~2026-11-21:2026-11']);
+    .toEqual(['2026-12-01','2026-11-26','r:r~r~2026-11-21:2026-11']);
   await expect(page.locator('[data-a=toggle][data-id="r~r~2026-12-01"]')).toHaveText('Оплачено');
 });
 

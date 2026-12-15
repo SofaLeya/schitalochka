@@ -3018,7 +3018,11 @@ function markSkipped(kind,id,ym){return (S.markSkip||[]).indexOf(kind+':'+id+':'
 function recurOccKey(id,date){return id+'~r~'+date}
 function recurEntryFor(e,id,ym){
   var hit=/^(.*)~r~(\d{4}-\d\d-\d\d)$/.exec(id);
-  return hit?e.rid===hit[1]&&e.recurOn===hit[2]:e.rid===id&&!e.recurOn&&e.date.slice(0,7)===ym;
+  if(hit)return e.rid===hit[1]&&e.recurOn===hit[2];
+  if(e.rid!==id||e.recurOn)return false;
+  /* payYm — номинальный срок; date может быть раньше/позже. Без payYm — только месяц кассы (не угадываем). */
+  if(e.payYm)return e.payYm===ym;
+  return e.date.slice(0,7)===ym;
 }
 function recurFact(id,ym){return S.entries.filter(function(e){return recurEntryFor(e,id,ym)}).reduce(function(a,e){return a+e.amt},0)}
 function doneFor(kind,id,ym){
@@ -9643,7 +9647,8 @@ function planBillDateBadge(date){
 function planBillRow(o,preview){
   var r=o.r,a=r.acc&&accById(r.acc);
   var source=a&&a.type!=='main'?(a.type==='save'?'Копилка «':'Счёт «')+accName(a)+'»':'Свободные деньги';
-  var actionable=!o.skip&&!preview&&(o.done||o.ym<=T.slice(0,7));
+  /* Оплаченные всегда можно снять; неоплаченные из списка «К оплате» — в т.ч. будущий месяц (ранняя касса + payYm). */
+  var actionable=!o.skip&&!preview;
   var canSkip=actionable&&!o.done&&o.date<=T;
   var attrs=' data-k="r" data-id="'+esc(r.id)+'" data-v="'+o.ym+'"';
   var action=actionable?'<button type="button" class="btn sm ghost" data-a="toggle"'+attrs+'>'+(o.done?'Отменить оплату':'Оплачено')+'</button>':'';
@@ -12879,8 +12884,8 @@ document.addEventListener('click',function(ev){
     var incomeDetail=!isR&&b.dataset.incomeDetail==='1';
     var recurId=isR&&(item.parent||item.id),ro=isR&&item.recurOn;
     var f=isR?'rid':'iid',period=isR?ym:(item.sourceYM||ym),curM=ym===T.slice(0,7);
-    /* Income «Пришло»: cash date = actual receipt day (today), not scheduled payday. Period stays in payYm. */
-    var eDate=isR?(curM?T:itemDate(k,item,ym)):T;
+    /* Доход: касса всегда сегодня. Платёж: касса сегодня; срок — payYm (legacy) / recurOn (точный). */
+    var eDate=T;
     var incomeDone=!isR&&(doneFor(f,id,ym)||doneFor(f,id,period)||incomeReceived(item,period).length>0);
     if(isR?doneFor(f,id,ym):incomeDone){
       if(isR&&S.entries.some(function(e){return recurEntryFor(e,id,ym)&&e.funding&&archivedEntry(e)})){
@@ -12890,7 +12895,7 @@ document.addEventListener('click',function(ev){
       S.entries=S.entries.filter(function(e){
         if(isR){
           if(!recurEntryFor(e,id,ym))return true;
-          if(ro&&e.recurLinked){delete e.rid;delete e.recurOn;delete e.recurLinked;return true}
+          if(e.recurLinked){delete e.rid;delete e.recurOn;delete e.recurLinked;delete e.payYm;return true}
           return false;
         }
         if(e[f]!==id)return true;
@@ -12906,7 +12911,7 @@ document.addEventListener('click',function(ev){
       var dv=am-expected;
       if(Math.abs(dv)<1){toast('Записано: '+item.name+' '+money(am));return}
       if(!isR){var lim1=dayLimit();toast('Пришло на '+money(Math.abs(dv))+(dv>0?' больше':' меньше')+' плана.'+(curM&&planInfo().src==='full'&&lim1!==lim0?' План на день: '+money(lim1)+' (было '+money(lim0)+').':''));return}
-      var pm=nextYM(ym,-(+item.every||1)),prev=S.entries.filter(function(x){return x.rid===id&&x.date.slice(0,7)===pm}).reduce(function(a2,x){return a2+x.amt},0),planBase=Number.isFinite(recurBase(item))?recurBase(item):item.amt;
+      var pm=nextYM(ym,-(+item.every||1)),prev=recurFact(id,pm),planBase=Number.isFinite(recurBase(item))?recurBase(item):item.amt;
       if(!ro&&prev>0&&Math.abs(prev-planBase)>=1){
         uiConfirm('«'+item.name+'» второй раз не как в плане: было '+money(prev)+', теперь '+money(am)+', а в плане '+money(planBase)+'. Поставить в план '+money(am)+'?','Поставить','Оставить').then(function(y){if(y){if(billCur!==baseCur()){var rt=rateOf(billCur);item.amt=rt>0?Math.round(am/rt*100)/100:am;item.cur=billCur}else{item.amt=am;delete item.cur}save();render();toast('В плане теперь '+money(am))}})}
       else toast('Записано: '+item.name+' '+money(am)+' ('+(dv>0?'на '+money(dv)+' больше':'на '+money(-dv)+' меньше')+' плана)')};
@@ -12917,6 +12922,7 @@ document.addEventListener('click',function(ev){
             amt:String(billNat),cur:billCur,curSet:true,cat:item.cat,date:eDate,note:item.name,
             acc:item.acc&&accById(item.acc)?item.acc:defAcc(),accManual:!!(item.acc&&accById(item.acc)),manual:true,rid:recurId,recurOn:ro
           });
+          if(!ro)draftFx.payYm=ym;
           sh={id:null,d:draftFx,onPaid:after};entrySheet();return;
         }
         var ownFx=sourceOwner(item.id),sideFx=item.sourceOccurrence&&ownFx&&ownFx.source&&ownFx.source.kind!=='tk';
@@ -12934,23 +12940,31 @@ document.addEventListener('click',function(ev){
         var en0={id:uid(),type:isR?'e':'i',amt:am,cat:isR?item.cat:(side?'side':'salary'),date:eDate,note:item.name,cls:isR?'need':''};
         if(isR&&item.acc&&accById(item.acc))en0.acc=item.acc;
         if(!isR){var accI=item.acc&&accById(item.acc)?item.acc:(own&&own.source&&own.source.acc&&accById(own.source.acc)?own.source.acc:null);if(accI)en0.acc=accI}
-        en0[f]=isR?recurId:id;if(ro)en0.recurOn=ro;if(!isR)en0.payYm=period;
+        en0[f]=isR?recurId:id;if(ro)en0.recurOn=ro;if(!isR)en0.payYm=period;else if(isR&&!ro)en0.payYm=ym;
         if(isR){
           var draft=Object.assign(newDraft('e'),{
             amt:String(amNat),cur:billCur,curSet:true,cat:item.cat,date:eDate,note:item.name,
             acc:en0.acc||defAcc(),accManual:!!en0.acc,manual:true,rid:recurId,recurOn:ro
           });
+          if(!ro)draft.payYm=ym;
           var oldPlan=expenseFunding(draft,am,null);
           if(oldPlan&&fundingRequired(oldPlan,fundingOptions(draft,null),draft)){
             sh={id:null,d:draft,onPaid:after};entrySheet();return;
           }
         }
         S.entries.push(en0);save();if(incomeDetail)closeSheet();render();after(am)})};
-    var cands=S.entries.filter(function(e){return !e.demo&&!e.rule&&e.type===want&&(e.date.slice(0,7)===ym||(!isR&&item.scheduled&&e.date===item.scheduled))&&(isR?e.cat===item.cat:e.cat!=='refund')&&lost(e)&&Math.abs(e.amt-expected)<=Math.max(1,expected*0.3)});
+    /* Legacy bills: касса в месяце срока или ровно сегодня (ранняя/поздняя). Доходы — как раньше, без e.date===T. */
+    var cands=S.entries.filter(function(e){
+      if(e.demo||e.rule||e.type!==want)return false;
+      var sameYm=e.date.slice(0,7)===ym,todayCash=isR&&e.date===T;
+      var sched=!isR&&item.scheduled&&e.date===item.scheduled;
+      if(!(sameYm||todayCash||sched))return false;
+      return (isR?e.cat===item.cat:e.cat!=='refund')&&lost(e)&&Math.abs(e.amt-expected)<=Math.max(1,expected*0.3);
+    });
     if(!cands.length){addNew();return}
     cands.sort(function(a1,b1){var da=Math.abs(a1.amt-expected)-Math.abs(b1.amt-expected);return da||Math.abs(diffDays(a1.date,pd))-Math.abs(diffDays(b1.date,pd))});
     var c=cands[0];
-    uiConfirm('Уже есть запись «'+(c.note||(CMAP[c.cat]||CMAP.other).name)+'» на '+money(c.amt)+' за '+c.date.split('-').reverse().slice(0,2).join('.')+'. Это '+(isR?'оплата платежа':'поступление')+' «'+item.name+'»?','Привязать её','Записать новую').then(function(y){if(y){c[f]=isR?recurId:id;if(ro){c.recurOn=ro;c.recurLinked=1}if(!isR)c.payYm=period;save();if(incomeDetail)closeSheet();render();after(c.amt)}else addNew()});
+    uiConfirm('Уже есть запись «'+(c.note||(CMAP[c.cat]||CMAP.other).name)+'» на '+money(c.amt)+' за '+c.date.split('-').reverse().slice(0,2).join('.')+'. Это '+(isR?'оплата платежа':'поступление')+' «'+item.name+'»?','Привязать её','Записать новую').then(function(y){if(y){c[f]=isR?recurId:id;if(ro){c.recurOn=ro;c.recurLinked=1}if(!isR)c.payYm=period;else if(isR&&!ro){c.payYm=ym;c.recurLinked=1}save();if(incomeDetail)closeSheet();render();after(c.amt)}else addNew()});
   }
   else if(a==='markSkip'){if(markSkipped(k,id,v))return;var skipKey=k+':'+id+':'+v;if(!S.markSkip)S.markSkip=[];S.markSkip.push(skipKey);save();render();if(k==='r')toast('Платёж пропущен',false,function(){S.markSkip=(S.markSkip||[]).filter(function(x){return x!==skipKey});save();render()})}
   else if(a==='dlBackup'){var m0=document.getElementById('s_msg0');
@@ -13633,7 +13647,7 @@ document.addEventListener('submit',function(ev){
     else{
       rec.id=uid();entryTouch(rec);
       if(d.tpl)rec.tpl=d.tpl;
-      if(d.rid){rec.rid=d.rid;if(d.recurOn)rec.recurOn=d.recurOn}
+      if(d.rid){rec.rid=d.rid;if(d.recurOn)rec.recurOn=d.recurOn;if(d.payYm)rec.payYm=d.payYm}
       if(d.iid){rec.iid=d.iid;if(d.payYm)rec.payYm=d.payYm}
       S.entries.push(rec);
       if(d.bankId)S.bankQ=(S.bankQ||[]).filter(function(x){return x.id!==d.bankId});

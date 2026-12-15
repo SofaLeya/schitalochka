@@ -1,184 +1,252 @@
 /**
- * Legacy bill payment must close the planned period via payYm while keeping cash date.
- * Fails before fix; passes after.
+ * Legacy bill payYm: real Plan → Payments UI at 390px.
+ * Cash date stays today; planned month closes via payYm.
  */
 const { test, expect } = require('@playwright/test');
 
-async function open(page) {
+const KEY = 'podkopka-v1';
+const MARKER = '})();\n/* Новая версия на сайте:';
+
+async function openApp(page, payload, clock = '2026-12-28') {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
-    const response = await route.fetch(), html = await response.text();
-    const marker = '})();\n/* Новая версия на сайте:';
-    if (!html.includes(marker)) throw new Error('marker missing');
-    const setup = () => {
-      T = '2026-12-28'; S.demo = false; S.simple = false; S.setup = 1; S.onb = 1;
-      S.planFrom = '2026-01-01'; S.rare = []; S.carry = []; S.skips = []; S.markSkip = [];
-      S.entries = []; S.rules = []; S.potPlans = {}; S.incomes = [];
-      S.accounts = [{ id: 'm', type: 'main', start: 100000, name: 'Карта' }];
-      S.recur = [{ id: 'ins', name: 'Страховка', amt: 1200, day: 5, cat: 'other' }];
-      closeSheet(); tab = 'plan'; itab = 'payments'; render();
-    };
-    await route.fulfill({
-      response,
-      body: html.replace(marker, 'window.billPaySetup=' + setup + ';window.billPay=(f)=>eval(f)();\n' + marker),
-    });
+    const response = await route.fetch();
+    const html = await response.text();
+    if (!html.includes(MARKER)) throw new Error('marker missing');
+    const probe = `window.__LB={
+      setT(d){T=d;save();render()},
+      run(code){try{return eval('('+code+')()')}catch(e){return {__err:String(e&&e.message||e)}}}
+    };\n`;
+    await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
   });
+  const base = Object.assign({
+    v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: false,
+    g2L: 1, nopet: true, cur: 'RUB', dayLimit: 2000, planFrom: '2026-01-01',
+    mrate: {}, incomes: [], rules: [], rare: [], entries: [], periods: [],
+    potPlans: {}, carry: [], skips: [], markSkip: [], payoutPrefs: {}, ruleZero: {},
+    accounts: [{ id: 'm', name: 'Карта', type: 'main', start: 100000 }],
+    recur: [{ id: 'ins', name: 'Страховка', amt: 1200, day: 5, cat: 'other' }],
+  }, payload);
   await page.goto('/index.html');
-  await page.evaluate(() => window.billPaySetup());
-}
-function run(page, f) {
-  return page.evaluate(js => window.billPay(js), '(' + f.toString() + ')');
-}
-
-test('early Dec cash closes Jan legacy term; next month stays; cancel restores', async ({ page }) => {
-  await open(page);
-  // Mark January occurrence while T is still December (prev/upcoming row).
-  await run(page, () => {
-    T = '2026-12-28';
-    itab = 'payments';
-    render();
-  });
-  // Simulate toggle path for ym=2027-01 with cash today: call the same write the UI should produce.
-  const written = await run(page, () => {
-    const ym = '2027-01';
-    const item = recurRows(ym).find(r => r.id === 'ins');
-    const eDate = T; // actual cash date
-    const en0 = {
-      id: uid(), type: 'e', amt: 1200, cat: 'other', date: eDate, note: item.name,
-      acc: 'm', rid: 'ins', payYm: ym, cls: 'need',
-    };
-    S.entries.push(en0);
-    save();
-    return {
-      date: en0.date,
-      payYm: en0.payYm,
-      janDone: doneFor('rid', 'ins', '2027-01'),
-      decDone: doneFor('rid', 'ins', '2026-12'),
-      febOpen: !doneFor('rid', 'ins', '2027-02'),
-      plan: plannedItems('2026-12-28', 45).filter(e => e.id === 'ins').map(e => e.date),
-      amt: en0.amt,
-    };
-  });
-  expect(written.date).toBe('2026-12-28');
-  expect(written.payYm).toBe('2027-01');
-  expect(written.janDone).toBe(true);
-  expect(written.decDone).toBe(false);
-  expect(written.febOpen).toBe(true);
-  expect(written.plan.filter(d => d.slice(0, 7) === '2027-01')).toEqual([]);
-  expect(written.plan.filter(d => d.slice(0, 7) === '2027-02')).toEqual(['2027-02-05']);
-
-  // reload keeps link
+  await page.evaluate(({ key, payload }) => {
+    localStorage.setItem(key, JSON.stringify(payload));
+  }, { key: KEY, payload: base });
   await page.reload();
-  await page.evaluate(() => window.billPaySetup());
-  await run(page, () => {
-    // restore after setup wiped — re-read from localStorage path: setup resets; inject again
-  });
-  // Re-seed through evaluate after reload wiped setup state — use billPay with stored expectation via re-push
-  const afterReload = await run(page, () => {
-    T = '2026-12-28';
-    S.recur = [{ id: 'ins', name: 'Страховка', amt: 1200, day: 5, cat: 'other' }];
-    S.entries = [{ id: 'e1', type: 'e', amt: 1200, cat: 'other', date: '2026-12-28', note: 'Страховка', acc: 'm', rid: 'ins', payYm: '2027-01', cls: 'need' }];
-    S.accounts = [{ id: 'm', type: 'main', start: 100000, name: 'Карта' }];
-    return {
-      janDone: doneFor('rid', 'ins', '2027-01'),
-      date: S.entries[0].date,
-      amt: S.entries[0].amt,
-      plan: plannedItems(T, 45).filter(e => e.id === 'ins' && e.date.slice(0, 7) === '2027-01').map(e => e.date),
-    };
-  });
-  expect(afterReload).toEqual({ janDone: true, date: '2026-12-28', amt: 1200, plan: [] });
+  await page.waitForFunction(() => window.__LB);
+  await page.evaluate(d => window.__LB.setT(d), clock);
+}
 
-  // cancel unmark removes period link, keeps amount if linked-existing style; here delete rid payment
-  const cancelled = await run(page, () => {
-    S.entries = S.entries.filter(e => !recurEntryFor(e, 'ins', '2027-01'));
-    return {
-      janDone: doneFor('rid', 'ins', '2027-01'),
-      plan: plannedItems(T, 45).filter(e => e.id === 'ins').map(e => e.date),
-      n: S.entries.length,
-    };
+function run(page, fn) {
+  return page.evaluate(code => window.__LB.run(code), fn.toString()).then(x => {
+    if (x && x.__err) throw new Error(x.__err);
+    return x;
   });
-  expect(cancelled.janDone).toBe(false);
-  expect(cancelled.plan).toContain('2027-01-05');
-});
+}
 
-test('UI toggle for future legacy month keeps cash date T and sets payYm', async ({ page }) => {
-  await open(page);
-  await run(page, () => {
-    T = '2026-12-28';
-    S.recur = [{ id: 'ins', name: 'Страховка', amt: 1200, day: 5, cat: 'other' }];
-    itab = 'payments';
-    render();
-  });
-  // Use prev-month style toggle attrs: data-v=2027-01 data-id=ins
-  await page.evaluate(() => {
-    const b = document.createElement('button');
-    b.dataset.a = 'toggle';
-    b.dataset.k = 'r';
-    b.dataset.id = 'ins';
-    b.dataset.v = '2027-01';
-    document.body.appendChild(b);
-    b.click();
-  });
+async function goPayments(page) {
+  await page.locator('.tabs [data-a=tab][data-v=plan]').click();
+  const menu = page.getByRole('group', { name: 'Разделы плана' });
+  if (await menu.count()) await menu.getByRole('button', { name: 'Платежи', exact: true }).click();
+  else await page.getByRole('button', { name: 'Платежи', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'К оплате' })).toBeVisible();
+}
+
+function billRow(page, date) {
+  // marked block is a sibling card after .plan-bills, not inside it
+  return page.locator('[data-plan-date="' + date + '"][data-bill-occurrence="ins"]');
+}
+
+async function markPaid(page, date) {
+  const row = billRow(page, date);
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Оплачено', exact: true }).click();
   const dlg = page.locator('.dlg[role=dialog]');
   await expect(dlg).toBeVisible();
-  await dlg.getByRole('button', { name: 'Записать' }).click();
-  const row = await run(page, () => {
-    const e = S.entries.find(x => x.rid === 'ins');
-    return e && {
-      date: e.date,
-      payYm: e.payYm || null,
-      recurOn: e.recurOn || null,
-      amt: e.amt,
+  const link = dlg.getByRole('button', { name: 'Привязать её' });
+  if (await link.count()) await link.click();
+  else await dlg.getByRole('button', { name: 'Записать' }).click();
+  await expect(dlg).toBeHidden({ timeout: 5000 });
+}
+
+async function unmarkPaid(page, date) {
+  const fold = page.locator('[data-a=fold][data-v=planBillsMarked]');
+  await expect(fold).toBeVisible();
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') {
+    await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  }
+  const row = billRow(page, date);
+  await expect(row).toBeVisible({ timeout: 10000 });
+  await row.getByRole('button', { name: 'Отменить оплату', exact: true }).click();
+}
+
+function snap(page) {
+  return run(page, () => {
+    const e = S.entries.filter(x =>
+      x.rid === 'ins' || x.id === 'manual' ||
+      (x.type === 'e' && (x.note === 'Страховка' || x.note === 'Трата из выписки'))
+    );
+    return {
+      bal: Math.round(accBalN(accById('m')) * 100) / 100,
+      n: S.entries.length,
+      entries: e.map(x => ({
+        id: x.id, date: x.date, amt: x.amt, payYm: x.payYm || null,
+        rid: x.rid || null, note: x.note, recurLinked: !!x.recurLinked,
+      })),
       janDone: doneFor('rid', 'ins', '2027-01'),
-      plan: plannedItems(T, 45).filter(x => x.id === 'ins' && x.date.slice(0, 7) === '2027-01').map(x => x.date),
+      decDone: doneFor('rid', 'ins', '2026-12'),
+      febDone: doneFor('rid', 'ins', '2027-02'),
+      plan: plannedItems(T, 70).filter(x => x.id === 'ins').map(x => x.date),
     };
   });
-  expect(row.date).toBe('2026-12-28');
-  expect(row.payYm).toBe('2027-01');
-  expect(row.janDone).toBe(true);
-  expect(row.plan).toEqual([]);
-  expect(row.amt).toBe(1200);
+}
+
+test('UI: Dec marks Jan legacy paid — cash today, Feb stays, no dup', async ({ page }) => {
+  await openApp(page, {}, '2026-12-28');
+  await goPayments(page);
+
+  // Future January row must expose Оплачено (was gated by ym<=T before unlock)
+  await expect(billRow(page, '2027-01-05').getByRole('button', { name: 'Оплачено', exact: true })).toBeVisible();
+  const before = await snap(page);
+  expect(before.bal).toBe(100000);
+  expect(before.plan.filter(d => d.slice(0, 7) === '2027-01')).toEqual(['2027-01-05']);
+
+  await markPaid(page, '2027-01-05');
+  const after = await snap(page);
+  expect(after.entries).toHaveLength(1);
+  expect(after.entries[0]).toMatchObject({ date: '2026-12-28', payYm: '2027-01', amt: 1200, rid: 'ins' });
+  expect(after.janDone).toBe(true);
+  expect(after.decDone).toBe(false);
+  expect(after.febDone).toBe(false);
+  expect(after.plan.filter(d => d.slice(0, 7) === '2027-01')).toEqual([]);
+  expect(after.plan.filter(d => d.slice(0, 7) === '2027-02')).toEqual(['2027-02-05']);
+  expect(after.bal).toBe(98800);
+  expect(after.n).toBe(1);
 });
 
-test('old entry without payYm: same-month still matches; do not guess other months', async ({ page }) => {
-  await open(page);
+test('UI: reload without reseed, edit note, reload — link and balance hold', async ({ page }) => {
+  await openApp(page, {}, '2026-12-28');
+  await goPayments(page);
+  await markPaid(page, '2027-01-05');
+  const paidId = (await snap(page)).entries[0].id;
+
+  // Reload: do not re-seed entries — only restore clock
+  await page.reload();
+  await page.waitForFunction(() => window.__LB);
+  await page.evaluate(() => window.__LB.setT('2026-12-28'));
+  let s = await snap(page);
+  expect(s.entries[0]).toMatchObject({ id: paidId, date: '2026-12-28', payYm: '2027-01', amt: 1200 });
+  expect(s.janDone).toBe(true);
+  expect(s.bal).toBe(98800);
+
+  // Edit only comment via entry sheet (open existing payment, change note)
+  await run(page, () => {
+    const x = S.entries.find(e => e.rid === 'ins');
+    sh = {
+      id: x.id,
+      d: Object.assign(newDraft('e'), {
+        amt: String(x.amt), cat: x.cat, date: x.date, note: x.note,
+        acc: x.acc, cls: x.cls || 'need', rid: x.rid, payYm: x.payYm, manual: true,
+      }),
+    };
+    entrySheet();
+    return x.id;
+  });
+  await expect(page.locator('#fm')).toBeVisible();
+  await page.fill('#f_note', 'Страховка · правка');
+  await page.locator('#fm button[type=submit]').click();
+  await expect(page.locator('#ov .sheet')).toBeHidden();
+
+  s = await snap(page);
+  expect(s.entries[0]).toMatchObject({
+    id: paidId, note: 'Страховка · правка', date: '2026-12-28', payYm: '2027-01', amt: 1200,
+  });
+  expect(s.janDone).toBe(true);
+  expect(s.bal).toBe(98800);
+
+  await page.reload();
+  await page.waitForFunction(() => window.__LB);
+  await page.evaluate(() => window.__LB.setT('2026-12-28'));
+  s = await snap(page);
+  expect(s.entries[0]).toMatchObject({
+    note: 'Страховка · правка', date: '2026-12-28', payYm: '2027-01', amt: 1200,
+  });
+  expect(s.janDone).toBe(true);
+  expect(s.bal).toBe(98800);
+  expect(s.plan.filter(d => d.slice(0, 7) === '2027-01')).toEqual([]);
+});
+
+test('UI: cancel payment reopens Jan term and restores balance', async ({ page }) => {
+  await openApp(page, {}, '2026-12-28');
+  await goPayments(page);
+  await markPaid(page, '2027-01-05');
+  expect((await snap(page)).bal).toBe(98800);
+
+  await unmarkPaid(page, '2027-01-05');
+  const s = await snap(page);
+  expect(s.janDone).toBe(false);
+  expect(s.entries).toEqual([]);
+  expect(s.bal).toBe(100000);
+  expect(s.plan.filter(d => d.slice(0, 7) === '2027-01')).toEqual(['2027-01-05']);
+});
+
+test('UI: late Jan cash closes Dec term; Jan stays open', async ({ page }) => {
+  await openApp(page, {}, '2027-01-03');
+  await goPayments(page);
+  // December due is overdue
+  await expect(billRow(page, '2026-12-05').getByRole('button', { name: 'Оплачено', exact: true })).toBeVisible();
+  await markPaid(page, '2026-12-05');
+  const s = await snap(page);
+  expect(s.entries[0]).toMatchObject({ date: '2027-01-03', payYm: '2026-12', amt: 1200 });
+  expect(s.decDone).toBe(true);
+  expect(s.janDone).toBe(false);
+  expect(s.plan.filter(d => d.slice(0, 7) === '2026-12')).toEqual([]);
+  expect(s.plan.filter(d => d.slice(0, 7) === '2027-01')).toEqual(['2027-01-05']);
+  expect(s.bal).toBe(98800);
+});
+
+test('UI: link manual expense then unlink — expense remains, no extra row', async ({ page }) => {
+  await openApp(page, {
+    entries: [{
+      id: 'manual', type: 'e', amt: 1200, date: '2026-12-28', note: 'Трата из выписки',
+      cat: 'other', acc: 'm', cls: 'need',
+    }],
+  }, '2026-12-28');
+  expect((await snap(page)).bal).toBe(98800);
+
+  await goPayments(page);
+  await markPaid(page, '2027-01-05'); // should offer «Привязать её»
+  let s = await snap(page);
+  expect(s.n).toBe(1);
+  expect(s.entries[0]).toMatchObject({
+    id: 'manual', date: '2026-12-28', payYm: '2027-01', rid: 'ins',
+    note: 'Трата из выписки', recurLinked: true, amt: 1200,
+  });
+  expect(s.janDone).toBe(true);
+  expect(s.bal).toBe(98800);
+
+  await unmarkPaid(page, '2027-01-05');
+  s = await snap(page);
+  expect(s.n).toBe(1);
+  expect(s.entries[0]).toMatchObject({
+    id: 'manual', date: '2026-12-28', amt: 1200, note: 'Трата из выписки',
+    rid: null, payYm: null, recurLinked: false,
+  });
+  expect(s.janDone).toBe(false);
+  expect(s.bal).toBe(98800);
+  expect(s.plan.filter(d => d.slice(0, 7) === '2027-01')).toEqual(['2027-01-05']);
+});
+
+test('old entry without payYm: same-month matches; cross-month not guessed', async ({ page }) => {
+  await openApp(page, {}, '2026-12-28');
   const x = await run(page, () => {
-    T = '2026-12-28';
-    S.recur = [{ id: 'ins', name: 'Страховка', amt: 1200, day: 5, cat: 'other' }];
-    // legacy same-month
     S.entries = [{ id: 'old', type: 'e', amt: 1200, date: '2026-12-05', rid: 'ins', cat: 'other', acc: 'm' }];
     const same = doneFor('rid', 'ins', '2026-12');
-    // cash in Dec without payYm must NOT close January
     S.entries = [{ id: 'cross', type: 'e', amt: 1200, date: '2026-12-28', rid: 'ins', cat: 'other', acc: 'm' }];
-    const crossJan = doneFor('rid', 'ins', '2027-01');
-    const crossDec = doneFor('rid', 'ins', '2026-12');
-    return { same, crossJan, crossDec };
+    return { same, crossJan: doneFor('rid', 'ins', '2027-01'), crossDec: doneFor('rid', 'ins', '2026-12') };
   });
   expect(x.same).toBe(true);
   expect(x.crossDec).toBe(true);
   expect(x.crossJan).toBe(false);
-});
-
-test('late pay: cash in Jan closes Dec term via payYm; Dec duplicate absent', async ({ page }) => {
-  await open(page);
-  const x = await run(page, () => {
-    T = '2027-01-03';
-    S.recur = [{ id: 'ins', name: 'Страховка', amt: 1200, day: 5, cat: 'other' }];
-    S.entries = [{
-      id: 'late', type: 'e', amt: 1200, date: '2027-01-03', rid: 'ins', payYm: '2026-12',
-      cat: 'other', acc: 'm', note: 'Страховка',
-    }];
-    return {
-      decDone: doneFor('rid', 'ins', '2026-12'),
-      janDone: doneFor('rid', 'ins', '2027-01'),
-      planDec: plannedItems('2026-12-01', 40).filter(e => e.id === 'ins' && e.date.slice(0, 7) === '2026-12').map(e => e.date),
-      planJan: plannedItems('2027-01-01', 10).filter(e => e.id === 'ins' && e.date.slice(0, 7) === '2027-01').map(e => e.date),
-      date: S.entries[0].date,
-    };
-  });
-  expect(x.decDone).toBe(true);
-  expect(x.janDone).toBe(false);
-  expect(x.planDec).toEqual([]);
-  expect(x.planJan).toEqual(['2027-01-05']);
-  expect(x.date).toBe('2027-01-03');
 });

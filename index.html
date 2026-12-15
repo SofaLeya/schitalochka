@@ -9647,7 +9647,8 @@ function planBillDateBadge(date){
 function planBillRow(o,preview){
   var r=o.r,a=r.acc&&accById(r.acc);
   var source=a&&a.type!=='main'?(a.type==='save'?'Копилка «':'Счёт «')+accName(a)+'»':'Свободные деньги';
-  var actionable=!o.skip&&!preview&&(o.done||o.ym<=T.slice(0,7));
+  /* Оплаченные всегда можно снять; неоплаченные из списка «К оплате» — в т.ч. будущий месяц (ранняя касса + payYm). */
+  var actionable=!o.skip&&!preview;
   var canSkip=actionable&&!o.done&&o.date<=T;
   var attrs=' data-k="r" data-id="'+esc(r.id)+'" data-v="'+o.ym+'"';
   var action=actionable?'<button type="button" class="btn sm ghost" data-a="toggle"'+attrs+'>'+(o.done?'Отменить оплату':'Оплачено')+'</button>':'';
@@ -12883,7 +12884,7 @@ document.addEventListener('click',function(ev){
     var incomeDetail=!isR&&b.dataset.incomeDetail==='1';
     var recurId=isR&&(item.parent||item.id),ro=isR&&item.recurOn;
     var f=isR?'rid':'iid',period=isR?ym:(item.sourceYM||ym),curM=ym===T.slice(0,7);
-    /* Касса = сегодня; срок платежа — payYm (legacy) или recurOn (точный график). */
+    /* Доход: касса всегда сегодня. Платёж: касса сегодня; срок — payYm (legacy) / recurOn (точный). */
     var eDate=T;
     var incomeDone=!isR&&(doneFor(f,id,ym)||doneFor(f,id,period)||incomeReceived(item,period).length>0);
     if(isR?doneFor(f,id,ym):incomeDone){
@@ -12952,7 +12953,14 @@ document.addEventListener('click',function(ev){
           }
         }
         S.entries.push(en0);save();if(incomeDetail)closeSheet();render();after(am)})};
-    var cands=S.entries.filter(function(e){return !e.demo&&!e.rule&&e.type===want&&(e.date.slice(0,7)===ym||e.date===T||(!isR&&item.scheduled&&e.date===item.scheduled))&&(isR?e.cat===item.cat:e.cat!=='refund')&&lost(e)&&Math.abs(e.amt-expected)<=Math.max(1,expected*0.3)});
+    /* Legacy bills: касса в месяце срока или ровно сегодня (ранняя/поздняя). Доходы — как раньше, без e.date===T. */
+    var cands=S.entries.filter(function(e){
+      if(e.demo||e.rule||e.type!==want)return false;
+      var sameYm=e.date.slice(0,7)===ym,todayCash=isR&&e.date===T;
+      var sched=!isR&&item.scheduled&&e.date===item.scheduled;
+      if(!(sameYm||todayCash||sched))return false;
+      return (isR?e.cat===item.cat:e.cat!=='refund')&&lost(e)&&Math.abs(e.amt-expected)<=Math.max(1,expected*0.3);
+    });
     if(!cands.length){addNew();return}
     cands.sort(function(a1,b1){var da=Math.abs(a1.amt-expected)-Math.abs(b1.amt-expected);return da||Math.abs(diffDays(a1.date,pd))-Math.abs(diffDays(b1.date,pd))});
     var c=cands[0];

@@ -1,6 +1,6 @@
 /**
  * Legacy bill payYm: real Plan → Payments UI at 390px.
- * Cash date stays today; planned month closes via payYm.
+ * New payment date defaults to today and can be changed; planned month closes via payYm.
  */
 const { test, expect } = require('@playwright/test');
 
@@ -61,12 +61,24 @@ async function markPaid(page, date) {
   const row = billRow(page, date);
   await expect(row).toBeVisible();
   await row.getByRole('button', { name: 'Оплачено', exact: true }).click();
-  const dlg = page.locator('.dlg[role=dialog]');
-  await expect(dlg).toBeVisible();
-  const link = dlg.getByRole('button', { name: 'Привязать её' });
-  if (await link.count()) await link.click();
-  else await dlg.getByRole('button', { name: 'Записать' }).click();
-  await expect(dlg).toBeHidden({ timeout: 5000 });
+  const sheet = page.locator('#ov .sheet');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Записать новую оплату' }).click();
+  await expect(page.locator('#fm')).toBeVisible();
+  await expect(page.locator('#f_date')).toHaveValue(await run(page, () => T));
+  await page.locator('#fm button[type=submit]').click();
+  await expect(sheet).toBeHidden({ timeout: 5000 });
+}
+
+async function linkPaid(page, date, name) {
+  const row = billRow(page, date);
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Оплачено', exact: true }).click();
+  const sheet = page.locator('#ov .sheet');
+  await expect(sheet.getByRole('button', { name: 'Выбрать из истории' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Выбрать из истории' }).click();
+  await sheet.getByRole('button', { name: new RegExp(name) }).click();
+  await expect(sheet).toBeHidden({ timeout: 5000 });
 }
 
 async function unmarkPaid(page, date) {
@@ -216,7 +228,7 @@ test('UI: link manual expense then unlink — expense remains, no extra row', as
   expect((await snap(page)).bal).toBe(98800);
 
   await goPayments(page);
-  await markPaid(page, '2027-01-05'); // should offer «Привязать её»
+  await linkPaid(page, '2027-01-05', 'Трата из выписки');
   let s = await snap(page);
   expect(s.n).toBe(1);
   expect(s.entries[0]).toMatchObject({
@@ -261,11 +273,13 @@ test('UI: Dec on-plan + early Jan off-plan in Dec — no second-deviation plan n
 
   await goPayments(page);
   await billRow(page, '2027-01-05').getByRole('button', { name: 'Оплачено', exact: true }).click();
-  const ask = page.locator('.dlg[role=dialog]');
-  await expect(ask).toBeVisible();
-  await ask.locator('input').fill('1500');
-  await ask.getByRole('button', { name: 'Записать' }).click();
-  await expect(ask).toBeHidden({ timeout: 5000 });
+  const sheet = page.locator('#ov .sheet');
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Записать новую оплату' }).click();
+  await expect(page.locator('#fm')).toBeVisible();
+  await page.fill('#f_amt', '1500');
+  await page.locator('#fm button[type=submit]').click();
+  await expect(sheet).toBeHidden({ timeout: 5000 });
   await expect(page.getByText('второй раз не как в плане')).toHaveCount(0);
   await expect(page.locator('#toast')).toContainText(/больше|меньше|Записано/);
 

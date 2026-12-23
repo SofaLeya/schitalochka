@@ -51,7 +51,8 @@ test('живой редактор и календарь: отдельно опл
   await expect(occ('2026-12-06')).toHaveText('Оплачено');
   for(const d of ['2026-12-01','2026-12-06']){
     await occ(d).click();
-    await page.locator('.dlg[role=dialog]').getByRole('button',{name:'Записать'}).click();
+    await page.getByRole('button',{name:'Записать новую оплату'}).click();
+    await page.locator('#ov .sheet form button[type=submit]').click();
   }
   expect(await run(page,()=>S.entries.map(e=>[e.rid,e.recurOn,e.date]))).toEqual(await run(page,()=>[
     [S.recur[0].id,'2026-12-01','2026-12-01'],[S.recur[0].id,'2026-12-06','2026-12-01']
@@ -140,6 +141,7 @@ test('оплата в другой валюте привязана к своей
   });
   const button = d => page.locator('[data-a=toggle][data-id="fx~r~'+d+'"]');
   await button('2026-12-01').click();
+  await page.getByRole('button',{name:'Записать новую оплату'}).click();
   await expect(page.locator('#ov .sheet')).toBeVisible();
   await page.locator('#ov .sheet form button[type=submit]').first().click();
   expect(await run(page,()=>[S.entries.length,S.entries[0].rid,S.entries[0].recurOn,S.entries[0].oc,S.entries[0].oa]))
@@ -158,7 +160,8 @@ test('пропуск последнего месяца не закрывает �
   await previous.locator('[data-a=markSkip][data-id="r~r~2026-11-21"]').click();
   await expect(previous.locator('[data-a=markSkip][data-id="r~r~2026-11-26"]')).toBeVisible();
   await previous.locator('[data-a=toggle][data-id="r~r~2026-11-26"]').click();
-  await page.locator('.dlg[role=dialog]').getByRole('button',{name:'Записать'}).click();
+  await page.getByRole('button',{name:'Записать новую оплату'}).click();
+  await page.locator('#ov .sheet form button[type=submit]').click();
   await expect(previous).toHaveCount(0);
   // Касса = сегодня (T=2026-12-01); срок остаётся в recurOn.
   expect(await run(page,()=>[S.entries[0].date, S.entries[0].recurOn,S.markSkip[0]]))
@@ -175,7 +178,8 @@ test('отмена отметки точной даты отвязывает с�
   });
   const button = page.locator('[data-a=toggle][data-id="r~r~2026-12-01"]');
   await button.click();
-  await page.locator('.dlg[role=dialog]').getByRole('button',{name:'Привязать её'}).click();
+  await page.getByRole('button',{name:'Выбрать из истории'}).click();
+  await page.locator('#ov .sheet').getByRole('button',{name:/Трата из выписки/}).click();
   expect(await run(page,()=>[S.entries.length,S.entries[0].rid,S.entries[0].recurOn]))
     .toEqual([1,'r','2026-12-01']);
   await page.locator('[data-a=fold][data-v=planBillsMarked]').click();

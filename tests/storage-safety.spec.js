@@ -535,6 +535,8 @@ test.describe('P2 quota', () => {
     const payBtn = page.locator('[data-a=toggle][data-k=r]').first();
     if (await payBtn.count()) {
       await payBtn.click();
+      const neu = page.getByRole('button', { name: 'Записать новую оплату' });
+      if (await neu.count()) await neu.click();
       if (await page.locator('#fm').count()) {
         await page.locator('#fm button[type=submit]').click();
         await page.waitForTimeout(150);

@@ -114,9 +114,10 @@ test('«К оплате»: компактные даты слева, проср�
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   await expect(late.getByRole('button',{name:'Не было',exact:true})).toBeVisible();
   await today.getByRole('button',{name:'Оплачено',exact:true}).click();
-  const confirm=page.locator('.dlg[role=dialog]');
+  const confirm=page.locator('#ov .sheet');
   await expect(confirm).toContainText('Платёж на сегодня');
-  await confirm.getByRole('button',{name:'Записать'}).click();
+  await confirm.getByRole('button',{name:'Записать новую оплату'}).click();
+  await page.locator('#ov .sheet form button[type=submit]').click();
   expect(await run(page,()=>S.entries.filter(e=>e.rid==='today').map(e=>[e.date,e.amt]))).toEqual([['2026-12-09',501]]);
   await distant.getByRole('button',{name:/Двухгодичная подписка/}).click();
   await expect(sheet(page).locator('#p_repeat_first')).toHaveValue('2028-02-28');

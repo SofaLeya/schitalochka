@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { seed, go, pageOverflowX, sheetOverflowX } = require('./helpers/ui-audit');
+const { clickPlanMoreLink } = require('./helpers/plan-more');
 
 async function standardWallet(page) {
   await seed(page, () => {
@@ -206,13 +207,10 @@ test('новая навигация открывает план, анализ и
     expect(await pageOverflowX(page), name).toBe(false);
     await page.getByRole('button', { name: 'Назад к плану' }).click();
   }
-  const more = page.locator('details.plan-more');
-  await more.locator('summary').click();
   for (const name of ['Дневной бюджет', 'Отпуска']) {
-    await page.getByRole('button', { name, exact: true }).click();
+    await clickPlanMoreLink(page, name);
     expect(await pageOverflowX(page), name).toBe(false);
     await page.getByRole('button', { name: 'Назад к плану' }).click();
-    await more.locator('summary').click();
   }
   await page.locator('#tabs [data-v=an]').click();
   await page.getByRole('button', { name: 'Категории', exact: true }).click();

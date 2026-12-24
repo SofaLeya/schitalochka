@@ -527,10 +527,16 @@ for(const width of [320,390]){
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(card.getByText('Даже при нулевом дневном лимите', {exact:false})).toBeVisible();
     await expect(card.getByText('Уточни поступления (1)', {exact:false})).toBeVisible();
+    const cardRubles=await card.evaluate(el=>el.textContent.match(/\d[^\S\r\n]₽/g)||[]);
+    expect(cardRubles.length).toBeGreaterThan(0);
+    expect(cardRubles.every(value=>value.endsWith('\u00a0₽'))).toBeTruthy();
     await expect(card.getByRole('button',{name:'Применить лимит'})).toHaveCount(0);
     await card.getByRole('button',{name:'Как посчитано'}).click();
     const dialog=page.getByRole('dialog');
     await expect(dialog.locator('details')).toHaveCount(0);
+    const amounts=await dialog.locator('.cash-gap-explain-amount').allTextContents();
+    expect(amounts).toHaveLength(4);
+    expect(amounts.every(value=>value.endsWith('\u00a0₽'))).toBeTruthy();
     expect(f.walk.endBal).toBeLessThan(0);
     await expect(dialog.locator('.cash-gap-explain-block').filter({hasText:'Не хватит'}).locator('.cash-gap-explain-value > span')).toHaveText('= −');
     await expect(dialog).not.toContainText('Даже если в конце плюс');

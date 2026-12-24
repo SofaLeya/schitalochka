@@ -1299,14 +1299,14 @@ test('страховка: если приложение упало при зап
   await expect(page.locator('#rsDl')).toBeVisible();
 });
 
-test('итоги года в конце декабря и итог недели в воскресенье вечером', async ({ page }) => {
+test('итоги завершённого года и затем итог недели в воскресенье вечером', async ({ page }) => {
   const errs = [];
-  await page.clock.install({ time: new Date('2026-12-27T19:00:00') });
+  await page.clock.install({ time: new Date('2027-01-03T19:00:00') });
   await start(page, errs);
   await page.evaluate(() => {
     const d = JSON.parse(localStorage.getItem('podkopka-v1'));
     const iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
-    for (let i = 1; i <= 60; i++) { const x = new Date(2026, 11, 27); x.setDate(x.getDate() - i); d.entries.push({ id: 'z' + i, type: 'e', amt: 300 + i, cat: 'cafe', note: 'Ужин', date: iso(x), acc: '' }); }
+    for (let i = 1; i <= 60; i++) { const x = new Date(2027, 0, 3); x.setDate(x.getDate() - i); d.entries.push({ id: 'z' + i, type: 'e', amt: 300 + i, cat: 'cafe', note: 'Ужин', date: iso(x), acc: '' }); }
     d.unameAsked = 1; localStorage.setItem('podkopka-v1', JSON.stringify(d));
   });
   await page.reload();

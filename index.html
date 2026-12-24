@@ -1423,6 +1423,14 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .cash-gap-ok{font-weight:700}
 .cash-gap-short{color:var(--warn);font-weight:700}
 .cash-gap .btn{width:100%;min-height:48px}
+.cash-gap-explain{display:grid;gap:12px;min-width:0}
+.cash-gap-explain p{margin:0;overflow-wrap:anywhere}
+.cash-gap-explain-block{min-width:0;gap:8px}
+.cash-gap-explain-amount{font-size:22px;overflow-wrap:anywhere}
+.cash-gap-explain-row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-top:1px solid var(--line);padding-top:6px;min-width:0}
+.cash-gap-explain-row span{min-width:0;overflow-wrap:anywhere}
+.cash-gap-explain-row small{display:block;color:var(--muted)}
+.cash-gap-explain-row b{flex:none}
 .plan-more{border-radius:14px;background:var(--surface);border:1px solid var(--line);padding:0 12px}
 .plan-more>summary{display:flex;align-items:center;gap:10px;min-height:48px;cursor:pointer;list-style:none;font-weight:700}
 .plan-more>summary::-webkit-details-marker{display:none}
@@ -5210,27 +5218,52 @@ function cashGapCardHtml(){
   if(w.fxGap)return '<section class="card cash-gap" aria-label="Хватит ли денег"><h2>Хватит ли денег</h2><p class="fine">Прогноз на 60 дней пока нельзя посчитать: нет курса валюты. Остатки и план не меняю.</p></section>';
   var body='';
   if(!f.gap){
-    body='<p class="cash-gap-ok">До '+esc(dlabel(w.end))+' свободных денег хватит при плане '+money(cashGapLimitAt(T))+' в день.</p>'+
-      '<p class="fine">Считаю повседневные траты по '+money(cashGapOrdinaryLimit())+' в день. Проверяю остаток на каждую дату, не только на конец месяца. Уже пришедшие доходы и оплаченные платежи второй раз не считаю.</p>'+
-      (f.uncertain&&f.uncertain.length?'<p class="fine">Неясно, пришли ли: '+f.uncertain.map(function(x){return '«'+esc(x.name)+'» '+money(x.amt)+' · план '+esc(dlabel(x.date))}).join('; ')+'. Уточни дату прихода. Этот остаток в свободные деньги не включаю, уже полученную часть второй раз не считаю.</p>':'');
+    body='<p class="cash-gap-ok">До '+esc(dlabel(w.end))+' свободных денег хватит'+(f.uncertain&&f.uncertain.length?' без учёта неподтверждённых поступлений':'')+'.</p>';
   }else{
     body='<p class="cash-gap-short"><b>'+esc(dlabel(f.gapDate))+': не хватит '+money(w.firstNeed||f.need)+'</b></p>'+
-      (f.need>(w.firstNeed||0)+0.5?'<p class="fine">К '+esc(dlabel(w.minDate))+' недостача вырастет до '+money(f.need)+'.</p>':'')+
-      '<p class="fine">Почему: '+esc(cashGapWhyText(w))+'</p>'+
-      (f.uncertain&&f.uncertain.length?'<p class="fine">Неясно, пришли ли: '+f.uncertain.map(function(x){return '«'+esc(x.name)+'» '+money(x.amt)+' · план '+esc(dlabel(x.date))}).join('; ')+'. Уточни дату прихода. Этот остаток в свободные деньги не включаю, уже полученную часть второй раз не считаю.</p>':'')+
-      (f.reserve&&f.reserve.pay?'<p>До нехватки с выплаты '+esc(dlabel(f.reserve.pay.date))+' («'+esc(f.reserve.pay.name)+'») на жизнь остаётся '+money(f.reserve.left)+'.'+(f.reserveShort?' Резерва недостаточно: нужно '+money(f.need)+'.':' Оставь '+money(f.leave)+' на жизнь.')+'</p>':'<p>До первой нехватки нет выплаты, с которой можно оставить резерв. Более поздняя получка этот платёж уже не закроет.</p>');
-    if(f.rec)body+='<p>Временно снизь дневной лимит до <b>'+money(f.rec.limit)+' в день</b> с '+esc(dlabel(f.rec.from))+' по '+esc(dlabel(f.rec.until))+' включительно. Сейчас план месяца '+money(f.rec.ordinary)+' в день. Это отдельный способ закрыть разрыв: не складывай его с резервом с выплаты.</p>';
+      (f.need>(w.firstNeed||0)+0.5?'<p class="fine">К '+esc(dlabel(w.minDate))+' недостача вырастет до '+money(f.need)+'.</p>':'');
+    if(f.rec)body+='<p>Снизить лимит с '+money(f.rec.ordinary)+' до <b>'+money(f.rec.limit)+' в день</b> по '+esc(dlabel(f.rec.until))+' включительно.</p>';
     if(f.hard){
       body+='<p class="cash-gap-short">Даже при нулевом дневном лимите не хватит '+money(f.hard.deficit)+' '+esc(dlabel(f.hard.date))+'.</p>';
-      if(f.hard.saves.length)body+='<p>Можно перенести необязательные пополнения: '+f.hard.saves.slice(0,4).map(function(x){return '«'+esc(x.name)+'» '+money(x.amt)+' · '+esc(dlabel(x.date))}).join('; ')+'.</p>';
-      else body+='<p>Необязательных пополнений, которые можно перенести, в плане нет.</p>';
+      if(f.hard.saves.length)body+='<p class="fine">Можно перенести необязательные пополнения копилок.</p>';
     }
-    body+='<p class="fine">Это только прогноз. Приложение само ничего не списывает, не переводит и не меняет.</p>';
     if(f.rec&&!(f.temp&&+f.temp.v===f.rec.limit&&f.temp.until===f.rec.until))
-      body+='<button type="button" class="btn" data-a="cashGapApply">Применить временный лимит</button>';
+      body+='<button type="button" class="btn" data-a="cashGapApply">Применить лимит</button>';
   }
-  if(f.temp)body+='<p class="fine">Сейчас действует временный лимит '+money(f.temp.v)+' в день до '+esc(dlabel(f.temp.until))+'. После этой даты вернётся обычный план.</p>';
+  if(f.uncertain&&f.uncertain.length)body+='<p class="cash-gap-short">Уточни поступления ('+f.uncertain.length+'): они не учтены в прогнозе.</p>';
+  if(f.temp)body+='<p class="fine">Сейчас действует временный лимит '+money(f.temp.v)+' в день до '+esc(dlabel(f.temp.until))+' включительно. Затем вернётся обычный план.</p>';
+  body+='<button type="button" class="btn ghost" data-a="cashGapExplain">Как посчитано</button>';
   return '<section class="card cash-gap" aria-label="Хватит ли денег"><div class="row plan-section-head">'+MagI('prediction')+'<h2 class="grow">Хватит ли денег</h2></div>'+body+'</section>';
+}
+function cashGapExplainSheet(){
+  var f=cashGapForecast(),w=f.walk,uncertain=f.uncertain||[];
+  if(w.fxGap){toast('Для прогноза нужен курс валюты',true);return}
+  var ev=(w.events||[]).filter(function(e){return e&&e.date>=T&&e.date<=w.end});
+  function block(icon,title,amount,content){return '<section class="note info cash-gap-explain-block"><div class="row"><span aria-hidden="true">'+icon+'</span><b class="grow">'+title+'</b></div>'+(amount!==null?'<strong class="cash-gap-explain-amount">'+money(amount)+'</strong>':'')+content+'</section>'}
+  function rows(list){return list.slice(0,4).map(function(e){return '<div class="cash-gap-explain-row"><span>'+esc(e.name)+'<small>'+esc(dlabel(e.date))+'</small></span><b>'+money(e.amt)+'</b></div>'}).join('')+(list.length>4?'<p class="fine">И ещё '+(list.length-4)+' событий — учтены в сумме выше.</p>':'')}
+  var ins=ev.filter(function(e){return e.kind==='in'&&!e.uncertain&&+e.amt>0});
+  var inc=ins.reduce(function(sum,e){return sum+(+e.amt||0)},0);
+  var outs=ev.filter(function(e){return e.kind==='out'&&!cashGapUncertainHold(e,uncertain)&&cashGapLiveOut(e)>0});
+  var bills=outs.filter(function(e){return !e.rule&&!e.carry});
+  var saves=outs.filter(function(e){return e.rule||e.carry});
+  var totalOut=w.start+inc-w.endBal;
+  var help=f.gap?'<p>Первая нехватка: <b>'+esc(dlabel(f.gapDate))+' · '+money(w.firstNeed||f.need)+'</b>.</p>'+
+    (f.need>(w.firstNeed||0)+0.5?'<p>Самая большая нехватка: <b>'+esc(dlabel(w.minDate))+' · '+money(f.need)+'</b>.</p>':'')+
+    (f.rec?'<p>Трать не больше '+money(f.rec.limit)+' в день с '+esc(dlabel(f.rec.from))+' по '+esc(dlabel(f.rec.until))+' включительно.</p>':'')+
+    (f.hard?'<p>Даже без повседневных трат не хватит '+money(f.hard.deficit)+' '+esc(dlabel(f.hard.date))+'.</p>':'')+
+    (f.hard&&f.hard.saves.length?'<p>Можно перенести необязательные пополнения копилок.</p>'+rows(f.hard.saves):'')+
+    (f.reserve&&f.reserve.pay?'<p>С выплаты '+esc(dlabel(f.reserve.pay.date))+' на жизнь остаётся '+money(f.reserve.left)+'. '+(f.reserveShort?'Резерва недостаточно.':'Можно оставить '+money(f.leave)+' на жизнь.')+'</p>':'<p>До первой нехватки нет выплаты, с которой можно оставить резерв.</p>')+
+    (f.rec?'<p class="fine">Резерв и снижение лимита — два варианта одной экономии. Не складывай их.</p>':''):'<p>Прогноз проверил каждый день. Денег хватит до '+esc(dlabel(w.end))+(uncertain.length?' даже без неподтверждённых поступлений':'')+'.</p>';
+  sh={id:'cash-gap-explain'};
+  openSheet('<h3>Как посчитано</h3><div class="cash-gap-explain"><p class="fine">С '+esc(dlabel(T))+' по '+esc(dlabel(w.end))+' включительно. Смотрим, сколько есть, что придёт и что нужно потратить.</p>'+
+    block('💰','Есть сейчас',w.start,'<p class="fine">Свободные деньги на жизнь, без уже отложенного в копилки.</p>')+
+    block('📥','Придёт',inc,'<p class="fine">Ожидаемые деньги, без уже полученных и неподтверждённых сумм.</p>'+rows(ins))+
+    block('📤','Уйдёт',totalOut,'<p>На платежи, копилки и повседневные траты. Обычный план — '+money(cashGapOrdinaryLimit())+' в день.</p>'+
+      (f.temp?'<p>Временный лимит: '+money(f.temp.v)+' в день по '+esc(dlabel(f.temp.until))+' включительно.</p>':'')+
+      '<p class="fine">В сумме также учтены повседневные расходы и выплаты, целиком предназначенные для копилок.</p>'+(bills.length?'<p><b>Платежи</b></p>'+rows(bills):'')+(saves.length?'<p><b>Копилки</b></p>'+rows(saves):''))+
+    (uncertain.length?block('❔','Уточни поступления',null,'<p>Неясно, пришли ли деньги. Уточни дату прихода: эти суммы пока не включены в прогноз.</p>'+rows(uncertain)):'')+
+    block('🚦',f.gap?'Когда не хватит':'Хватит денег',null,help)+
+    '<p class="fine">Это только прогноз. Приложение само ничего не списывает, не переводит и не меняет.</p></div><button type="button" class="btn ghost" data-a="close">Закрыть</button>');
 }
 function cashGapApplyAsk(){
   var f=cashGapForecast();
@@ -13980,6 +14013,7 @@ document.addEventListener('click',function(ev){
   else if(a==='curOpen'){sh={cur:true};curSheet()}
   else if(a==='rtNow'){rtFetch(true)}
   else if(a==='curSave'){var mr={};document.querySelectorAll('#ov [data-mr]').forEach(function(e){var v=num(e.value);if(v>0)mr[e.getAttribute('data-mr')]=v});S.mrate=mr;save();closeSheet();render();toast('Курс сохранён')}
+  else if(a==='cashGapExplain'){cashGapExplainSheet()}
   else if(a==='cashGapApply'){cashGapApplyAsk()}
   else if(a==='planOpen'){sh={dpl:true};dayPlanSheet()}
   else if(a==='planLater'){S.planAsked=1;save();render()}

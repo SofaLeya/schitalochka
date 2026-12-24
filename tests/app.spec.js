@@ -885,7 +885,7 @@ test('история: трата с другой карты подписана, 
   expect(errs).toEqual([]);
 });
 
-test('карты в "Чем оплачено" выше копилок; своей категории можно выбрать картинку', async ({ page }) => {
+test('счета в "Чем оплачено" по алфавиту; своей категории можно выбрать картинку', async ({ page }) => {
   const errs = [];
   await start(page, errs);
   await page.evaluate(() => {
@@ -898,7 +898,7 @@ test('карты в "Чем оплачено" выше копилок; свое�
   await page.reload();
   await page.click('.tabs .plus');
   const names = await page.locator('#f_acc option').allTextContents();
-  expect(names.findIndex(t => t.startsWith('ОТП'))).toBeLessThan(names.findIndex(t => t.startsWith('Копилка А')));
+  expect(names.findIndex(t => t.startsWith('Копилка А'))).toBeLessThan(names.findIndex(t => t.startsWith('ОТП')));
   await page.click('[data-a=close]');
   await page.click('[data-a=settings]');
   await page.locator('.ux-settings[data-v=categories]').click();
@@ -1087,7 +1087,7 @@ test('копилки: мешочек по умолчанию и своя кар�
   expect(errs).toEqual([]);
 });
 
-test('перевод: сначала карты, потом копилки, долги подписаны', async ({ page }) => {
+test('перевод: счета по алфавиту, долги подписаны', async ({ page }) => {
   const errs = [];
   await start(page, errs);
   await page.evaluate(() => {
@@ -1103,8 +1103,10 @@ test('перевод: сначала карты, потом копилки, до
   const t = await page.locator('#f_to option').allTextContents();
   const iCard = t.findIndex(x => x.includes('💳 ОТП')), iSave = t.findIndex(x => x.includes('Отпуск')), iDebt = t.findIndex(x => x.includes('ОТП (долг)'));
   expect(iCard).toBeGreaterThan(-1);
+  expect(iSave).toBeGreaterThan(-1);
+  expect(iDebt).toBeGreaterThan(-1);
+  expect(iDebt).toBeLessThan(iCard);
   expect(iCard).toBeLessThan(iSave);
-  expect(iSave).toBeLessThan(iDebt);
   expect(errs).toEqual([]);
 });
 

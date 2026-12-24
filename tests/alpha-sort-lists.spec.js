@@ -187,8 +187,13 @@ test('доп. счета: доступные раньше недоступных
   await page.fill('#f_note', 'Крупная покупка');
   const more = page.locator('#f_funding [data-a=fundingOpen]');
   await expect(more).toBeVisible();
-  await more.click();
   const rows = page.locator('#f_funding_choices .funding-row');
+  await expect.poll(async () => {
+    if (await rows.count()) return true;
+    const btn = page.locator('#f_funding [data-a=fundingOpen]');
+    if (await btn.isVisible() && (await btn.getAttribute('aria-expanded')) !== 'true') await btn.click();
+    return (await rows.count()) > 0;
+  }, { timeout: 10000 }).toBe(true);
   await expect(rows.first()).toBeVisible();
   const names = await rows.evaluateAll(btns => btns.map(b => ({
     name: b.querySelector('span').textContent,

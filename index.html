@@ -561,8 +561,12 @@ html.bigtext{zoom:1.14}
 .dlg{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px 16px}
 .dlg .box{background:var(--surface);color:var(--ink);width:100%;max-width:380px;border-radius:20px;padding:20px 18px 14px;display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .dlg .msg{font-size:15px;line-height:1.4;white-space:pre-line;overflow-wrap:anywhere;max-height:60vh;overflow:auto}
-.dlg input{width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface2);color:var(--ink);font-size:16px;outline:none}
-.dlg input:focus{border-color:var(--accent)}
+.dlg input,.dlg select{width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface2);color:var(--ink);font-size:16px;outline:none}
+.dlg input:focus,.dlg select:focus{border-color:var(--accent)}
+.dlg .po-inc-fields{display:grid;gap:8px;margin:10px 0 0}
+.dlg .po-inc-fields label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.dlg .po-inc-link{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.35}
+.dlg .po-inc-link input{width:auto;margin-top:3px}
 .dlg .acts{display:flex;justify-content:flex-end;gap:8px}
 .dlg .acts button{padding:11px 16px;border-radius:12px;font-weight:700}
 .dlg .acts .no{color:var(--muted)}
@@ -3067,6 +3071,153 @@ function payoutContext(day,ym,occKey){
   var tgt=resolveCarryToTarget(pref,date,{excludeOcc:key||prefKey});
   return {day:+day,ym:ym,date:date,row:row,rows:rows,sourceId:sourceId,occKey:key,prefKey:prefKey,pref:pref,carryTarget:tgt};
 }
+function payoutSheetIncomeRows(day,ym,occKey){
+  var rows=payoutIncomes(+day,ym,occKey||null);
+  if(!rows.length)rows=payoutIncomes(+day,ym,null);
+  return rows;
+}
+function payoutIncomeUnmarkedRows(day,ym,occKey){
+  return payoutSheetIncomeRows(day,ym,occKey).filter(function(r){
+    var period=r.sourceYM||ym;
+    return !incomeOccurrenceClosed(r,period)&&!incomeReceived(r,period).length;
+  });
+}
+function payoutIncomeDefaultAcc(row){
+  var own=sourceOwner(row&&row.id);
+  if(row&&row.acc&&accById(row.acc))return row.acc;
+  if(own&&own.source&&own.source.acc&&accById(own.source.acc))return own.source.acc;
+  if(typeof sh!=='undefined'&&sh&&sh.from&&accById(sh.from))return sh.from;
+  return defAcc();
+}
+function payoutIncomeCands(row,period,ym){
+  var expected=incomeBaseExpected(row,period);if(!Number.isFinite(expected))expected=0;
+  var lost=function(e){return !e.iid||!incomeKnown(e.iid,e.date.slice(0,7))};
+  var cands=S.entries.filter(function(e){
+    if(e.demo||e.rule||e.type!=='i'||e.skip)return false;
+    var sameYm=e.date.slice(0,7)===ym,sched=row.scheduled&&e.date===row.scheduled;
+    if(!(sameYm||sched||e.date===T))return false;
+    return e.cat!=='refund'&&lost(e)&&Math.abs(e.amt-expected)<=Math.max(1,expected*0.3);
+  });
+  cands.sort(function(a,b){var da=Math.abs(a.amt-expected)-Math.abs(b.amt-expected);return da||Math.abs(diffDays(a.date,row.scheduled||itemDate('i',row,ym)))-Math.abs(diffDays(b.date,row.scheduled||itemDate('i',row,ym)))});
+  return cands;
+}
+function payoutIncomeAccOpts(sel){
+  return activeAccounts().filter(function(a){return isLive(a)||a.id===sel}).map(function(a){
+    return '<option value="'+esc(a.id)+'"'+(a.id===sel?' selected':'')+'>'+esc(accName(a))+'</option>';
+  }).join('');
+}
+function payoutSnapEntries(){return JSON.stringify({entries:S.entries,carry:S.carry||[],ruleZero:S.ruleZero||{},payoutPrefs:S.payoutPrefs||{}})}
+function payoutRestoreSnap(raw){
+  try{var o=JSON.parse(raw);S.entries=o.entries;S.carry=o.carry;S.ruleZero=o.ruleZero;S.payoutPrefs=o.payoutPrefs}catch(e){}
+}
+function payoutIncomeApply(row,period,spec){
+  spec=spec||{};
+  if(incomeReceived(row,period).length)return {ok:true,existed:true};
+  if(spec.linkId){
+    var c=S.entries.filter(function(e){return e.id===spec.linkId})[0];
+    if(!c||c.iid||c.type!=='i')return {ok:false};
+    c.iid=row.id;c.payYm=period;entryTouch(c);
+    return {ok:true,linked:true,acc:accOf(c),amt:c.amt};
+  }
+  var amt=Math.round((+spec.amt||0)*100)/100;if(!(amt>0))return {ok:false};
+  var date=/^\d{4}-\d\d-\d\d$/.test(spec.date||'')?spec.date:T;
+  var acc=spec.acc&&accById(spec.acc)?spec.acc:payoutIncomeDefaultAcc(row);
+  var own=sourceOwner(row.id),side=row.sourceOccurrence&&own&&own.source&&own.source.kind!=='tk';
+  var en={id:uid(),type:'i',amt:amt,cat:side?'side':'salary',date:date,note:spec.nobal?((row.name||'Выплата')+' · уже в балансе'):(row.name||'Выплата'),cls:'',acc:acc,iid:row.id,payYm:period};
+  if(spec.nobal){en.nobal=true;en.inBal=true}
+  entryTouch(en);S.entries.push(en);
+  return {ok:true,added:en,acc:acc,amt:amt};
+}
+function payoutIncomeApplyAll(rows,ym,specs){
+  var used={};
+  for(var i=0;i<rows.length;i++){
+    var row=rows[i],period=row.sourceYM||ym,spec=specs[i]||{};
+    if(spec.linkId){if(used[spec.linkId])return false;used[spec.linkId]=1}
+    if(!payoutIncomeApply(row,period,spec).ok)return false;
+  }
+  return true;
+}
+function payoutIncomeHeldClose(day,ym,occKey,specs){
+  var rows=payoutIncomeUnmarkedRows(day,ym,occKey);
+  if(!rows.length)return {ok:true,existed:true};
+  if(!payoutIncomeApplyAll(rows,ym,specs.map(function(s){return Object.assign({},s,{nobal:true})})))return {ok:false};
+  return {ok:true};
+}
+function nobalHistTag(x){return x&&x.inBal?' · уже в балансе':x&&x.nobal?' · не с моих счетов':''}
+function payoutIncomeWarnHtml(day,ym,occKey,edit){
+  var unmarked=payoutIncomeUnmarkedRows(day,ym,occKey);
+  if(!unmarked.length)return '';
+  if(!edit)return '<p class="fine">Поступление ещё не отмечено. Просмотр не записывает доход.</p>';
+  var hasCand=unmarked.some(function(r){return payoutIncomeCands(r,r.sourceYM||ym,ym).length});
+  return '<div class="note warn" id="po_inc_warn" role="status"><b>Раскладка есть, поступление не отмечено</b>'+
+    '<span class="fine">Деньги сами не добавим. Можно привязать запись из истории, записать приход или отметить, что сумма уже в балансе. Переводы раскладки не трогаем.</span>'+
+    '<div class="btns" style="margin-top:8px;flex-wrap:wrap">'+
+    (hasCand?'<button type="button" class="btn sm" data-a="poIncLink">Привязать из истории</button>':'')+
+    '<button type="button" class="btn sm ghost" data-a="poIncRecord">Записать приход</button>'+
+    '<button type="button" class="btn sm ghost" data-a="poIncHeld">Уже учтена в балансе</button></div></div>';
+}
+function poIncomeDlg(rows,ym,mode){
+  return new Promise(function(res){
+    if(document.querySelector('.dlg.po-inc-dlg')){res(null);return}
+    var held=mode==='held',record=mode==='record'||mode==='arrive';
+    var title=held?'Уже учтена в балансе':mode==='link'?'Привязать поступление из истории':'Деньги уже пришли?';
+    var intro=held
+      ?'Сумма уже сидит в остатке счёта, повторно не зачисляем. В историю попадёт приход, выплаты и переводы останутся как есть. Закроем только эту выплату.'
+      :mode==='link'
+        ?'Найдена запись без привязки. Привяжем её к выплате без второго зачисления.'
+        :'Чтобы разложить выплату, сначала отметим фактический приход. Просмотр плана доход не записывает.';
+    var d=document.createElement('div');d.className='dlg po-inc-dlg';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');
+    var body=rows.map(function(r,i){
+      var period=r.sourceYM||ym,expected=incomeBaseExpected(r,period);if(!Number.isFinite(expected))expected=0;
+      var cand=payoutIncomeCands(r,period,ym)[0],acc=payoutIncomeDefaultAcc(r);
+      var amtDef=rows.length===1&&document.getElementById('po_inc')?String(document.getElementById('po_inc').value||expected):String(expected);
+      if(cand&&mode!=='held')amtDef=String(cand.amt);
+      return '<div class="po-inc-fields" data-i="'+i+'"><b>'+esc(r.name||'Выплата')+'</b>'+
+        (cand&&mode!=='held'?'<label class="po-inc-link"><input type="checkbox" class="pi_link"'+(mode==='link'||mode==='arrive'?' checked':'')+' data-id="'+esc(cand.id)+'"> В истории уже есть «'+esc(cand.note||'доход')+'» на '+esc(money(cand.amt))+' за '+esc(dlabel(cand.date))+'. Привязать без повторного зачисления</label>':'')+
+        '<label>Сумма, '+sym()+'<input class="pi_amt" inputmode="decimal" value="'+esc(amtDef)+'"></label>'+
+        '<label>Дата<input class="pi_date" type="date" value="'+esc(cand&&mode!=='held'?cand.date:T)+'"></label>'+
+        '<label>Счёт<select class="pi_acc">'+payoutIncomeAccOpts(cand&&mode!=='held'?accOf(cand):acc)+'</select></label></div>';
+    }).join('');
+    d.innerHTML='<div class="box"><div class="msg"><b></b><p class="fine"></p></div>'+body+
+      '<div class="acts"><button type="button" class="no"></button><button type="button" class="yes"></button></div></div>';
+    d.querySelector('.msg b').textContent=title;
+    d.querySelector('.msg .fine').textContent=intro;
+    d.querySelector('.no').textContent=mode==='arrive'?'Ещё не пришли':'Отмена';
+    d.querySelector('.yes').textContent=held?'Закрыть без зачисления':mode==='link'?'Привязать':'Пришло';
+    var done=function(v){document.removeEventListener('keydown',key,true);d.remove();res(v)};
+    var read=function(){
+      var specs=[],ok=true;
+      rows.forEach(function(r,i){
+        var box=d.querySelector('.po-inc-fields[data-i="'+i+'"]');if(!box){ok=false;return}
+        var link=box.querySelector('.pi_link');
+        if(link&&link.checked&&mode!=='held'){specs.push({linkId:link.dataset.id});return}
+        var amt=num(box.querySelector('.pi_amt').value),date=box.querySelector('.pi_date').value,acc=box.querySelector('.pi_acc').value;
+        if(!(amt>0)||!/^\d{4}-\d\d-\d\d$/.test(date||'')||!accById(acc)){ok=false;return}
+        specs.push({amt:amt,date:date,acc:acc,nobal:held});
+      });
+      return ok?specs:null;
+    };
+    var key=function(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null)}else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();var specs=read();if(specs)done(specs);else toast('Проверь сумму, дату и счёт',true)}};
+    d.querySelector('.yes').onclick=function(){var specs=read();if(!specs){toast('Проверь сумму, дату и счёт',true);return}done(specs)};
+    d.querySelector('.no').onclick=function(){done(null)};
+    d.addEventListener('click',function(e){if(e.target===d)done(null)});
+    d.addEventListener('touchstart',function(e){e.stopPropagation()},{passive:true});
+    document.addEventListener('keydown',key,true);document.body.appendChild(d);
+    setTimeout(function(){var inp=d.querySelector('.pi_amt');if(inp){inp.focus();inp.select()}},30);
+  });
+}
+function payoutAfterIncomeFrom(spec,row){
+  if(!spec)return;
+  var acc=spec.linkId?accOf(S.entries.filter(function(e){return e.id===spec.linkId})[0]||{}):spec.acc;
+  if(acc&&isLiveId(acc)&&typeof sh!=='undefined'&&sh)sh.from=acc;
+  var incEl=document.getElementById('po_inc');
+  if(incEl&&sh){
+    var got=0;payoutSheetIncomeRows(sh.day,sh.ym,sh.gateOcc||null).forEach(function(r){
+      incomeReceived(r,r.sourceYM||sh.ym).forEach(function(x){got+=+x.amt||0});
+    });
+    if(got>0){incEl.value=String(Math.round(got*100)/100);if(typeof poIncChanged==='function')poIncChanged()}
+  }
+}
 // Both the forecast and the posting sheet split surplus with the same weights and rounding.
 function payoutExtraShares(bases,extra){
   var total=bases.reduce(function(a,b){return a+b},0)||1,used=0;
@@ -3722,7 +3873,7 @@ function payoutSheet(day,ym,edit,occKey){
   }).filter(function(r){return r.done||r.amt>0});
   else rules=p.rules;
   if(!rules.length&&!cr.length&&!paidCarry.length&&!restExisting.length)return;
-  sh={id:'po',day:+day,ym:ym,date:ctx.date,edit:edit,allSave:pref.mode==='all',pref:pref,carryTo:tgt,occKey:ctx.occKey,prefKey:ctx.prefKey,sourceId:ctx.sourceId,from:p&&p.from};
+  sh={id:'po',day:+day,ym:ym,date:ctx.date,edit:edit,allSave:pref.mode==='all',pref:pref,carryTo:tgt,occKey:ctx.occKey,prefKey:ctx.prefKey,sourceId:ctx.sourceId,from:p&&p.from,gateOcc:occKey||null};
   var inc=poIncome(day,ym,ctx.occKey),pol=pref.shortfallPolicy||'carryNext';
   if(p&&p.from)inc.act=p.received;
   // baseAmt для невыполненных строк = текущая предлагаемая сумма (остаток), иначе ложный shortfall.
@@ -3743,7 +3894,7 @@ function payoutSheet(day,ym,edit,occKey){
     (sh.from?'<p class="fine">Из счёта «'+esc(accName(accById(sh.from)))+'»</p>':'')+'</div>'+
     '<div class="po-income"><label for="po_inc">Пришло, '+sym()+'<input id="po_inc" inputmode="decimal" value="'+inc.act+'" oninput="poIncChanged()"></label>'+
     '<div><span class="fine">Ожидалось</span><strong>'+esc(money(inc.plan))+'</strong></div></div>'+
-    (inc.plan&&!inc.marked?'<p class="fine">Поступление ещё не отмечено.</p>':'')+
+    payoutIncomeWarnHtml(day,ym,occKey||null,edit)+
     '<div class="po-dist"><div class="seg" role="group" aria-label="Режим этой выплаты">'+
     '<button type="button" id="po_mode_part" class="'+(sh.allSave?'':'on')+'" aria-pressed="'+!sh.allSave+'" onclick="poDistMode(\'part\')">По плану</button>'+
     '<button type="button" id="po_mode_all" class="'+(sh.allSave?'on':'')+'" aria-pressed="'+sh.allSave+'" onclick="poDistMode(\'all\')">Всё в копилки</button>'+
@@ -3858,7 +4009,7 @@ window.poReplanAllSave=function(){
   }
   poUpd();
 };
-window.poTick=function(ck){
+function poTickCommit(ck){
   var row=ck.parentNode,inp=row.querySelector('.po_in');
   if(ck.checked){
     var v=Math.round(poAmount(inp)*100)/100;
@@ -3904,6 +4055,27 @@ window.poTick=function(ck){
     save();render();toast('Отметка снята');
   }
   poUpd();
+}
+window.poTick=function(ck){
+  if(!ck.checked){poTickCommit(ck);return}
+  if(!(sh&&sh.day)){poTickCommit(ck);return}
+  var inp=ck.parentNode&&ck.parentNode.querySelector('.po_in');
+  if(!(Math.round(poAmount(inp)*100)/100>0)){ck.checked=false;toast('Сначала впиши сумму');return}
+  var unmarked=payoutIncomeUnmarkedRows(sh.day,sh.ym,sh.gateOcc||null);
+  if(!unmarked.length){poTickCommit(ck);return}
+  ck.checked=false;
+  if(sh.edit){toast('Сначала сверь поступление: деньги сами не добавим',true);return}
+  if(sh.poBusy)return;
+  sh.poBusy=true;
+  poIncomeDlg(unmarked,sh.ym,'arrive').then(function(specs){
+    sh.poBusy=false;
+    if(!specs)return;
+    var snap=payoutSnapEntries();
+    if(!payoutIncomeApplyAll(unmarked,sh.ym,specs)){payoutRestoreSnap(snap);toast('Не получилось отметить приход',true);return}
+    payoutAfterIncomeFrom(specs[0],unmarked[0]);
+    ck.checked=true;
+    poTickCommit(ck);
+  });
 };
 window.poFill=function(m){var dn=[].slice.call(document.querySelectorAll('.po_in[data-done]')),ins=[].slice.call(document.querySelectorAll('.po_in:not([data-done])')),inc=Math.max(0,(+String((document.getElementById('po_inc')||{}).value||'').replace(',','.')||0)-dn.reduce(function(a,e){return a+(+e.value||0)},0)),baseOf=poBase,tot=ins.reduce(function(a,e){return a+baseOf(e)},0),r10=function(v){return Math.floor(v/10)*10};
   /* «По плану» = базовые обязательства; излишек — только если режим all (poReplanAllSave) */
@@ -6834,7 +7006,7 @@ function multiExpenseRow(x,LK,refund){
     var a=accById(p.acc);return esc((a?accName(a):p.acc)+' '+fundingLabel(p));
   }).join(' · ');
   var note=esc(x.note||(x.cls?CLS[x.cls][0]:''))+grpTag(x)+(x.demo?' · пример':'')+
-    (x.skip?' · не в тратах':'')+(x.nobal?' · не с моих счетов':'')+(refund||'');
+    (x.skip?' · не в тратах':'')+nobalHistTag(x)+(refund||'');
   return '<button class="row multi-expense" data-a="edit" data-id="'+x.id+'">'+cdot(c)+
     '<div class="grow"><div class="expense-head"><span class="t">'+esc(c.name)+'</span><span class="expense-total">Всего '+esc(expenseTotalLabel(x))+'</span></div>'+
     (note?'<div class="s">'+note+'</div>':'')+'<div class="s expense-sources">'+sources+'</div>'+
@@ -6845,7 +7017,7 @@ function entryRow(x,LK){
   if(x.type==='e'&&x.funding&&x.funding.length>1)return multiExpenseRow(x,LK||refLinks());
   var c=CMAP[x.cat]||CMAP.other,name=x.note||c.name;
   var acct=!x.nobal&&accOf(x)===defAcc()?accById(defAcc()):null;
-  return '<button class="row" data-a="edit" data-id="'+x.id+'">'+cdot(c)+'<div class="grow"><div class="t">'+esc(name)+'</div><div class="s">'+(x.note?esc(c.name):esc(x.type==='e'&&x.cls?CLS[x.cls][0]:''))+grpTag(x)+(acct?' · '+esc(accName(acct)):accTag(x))+(x.demo?' · пример':'')+(x.skip?' · не в тратах':'')+(x.nobal?' · не с моих счетов':'')+'</div></div><span class="amt '+(x.skip?'skip':x.type==='i'?'in':'out')+'">'+(x.type==='i'?'+':'−')+entMoney(x)+(x.oc&&x.oa>0&&x.oc!==baseCur()?'<span class="fine" style="display:block;text-align:right">≈ '+money(x.amt)+'</span>':'')+'</span></button>';
+  return '<button class="row" data-a="edit" data-id="'+x.id+'">'+cdot(c)+'<div class="grow"><div class="t">'+esc(name)+'</div><div class="s">'+(x.note?esc(c.name):esc(x.type==='e'&&x.cls?CLS[x.cls][0]:''))+grpTag(x)+(acct?' · '+esc(accName(acct)):accTag(x))+(x.demo?' · пример':'')+(x.skip?' · не в тратах':'')+nobalHistTag(x)+'</div></div><span class="amt '+(x.skip?'skip':x.type==='i'?'in':'out')+'">'+(x.type==='i'?'+':'−')+entMoney(x)+(x.oc&&x.oa>0&&x.oc!==baseCur()?'<span class="fine" style="display:block;text-align:right">≈ '+money(x.amt)+'</span>':'')+'</span></button>';
 }
 var hScope='',hq='',ha='',hc='',hacc='',hsk='',hfrom='',hto='',hMonths=2,hfo=false;
 function haN(v){return lc(v).toLocaleString('ru-RU').replace(/[\s\u202f]/g,' ')}
@@ -9207,7 +9379,8 @@ function rulesCard(part){
     smartDone[e.payKey].sum+=e.amt;smartDone[e.payKey].n++;
   });
   donePo=donePo.concat(Object.values(smartDone)).sort(function(a,b){return b.date.localeCompare(a.date)});
-  var doneRows=donePo.length?donePo.map(function(p){return '<div class="row" style="padding-block:6px"><div class="grow"><div class="t">Выплата '+dlabel(p.date)+'</div><div class="s">'+p.n+' '+plw(p.n,'копилка','копилки','копилок')+' · '+money(p.sum)+'</div></div><button class="btn sm ghost" data-a="editP" data-id="'+p.day+'" data-k="'+p.ym+'"'+(p.occ?' data-occ="'+esc(p.occ)+'"':'')+'>'+(part==='configured'?'Изменить эту выплату':'Изменить')+'</button></div>'}).join(''):'';
+  donePo.forEach(function(p){p.unmarked=payoutIncomeUnmarkedRows(p.day,p.ym,p.occ||null).length>0});
+  var doneRows=donePo.length?donePo.map(function(p){return '<div class="row" style="padding-block:6px"><div class="grow"><div class="t">Выплата '+dlabel(p.date)+'</div><div class="s">'+p.n+' '+plw(p.n,'копилка','копилки','копилок')+' · '+money(p.sum)+(p.unmarked?' · поступление не отмечено':'')+'</div></div><button class="btn sm ghost" data-a="editP" data-id="'+p.day+'" data-k="'+p.ym+'"'+(p.occ?' data-occ="'+esc(p.occ)+'"':'')+'>'+(part==='configured'?'Изменить эту выплату':'Изменить')+'</button></div>'}).join(''):'';
   var doneTitle='Разложено · '+donePo.length,doneTotal=money(donePo.reduce(function(a,p){return a+p.sum},0));
   var doneCard=doneRows?fcard('donePayouts','✅ '+doneTitle,null,doneTotal,doneRows):'';
   if(part==='pend'||part==='configured'){
@@ -12861,6 +13034,101 @@ function newDraft(type){return {type:type||'e',amt:'',cat:'',acc:defAcc(),from:'
   document.addEventListener('pointerup',end);document.addEventListener('pointercancel',end);
 })();
 
+function poDoCommit(){
+  if(!(sh&&document.getElementById('po_short')&&document.getElementById('po_carry_to')))return false;
+  var pd0=sh.day,pym=sh.ym,pdate=sh.date,poShort=document.getElementById('po_short').value;
+  var cnt=0,nc=[],fromKey=sh.occKey||sh.prefKey,toSel=document.getElementById('po_carry_to');
+  var toKey=toSel.value,toDate=toSel.selectedOptions[0]&&toSel.selectedOptions[0].dataset.date||'';
+  var poModeVal=shortfallModeChoice({shortfallPolicy:poShort},toDate||(sh.carryTo&&sh.carryTo.date));
+  var carryOn=!sh.edit&&poModeVal==='carry'&&shortfallCreatesCarry(poShort);
+  if(carryOn&&!toKey&&sh.carryTo){toKey=sh.carryTo.key;toDate=sh.carryTo.date}
+  if(carryOn&&toKey){var live=resolveCarryTarget({toPayKey:toKey,from:pdate});if(live)toDate=live.date}
+  var bal0=balance();
+  /* R2-1: проверка свободных ДО любых мутаций entries/ruleZero/carry */
+  if(poModeVal==='free'){var need0=0;document.querySelectorAll('.po_in:not([data-done])').forEach(function(e){need0+=Math.round((+String(e.value).replace(',','.')||0)*100)/100});var incV0=+String((document.getElementById('po_inc')||{}).value||'').replace(',','.')||0;if(need0>incV0+bal0+0.5){toast('Не хватает свободных денег',true);return false}}
+  S.ruleZero=S.ruleZero||{};
+  document.querySelectorAll('.po_in').forEach(function(e){
+    if(e.dataset.done){cnt++;return}
+    var v=Math.round(poAmount(e)*100)/100,acc=e.dataset.acc,base=poBase(e);
+    var rr=S.rules.find(function(r){return r.id===e.dataset.rule});
+    var carry=(S.carry||[]).find(function(c){return c.id===e.dataset.carry});
+    if(v>0){
+      var tr={id:uid(),type:'t',amt:v,cat:'',date:pdate,payYm:pym,
+        note:rr?rr.name+' · по плану':potIsSmart(e.dataset.rule)?accName(accById(acc))+' · по плану':e.dataset.allsaveRest?'остаток сверх правил':'докинуто с прошлой выплаты',
+        cls:'',from:sh.from||defAcc(),to:acc,payKey:fromKey};
+      if(e.dataset.rule)tr.rule=e.dataset.rule;
+      if(e.dataset.allsaveRest)tr.allSaveRest=1;
+      if(carry)tr.carryRestore=Object.assign({},carry,{amt:v});
+      S.entries.push(tr);cnt++;
+    }else if(e.dataset.rule)S.ruleZero[e.dataset.rule+'|'+pym]=1;
+    if(carry){
+      var nextTo=carryOn&&toKey?{key:toKey,date:toDate||undefined}:sh.edit?undefined:null;
+      applyCarryPayment(carry.id,v,nextTo);
+    }else if(carryOn&&e.dataset.rule&&!potIsSmart(e.dataset.rule)&&base-v>0.5){
+      nc.push({id:'cr'+Date.now()+Math.random().toString(36).slice(2,6),acc:acc,amt:Math.round((base-v)*100)/100,
+        from:pdate,fromPayKey:fromKey,toPayKey:toKey||undefined,toDate:toDate||undefined,note:rr?rr.name:''});
+    }
+  });
+  S.carry=(S.carry||[]).concat(nc);
+  /* Режим этой выплаты — только в occ prefs; day/src не трогаем. Отмена окна сюда не доходит.
+     Если в UI был all, но фактически остался остаток на жизнь (руками / «Уложиться») — сохраняем part. */
+  var prefKey=sh.prefKey||sh.occKey||rulePayKey(pd0,pym);
+  if(prefKey){
+    var sumPaid=0;document.querySelectorAll('.po_in').forEach(function(e){sumPaid+=Math.round((+String(e.value).replace(',','.')||0)*100)/100});
+    var incPaid=+String((document.getElementById('po_inc')||{}).value||'').replace(',','.')||0;
+    var lifeLeft=incPaid-sumPaid>0.5;
+    var saveAll=!!sh.allSave&&!lifeLeft;
+    var modePatch={mode:saveAll?'all':'part'};
+    if(saveAll)modePatch.allRest=(sh.pref&&sh.pref.allRest)||'rules';
+    else modePatch.surplusPolicy='life';
+    setPayoutPref(occPrefKey(prefKey),modePatch);
+  }
+  if(!save()){render();return true}
+  closeSheet();render();toast('Разложено: '+cnt+' '+plw(cnt,'копилка','копилки','копилок')+(nc.length?' · докинуть потом '+money(nc.reduce(function(a,c){return a+c.amt},0)):''));
+  return true;
+}
+function poDoClick(){
+  if(!(sh&&sh.day))return;
+  if(sh.poBusy)return;
+  var unmarked=payoutIncomeUnmarkedRows(sh.day,sh.ym,sh.gateOcc||null);
+  if(unmarked.length){
+    if(sh.edit){toast('Сначала сверь поступление: деньги сами не добавим',true);return}
+    sh.poBusy=true;
+    poIncomeDlg(unmarked,sh.ym,'arrive').then(function(specs){
+      sh.poBusy=false;
+      if(!specs)return;
+      var snap=payoutSnapEntries();
+      if(!payoutIncomeApplyAll(unmarked,sh.ym,specs)){payoutRestoreSnap(snap);toast('Не получилось отметить приход',true);return}
+      payoutAfterIncomeFrom(specs[0],unmarked[0]);
+      if(!sh.edit){
+        var totals=poTotals(),pol=(document.getElementById('po_short')||{}).value||'carryNext';
+        if(totals.inc>0&&totals.inc<totals.sum)poFill(pol==='priority'?'order':pol==='free'||pol==='ask'?'plan':'fit');
+      }
+      if(!poDoCommit())payoutRestoreSnap(snap);
+    });
+    return;
+  }
+  poDoCommit();
+}
+function poIncReconcile(mode){
+  if(!(sh&&sh.id==='po'))return;
+  var unmarked=payoutIncomeUnmarkedRows(sh.day,sh.ym,sh.gateOcc||null);
+  if(!unmarked.length){toast('Поступление уже отмечено');return}
+  if(mode==='link'&&!unmarked.some(function(r){return payoutIncomeCands(r,r.sourceYM||sh.ym,sh.ym).length})){toast('В истории нет подходящей записи',true);return}
+  if(sh.poBusy)return;
+  sh.poBusy=true;
+  poIncomeDlg(unmarked,sh.ym,mode==='held'?'held':mode==='link'?'link':'record').then(function(specs){
+    sh.poBusy=false;
+    if(!specs)return;
+    var snap=payoutSnapEntries();
+    var ok=mode==='held'?payoutIncomeHeldClose(sh.day,sh.ym,sh.gateOcc||null,specs).ok:payoutIncomeApplyAll(unmarked,sh.ym,specs);
+    if(!ok){payoutRestoreSnap(snap);toast('Не получилось сверить поступление',true);return}
+    if(!save()){render();return}
+    var day=sh.day,ym=sh.ym,occ=sh.gateOcc,edit=!!sh.edit;
+    payoutSheet(day,ym,edit,occ);
+    toast(mode==='held'?'Выплата закрыта, баланс не меняли':mode==='link'?'Приход привязан без повторного зачисления':'Приход записан');
+  });
+}
 /* ---------- events ---------- */
 document.addEventListener('click',function(ev){
   if(ev.target.closest&&ev.target.closest('.drag')||(window._dragJustEnded&&Date.now()-window._dragJustEnded<350))return;
@@ -13273,56 +13541,10 @@ document.addEventListener('click',function(ev){
   }
   else if(a==='applyP'){payoutSheet(+id,k,false,b.dataset.occ||null)}
   else if(a==='editP'){payoutSheet(+id,k,true,b.dataset.occ||null)}
-  else if(a==='poDo'){
-    var pd0=sh.day,pym=sh.ym,pdate=sh.date,poShort=document.getElementById('po_short').value;
-    var cnt=0,nc=[],fromKey=sh.occKey||sh.prefKey,toSel=document.getElementById('po_carry_to');
-    var toKey=toSel.value,toDate=toSel.selectedOptions[0]&&toSel.selectedOptions[0].dataset.date||'';
-    var poModeVal=shortfallModeChoice({shortfallPolicy:poShort},toDate||(sh.carryTo&&sh.carryTo.date));
-    var carryOn=!sh.edit&&poModeVal==='carry'&&shortfallCreatesCarry(poShort);
-    if(carryOn&&!toKey&&sh.carryTo){toKey=sh.carryTo.key;toDate=sh.carryTo.date}
-    if(carryOn&&toKey){var live=resolveCarryTarget({toPayKey:toKey,from:pdate});if(live)toDate=live.date}
-    var bal0=balance();
-    /* R2-1: проверка свободных ДО любых мутаций entries/ruleZero/carry */
-    if(poModeVal==='free'){var need0=0;document.querySelectorAll('.po_in:not([data-done])').forEach(function(e){need0+=Math.round((+String(e.value).replace(',','.')||0)*100)/100});var incV0=+String((document.getElementById('po_inc')||{}).value||'').replace(',','.')||0;if(need0>incV0+bal0+0.5){toast('Не хватает свободных денег',true);return}}
-    S.ruleZero=S.ruleZero||{};
-    document.querySelectorAll('.po_in').forEach(function(e){
-      if(e.dataset.done){cnt++;return}
-      var v=Math.round(poAmount(e)*100)/100,acc=e.dataset.acc,base=poBase(e);
-      var rr=S.rules.find(function(r){return r.id===e.dataset.rule});
-      var carry=(S.carry||[]).find(function(c){return c.id===e.dataset.carry});
-      if(v>0){
-        var tr={id:uid(),type:'t',amt:v,cat:'',date:pdate,payYm:pym,
-          note:rr?rr.name+' · по плану':potIsSmart(e.dataset.rule)?accName(accById(acc))+' · по плану':e.dataset.allsaveRest?'остаток сверх правил':'докинуто с прошлой выплаты',
-          cls:'',from:sh.from||defAcc(),to:acc,payKey:fromKey};
-        if(e.dataset.rule)tr.rule=e.dataset.rule;
-        if(e.dataset.allsaveRest)tr.allSaveRest=1;
-        if(carry)tr.carryRestore=Object.assign({},carry,{amt:v});
-        S.entries.push(tr);cnt++;
-      }else if(e.dataset.rule)S.ruleZero[e.dataset.rule+'|'+pym]=1;
-      if(carry){
-        var nextTo=carryOn&&toKey?{key:toKey,date:toDate||undefined}:sh.edit?undefined:null;
-        applyCarryPayment(carry.id,v,nextTo);
-      }else if(carryOn&&e.dataset.rule&&!potIsSmart(e.dataset.rule)&&base-v>0.5){
-        nc.push({id:'cr'+Date.now()+Math.random().toString(36).slice(2,6),acc:acc,amt:Math.round((base-v)*100)/100,
-          from:pdate,fromPayKey:fromKey,toPayKey:toKey||undefined,toDate:toDate||undefined,note:rr?rr.name:''});
-      }
-    });
-    S.carry=(S.carry||[]).concat(nc);
-    /* Режим этой выплаты — только в occ prefs; day/src не трогаем. Отмена окна сюда не доходит.
-       Если в UI был all, но фактически остался остаток на жизнь (руками / «Уложиться») — сохраняем part. */
-    var prefKey=sh.prefKey||sh.occKey||rulePayKey(pd0,pym);
-    if(prefKey){
-      var sumPaid=0;document.querySelectorAll('.po_in').forEach(function(e){sumPaid+=Math.round((+String(e.value).replace(',','.')||0)*100)/100});
-      var incPaid=+String((document.getElementById('po_inc')||{}).value||'').replace(',','.')||0;
-      var lifeLeft=incPaid-sumPaid>0.5;
-      var saveAll=!!sh.allSave&&!lifeLeft;
-      var modePatch={mode:saveAll?'all':'part'};
-      if(saveAll)modePatch.allRest=(sh.pref&&sh.pref.allRest)||'rules';
-      else modePatch.surplusPolicy='life';
-      setPayoutPref(occPrefKey(prefKey),modePatch);
-    }
-    if(!save()){render();return}
-    closeSheet();render();toast('Разложено: '+cnt+' '+plw(cnt,'копилка','копилки','копилок')+(nc.length?' · докинуть потом '+money(nc.reduce(function(a,c){return a+c.amt},0)):''))}
+  else if(a==='poDo'){poDoClick()}
+  else if(a==='poIncLink'){poIncReconcile('link')}
+  else if(a==='poIncRecord'){poIncReconcile('record')}
+  else if(a==='poIncHeld'){poIncReconcile('held')}
   else if(a==='skipP'){S.skips.push(b.dataset.occ?'pot:'+b.dataset.occ:id+'|'+k);if(b.dataset.legacy)S.skips.push(id+'|'+k);save();render()}
   else if(a==='newRule'){if(!S.planFrom){S.planFrom=T}sh={ru:true,id:null,d:{name:'',amt:'',day:'',acc:(activeAccounts().filter(function(x){return x.type!=='main'})[0]||{}).id||''}};if(!activeAccounts().some(function(x){return x.type!=='main'})){sh=null;return}ruleSheet()}
   else if(a==='editRule'){var ru=S.rules.filter(function(x){return x.id===id})[0];if(ru){sh={ru:true,id:id,d:{name:ru.name,amt:ru.amt,day:ru.day,acc:ru.acc,after:ru.after||'',stop:!!ru.stop}};ruleSheet()}}

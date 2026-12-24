@@ -404,3 +404,157 @@ test('повторная запись прихода и раскладки ид�
   expect(r.tr).toBe(1);
   expect(r.bal).toBe(26500);
 });
+
+test('free: после записи прихода 500 при остатке 100 раскладка 900 отклоняется', async ({ page }) => {
+  const r = await probe(page, () => {
+    T = '2026-12-15'; S.demo = false; S.simple = false; S.planFrom = '2026-01-01';
+    S.accounts = [{ id: 'a1', name: 'Карта', type: 'main', start: 100 }, { id: 'k1', name: 'Копилка', type: 'save', start: 0 }];
+    S.incomes = [{ id: 'i1', name: 'Аванс', amt: 500, day: 15, acc: 'a1' }];
+    S.rules = [{ id: 'r1', name: 'Копилка', amt: 900, day: 15, acc: 'k1' }];
+    S.entries = []; S.ruleZero = {}; S.carry = []; S.skips = [];
+    const row = incomeRowsForPeriod('2026-12').find(x => x.id === 'i1');
+    payoutSheet(15, '2026-12');
+    payoutIncomeApplyAll([row], '2026-12', [{ amt: 500, date: T, acc: 'a1' }]);
+    payoutAfterIncomeFrom({ amt: 500, date: T, acc: 'a1' }, row);
+    document.querySelector('.po_in[data-rule=r1]').value = '900';
+    document.getElementById('po_short').value = 'free';
+    const before = JSON.stringify({ entries: S.entries, ruleZero: S.ruleZero });
+    const ok = poDoCommit();
+    return {
+      ok, same: before === JSON.stringify({ entries: S.entries, ruleZero: S.ruleZero }),
+      bal: balance(), poInc: document.getElementById('po_inc').value,
+      tr: S.entries.filter(e => e.type === 't').length
+    };
+  });
+  expect(r.ok).toBe(false);
+  expect(r.same).toBe(true);
+  expect(r.bal).toBe(600);
+  expect(r.poInc).toBe('500');
+  expect(r.tr).toBe(0);
+});
+
+test('free: привязка существующего дохода и nobal не раздувают доступные 600', async ({ page }) => {
+  const r = await probe(page, () => {
+    T = '2026-12-15'; S.demo = false; S.simple = false; S.planFrom = '2026-01-01';
+    S.accounts = [{ id: 'a1', name: 'Карта', type: 'main', start: 100 }, { id: 'k1', name: 'Копилка', type: 'save', start: 0 }];
+    S.incomes = [{ id: 'i1', name: 'Аванс', amt: 500, day: 15, acc: 'a1' }];
+    S.rules = [{ id: 'r1', name: 'Копилка', amt: 900, day: 15, acc: 'k1' }];
+    S.entries = [{ id: 'hist1', type: 'i', amt: 500, cat: 'salary', date: T, note: 'Аванс', acc: 'a1' }];
+    S.ruleZero = {}; S.carry = [];
+    const row = incomeRowsForPeriod('2026-12').find(x => x.id === 'i1');
+    payoutSheet(15, '2026-12');
+    payoutIncomeApplyAll([row], '2026-12', [{ linkId: 'hist1' }]);
+    payoutAfterIncomeFrom({ linkId: 'hist1' }, row);
+    document.querySelector('.po_in[data-rule=r1]').value = '900';
+    document.getElementById('po_short').value = 'free';
+    const linkedOk = poDoCommit();
+    const afterLink = { ok: linkedOk, bal: balance(), tr: S.entries.filter(e => e.type === 't').length, inc: S.entries.filter(e => e.type === 'i').length };
+
+    S.accounts = [{ id: 'a1', name: 'Карта', type: 'main', start: 600 }, { id: 'k1', name: 'Копилка', type: 'save', start: 0 }];
+    S.entries = []; S.ruleZero = {};
+    payoutIncomeHeldClose(15, '2026-12', null, [{ amt: 500, date: T, acc: 'a1' }]);
+    payoutSheet(15, '2026-12');
+    document.querySelector('.po_in[data-rule=r1]').value = '900';
+    document.getElementById('po_short').value = 'free';
+    const nobalOk = poDoCommit();
+    return {
+      afterLink,
+      nobal: { ok: nobalOk, bal: balance(), tr: S.entries.filter(e => e.type === 't').length, nobal: !!S.entries.find(e => e.type === 'i').nobal }
+    };
+  });
+  expect(r.afterLink).toEqual({ ok: false, bal: 600, tr: 0, inc: 1 });
+  expect(r.nobal).toEqual({ ok: false, bal: 600, tr: 0, nobal: true });
+});
+
+test('галочка «уже переведено» не списывает 900 при доступных 600', async ({ page }) => {
+  const r = await probe(page, () => {
+    T = '2026-12-15'; S.demo = false; S.simple = false; S.planFrom = '2026-01-01';
+    S.accounts = [{ id: 'a1', name: 'Карта', type: 'main', start: 100 }, { id: 'k1', name: 'Копилка', type: 'save', start: 0 }];
+    S.incomes = [{ id: 'i1', name: 'Аванс', amt: 500, day: 15, acc: 'a1' }];
+    S.rules = [{ id: 'r1', name: 'Копилка', amt: 900, day: 15, acc: 'k1' }];
+    S.entries = []; S.ruleZero = {}; S.carry = [];
+    const row = incomeRowsForPeriod('2026-12').find(x => x.id === 'i1');
+    payoutSheet(15, '2026-12');
+    payoutIncomeApplyAll([row], '2026-12', [{ amt: 500, date: T, acc: 'a1' }]);
+    payoutAfterIncomeFrom({ amt: 500, date: T, acc: 'a1' }, row);
+    const inp = document.querySelector('.po_in[data-rule=r1]');
+    inp.value = '900';
+    const ck = inp.parentNode.querySelector('.po_ck');
+    ck.checked = true;
+    const ok = poTickCommit(ck);
+    return { ok, checked: ck.checked, bal: balance(), tr: S.entries.filter(e => e.type === 't').length };
+  });
+  expect(r.ok).toBe(false);
+  expect(r.checked).toBe(false);
+  expect(r.bal).toBe(600);
+  expect(r.tr).toBe(0);
+});
+
+test('две выплаты на разные счета: подтверждаем только пришедшую, вторую не закрываем', async ({ page }) => {
+  await boot(page);
+  const { ym, day, date } = ymDay();
+  await patch(page, {
+    demo: false, simple: false, planFrom: ym + '-01', unameAsked: 1,
+    accounts: [
+      { id: 'cardA', name: 'Карта A', type: 'main', start: 50 },
+      { id: 'cardB', name: 'Карта B', type: 'other', live: true, start: 80 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ],
+    incomes: [
+      { id: 'jobA', name: 'Подработка', amt: 300, day, acc: 'cardA' },
+      { id: 'jobB', name: 'Зарплата', amt: 700, day, acc: 'cardB' }
+    ],
+    rules: [{ id: 'r1', name: 'Подушка', amt: 200, day, acc: 'pig' }],
+    entries: [], carry: [], skips: [], ruleZero: {}
+  });
+  await page.reload();
+  await openPayout(page);
+  await page.locator('[data-a=poDo]').click();
+  const dlg = page.locator('.dlg.po-inc-dlg');
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('.po-inc-fields')).toHaveCount(2);
+  await dlg.locator('.po-inc-fields').filter({ hasText: 'Подработка' }).locator('.pi_got').check();
+  await dlg.locator('button.yes').click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('#ov .sheet')).toBeHidden({ timeout: 5000 });
+  const st = await stored(page);
+  expect(st.entries.filter(e => e.type === 'i' && e.iid === 'jobA')).toHaveLength(1);
+  expect(st.entries.filter(e => e.type === 'i' && e.iid === 'jobB')).toHaveLength(0);
+  const tr = st.entries.filter(e => e.type === 't' && e.rule === 'r1');
+  expect(tr).toHaveLength(1);
+  expect(tr[0].from).toBe('cardA');
+  expect(liveBal(st)).toBe(50 + 80 + 300 - 200);
+});
+
+test('история на другом счёте не предлагается к автопривязке чужой выплаты', async ({ page }) => {
+  const r = await probe(page, () => {
+    T = '2026-11-25'; S.demo = false; S.simple = false; S.planFrom = '2026-01-01';
+    S.accounts = [
+      { id: 'cardA', name: 'Карта A', type: 'main', start: 50 },
+      { id: 'cardB', name: 'Карта B', type: 'other', live: true, start: 80 },
+      { id: 'pig', name: 'Подушка', type: 'save', start: 0 }
+    ];
+    S.incomes = [
+      { id: 'jobA', name: 'Подработка', amt: 500, day: 25, acc: 'cardA' },
+      { id: 'jobB', name: 'Зарплата', amt: 500, day: 25, acc: 'cardB' }
+    ];
+    S.rules = [{ id: 'r1', name: 'Подушка', amt: 200, day: 25, acc: 'pig' }];
+    S.entries = [{ id: 'histB', type: 'i', amt: 500, cat: 'salary', date: T, note: 'Зарплата на B', acc: 'cardB' }];
+    const rowA = incomeRows('2026-11').find(x => x.id === 'jobA');
+    const rowB = incomeRows('2026-11').find(x => x.id === 'jobB');
+    payoutSheet(25, '2026-11', false, payKey(rowA));
+    poDoClick();
+    const dlg = document.querySelector('.dlg.po-inc-dlg');
+    const link = dlg && dlg.querySelector('.pi_link');
+    return {
+      candsA: payoutIncomeCands(rowA, '2026-11', '2026-11').map(e => e.id),
+      candsB: payoutIncomeCands(rowB, '2026-11', '2026-11').map(e => e.id),
+      linkId: link && link.dataset.id,
+      dlgText: dlg ? dlg.innerText : ''
+    };
+  });
+  expect(r.candsA).toEqual([]);
+  expect(r.candsB).toEqual(['histB']);
+  expect(r.linkId).toBeFalsy();
+  expect(r.dlgText).not.toContain('Зарплата на B');
+});

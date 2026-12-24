@@ -99,7 +99,8 @@ test('зарплата 10 января пришла 30 декабря: разр�
   const expected=await page.evaluate(values=>values.map(v=>window.__CG.money(v)),[f.walk.start,inc,f.walk.start+inc-f.walk.endBal,Math.abs(f.walk.endBal)]);
   await expect(blocks.locator('.cash-gap-explain-amount')).toHaveText(expected);
   for(const name of ['Есть сейчас','Придёт','Уйдёт',f.walk.endBal<0?'Не хватит':'Останется']) await expect(blocks.getByText(name,{exact:true})).toBeVisible();
-  await expect(dialog).toContainText('деньги могут закончиться раньше');
+  if(f.walk.endBal>=0) await expect(dialog).toContainText('деньги могут закончиться раньше');
+  else await expect(dialog).not.toContainText('Даже если в конце плюс');
   await expect(dialog.locator('details')).toHaveCount(0);
   await expect(dialog).not.toContainText('Аренда');
   await expect(dialog).not.toContainText('Резерв и снижение лимита');
@@ -530,6 +531,9 @@ for(const width of [320,390]){
     await card.getByRole('button',{name:'Как посчитано'}).click();
     const dialog=page.getByRole('dialog');
     await expect(dialog.locator('details')).toHaveCount(0);
+    expect(f.walk.endBal).toBeLessThan(0);
+    await expect(dialog.locator('.cash-gap-explain-block').filter({hasText:'Не хватит'}).locator('.cash-gap-explain-value > span')).toHaveText('= −');
+    await expect(dialog).not.toContainText('Даже если в конце плюс');
     await expect(dialog.getByText('Не учтено 1 поступление',{exact:false})).toBeVisible();
     await expect(dialog).toContainText(await page.evaluate(()=>window.__CG.money(window.__CG.forecast().uncertain[0].amt)));
     await expect(dialog).not.toContainText('Подработка с очень длинным названием');

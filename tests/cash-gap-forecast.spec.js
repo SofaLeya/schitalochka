@@ -13,6 +13,7 @@ async function openApp(page, state, { width = 390, clock = '2026-12-30' } = {}) 
     if (!html.includes(MARKER)) throw new Error('marker missing');
     const probe = `window.__CG={
       forecast(){return cashGapForecast()},
+      endMoney(){return money(Math.abs(cashGapForecast().walk.endBal))},
       walk(){return cashGapWalk(null)},
       limit(){return dayLimit()},
       ordinary(){return cashGapOrdinaryLimit()},
@@ -93,6 +94,9 @@ test('зарплата 10 января пришла 30 декабря: разр�
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByRole('heading',{name:'Как посчитано'})).toBeVisible();
   for(const name of ['Есть сейчас','Придёт','Уйдёт','Когда не хватит']) await expect(dialog.getByText(name,{exact:true})).toBeVisible();
+  const endBlock=dialog.locator('.cash-gap-explain-block').filter({hasText:f.walk.endBal<0?'К концу периода не хватит':'К концу периода останется'});
+  await expect(endBlock.locator('.cash-gap-explain-amount')).toHaveText(await page.evaluate(()=>window.__CG.endMoney()));
+  await expect(endBlock).toContainText('деньги могут закончиться раньше');
   await expect(dialog.locator('details')).toHaveCount(0);
   await expect(dialog).toContainText('нет выплаты, с которой можно оставить резерв');
   await expect(dialog).toContainText('Аренда');

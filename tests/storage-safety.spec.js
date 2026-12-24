@@ -47,8 +47,15 @@ function run(page, fn) {
   });
 }
 
+async function freezeClock(page, clock) {
+  if (!clock) return;
+  const [y, m, d] = clock.split('-').map(Number);
+  await page.clock.setFixedTime(new Date(y, m - 1, d, 12, 0, 0));
+}
+
 async function openWithRaw(page, raw, { clock = '2026-12-15', trackWrites = false } = {}) {
   await injectProbe(page);
+  await freezeClock(page, clock);
   if (trackWrites) {
     await page.addInitScript(({ key, raw }) => {
       if (!sessionStorage.getItem('ss-keep-ls')) {
@@ -71,7 +78,6 @@ async function openWithRaw(page, raw, { clock = '2026-12-15', trackWrites = fals
   }
   await page.goto('/index.html');
   await page.waitForFunction(() => window.__SS);
-  if (clock) await page.evaluate(d => window.__SS.setT(d), clock).catch(() => {});
 }
 
 test.describe('P1 corrupt storage', () => {
@@ -535,6 +541,8 @@ test.describe('P2 quota', () => {
     const payBtn = page.locator('[data-a=toggle][data-k=r]').first();
     if (await payBtn.count()) {
       await payBtn.click();
+      const neu = page.getByRole('button', { name: 'Записать новую оплату' });
+      if (await neu.count()) await neu.click();
       if (await page.locator('#fm').count()) {
         await page.locator('#fm button[type=submit]').click();
         await page.waitForTimeout(150);

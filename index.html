@@ -256,6 +256,15 @@ svg text{fill:var(--muted);font-family:var(--font)}
 .ov[hidden],[hidden]{display:none!important}
 .sheet>h3:first-child{position:relative;cursor:grab;touch-action:none;padding-block:8px;margin-block:-8px;-webkit-user-select:none;user-select:none}.sheet>h3:first-child::before{content:'';position:absolute;left:50%;top:-6px;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:var(--muted,#888);opacity:.55}
 .sheet{background:var(--bg);width:100%;max-width:480px;max-height:min(92%,calc(100% - 72px - env(safe-area-inset-top,0px)));overflow-y:auto;border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:14px}
+.bill-pay-who{margin:0;overflow-wrap:anywhere}
+.bill-pay-actions{display:flex;flex-direction:column;gap:8px}
+.bill-pay-actions .btn{width:100%;min-height:44px;justify-content:center}
+.bill-pay-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.bill-pay-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%;min-height:44px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-align:left}
+.bill-pay-row .t{font-weight:700;overflow-wrap:anywhere}
+.bill-pay-row .amt{font-weight:800;white-space:nowrap}
+.bill-pay-row .s{grid-column:1/-1;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+#bill_q{width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface2);color:var(--ink);font-size:16px}
 .sheet h3{font-size:18px;font-weight:800}
 .f{display:flex;flex-direction:column;gap:6px}
 .f label{font-size:12.5px;font-weight:600;color:var(--muted)}
@@ -3137,6 +3146,106 @@ function incomeOccurrenceClosed(r,ym){
   var period=r.sourceYM||ym;
   return doneFor('iid',r.id,ym)||doneFor('iid',r.id,period)||incomeReceived(r,period).length>0||
     markSkipped('i',r.id,ym)||markSkipped('i',r.id,period);
+}
+function billDueLabel(pd){return dlabel(pd)+(pd&&pd.slice(0,4)!==T.slice(0,4)?' '+pd.slice(0,4):'')}
+function billPayFree(e){
+  if(!e||e.demo||e.rule||e.type!=='e'||e.skip||e.nobal)return false;
+  if(e.rid&&S.recur.some(function(r){return r.id===e.rid}))return false;
+  return true;
+}
+function billAccLabel(e){
+  if(e&&e.funding&&e.funding.length)return e.funding.map(function(p){var a=accById(p.acc);return a?accName(a):p.acc}).join(', ');
+  var a=accById(accOf(e));
+  return a?accName(a):'—';
+}
+function billNameHit(e,p){
+  var n=norm(e&&e.note),b=norm(p&&p.name);
+  if(!n||!b||b.length<2)return false;
+  return n.indexOf(b)>=0||b.indexOf(n)>=0;
+}
+function billAmtHit(e,p){return Math.abs((+e.amt||0)-(+p.expected||0))<=Math.max(1,(+p.expected||0)*0.3)}
+function billHistHay(e){
+  var cat=(CMAP[e.cat]||CMAP.other).name;
+  return norm([e.note,cat,e.date,e.date.split('-').reverse().join('.'),String(e.amt),billAccLabel(e)].join(' '));
+}
+function billHistRows(p){
+  var q=norm(p&&p.q),rows=S.entries.filter(billPayFree);
+  if(q)rows=rows.filter(function(e){return billHistHay(e).indexOf(q)>=0});
+  else rows=rows.filter(function(e){return (Math.abs(diffDays(e.date,p.pd))<=7||e.date===T)&&(billNameHit(e,p)||billAmtHit(e,p))});
+  rows.sort(function(a,b){
+    var da=Math.abs(diffDays(a.date,p.pd))-Math.abs(diffDays(b.date,p.pd));
+    if(da)return da;
+    var aa=Math.abs(a.amt-p.expected)-Math.abs(b.amt-p.expected);
+    if(aa)return aa;
+    return (billNameHit(b,p)?1:0)-(billNameHit(a,p)?1:0);
+  });
+  return q?rows.slice(0,50):rows;
+}
+function billHistListHtml(p){
+  var rows=billHistRows(p),inner;
+  if(!rows.length)inner='<p class="fine">'+(p.q?'Ничего не нашлось. Уточни дату, название, сумму или счёт.':'Рядом со сроком подходящих расходов нет. Можно найти другую дату или категорию.')+'</p>';
+  else inner='<div class="bill-pay-list">'+rows.map(function(e){
+    var title=e.note||(CMAP[e.cat]||CMAP.other).name;
+    return '<button type="button" class="bill-pay-row" data-a="billPick" data-id="'+esc(e.id)+'"><span class="t">'+esc(title)+'</span><span class="amt">'+money(e.amt)+'</span><span class="s">'+esc(fdateY(e.date)+' · '+(CMAP[e.cat]||CMAP.other).name+' · '+billAccLabel(e))+'</span></button>';
+  }).join('')+'</div>';
+  return '<div id="bill_list">'+inner+'</div>';
+}
+function billPayAfter(p,am){
+  var dv=am-p.expected;
+  if(Math.abs(dv)<1){toast('Записано: '+p.name+' '+money(am));return}
+  var pm=nextYM(p.ym,-(+p.every||1)),prev=recurFact(p.id,pm),planBase=p.planBase;
+  if(!p.ro&&prev>0&&Math.abs(prev-planBase)>=1){
+    uiConfirm('«'+p.name+'» второй раз не как в плане: было '+money(prev)+', теперь '+money(am)+', а в плане '+money(planBase)+'. Поставить в план '+money(am)+'?','Поставить','Оставить').then(function(y){
+      if(!y)return;
+      var item=S.recur.filter(function(r){return r.id===p.rid})[0];if(!item)return;
+      if(p.billCur!==baseCur()){var rt=rateOf(p.billCur);item.amt=rt>0?Math.round(am/rt*100)/100:am;item.cur=p.billCur}
+      else{item.amt=am;delete item.cur}
+      save();render();toast('В плане теперь '+money(am));
+    });
+  }else toast('Записано: '+p.name+' '+money(am)+' ('+(dv>0?'на '+money(dv)+' больше':'на '+money(-dv)+' меньше')+' плана)');
+}
+function billPayStart(item,ym,id,recurId,ro,pd,expected,billNat,billCur){
+  sh={billPay:{
+    id:id,ym:ym,rid:recurId,ro:ro||null,name:item.name,cat:item.cat,acc:item.acc||'',
+    expected:expected,billNat:billNat,billCur:billCur,pd:pd,every:item.every||1,
+    planBase:Number.isFinite(recurBase(item))?recurBase(item):item.amt,view:'choose',q:''
+  }};
+  billPaySheet();
+}
+function billPaySheet(){
+  var p=sh&&sh.billPay;if(!p)return;
+  var who='<p class="bill-pay-who"><b>'+esc(p.name)+'</b> · '+esc(mon(p.billNat,p.billCur))+'</p><p class="fine">Закрываем платёж со сроком '+esc(billDueLabel(p.pd))+'. Один расход закрывает один платёж.</p>';
+  if(p.view==='hist'){
+    openSheet(uxSheetHeader('Выбрать из истории')+who+
+      '<div class="f"><label for="bill_q">Найти расход</label><input id="bill_q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Дата, название, сумма, категория или счёт" value="'+esc(p.q||'')+'"></div>'+
+      '<p class="fine">'+(p.q?'Поиск по всей истории.':'Ближайшие к сроку, включая ±7 дней, переход месяца и сегодняшние траты.')+'</p>'+
+      billHistListHtml(p)+
+      '<div class="bill-pay-actions"><button type="button" class="btn ghost" data-a="billHistBack">Назад</button></div>','bill-pay-sheet');
+    return;
+  }
+  openSheet(uxSheetHeader('Закрыть платёж')+who+
+    '<div class="bill-pay-actions"><button type="button" class="btn" data-a="billHist">Выбрать из истории</button><button type="button" class="btn ghost" data-a="billNew">Записать новую оплату</button><button type="button" class="btn ghost" data-a="close">Отмена</button></div>','bill-pay-sheet');
+}
+function billPayLink(eid){
+  var p=sh&&sh.billPay;if(!p)return;
+  var c=S.entries.filter(function(e){return e.id===eid})[0];
+  if(!c||!billPayFree(c)){toast('Этот расход уже привязан к другому платежу',true);return}
+  c.rid=p.rid;
+  if(p.ro){c.recurOn=p.ro;c.recurLinked=1}
+  else{c.payYm=p.ym;c.recurLinked=1}
+  save();closeSheet();render();billPayAfter(p,c.amt);
+}
+function billPayNew(){
+  var p=sh&&sh.billPay;if(!p)return;
+  var item=S.recur.filter(function(r){return r.id===p.rid})[0];if(!item)return;
+  var draft=Object.assign(newDraft('e'),{
+    amt:String(p.billNat),cur:p.billCur,curSet:true,cat:p.cat,date:T,note:p.name,
+    acc:p.acc&&accById(p.acc)?p.acc:defAcc(),accManual:!!(p.acc&&accById(p.acc)),manual:true,
+    rid:p.rid,recurOn:p.ro,payDue:p.pd
+  });
+  if(!p.ro)draft.payYm=p.ym;
+  var after=function(am){billPayAfter(p,am)};
+  sh={id:null,d:draft,onPaid:after};entrySheet();
 }
 function nextYM(ym,n){var a=ym.split('-');var d=new Date(+a[0],+a[1]-1+n,1);return ymOf(d)}
 
@@ -10354,7 +10463,8 @@ function entryNoteRow(label,note,quick,category){
 function expenseFields(d,cc,note,category,quick,cls,funding){
   return entryNoteRow('На что',note,quick,category)+
     '<div class="expense-choices"><select id="f_acc" aria-label="Счёт">'+expenseAccountOptions(d)+'</select>'+
-    (d.rid?'<span class="expense-control">Дата платежа · '+dlabel(d.date)+'</span>':entryDateControl(d))+'</div>'+
+    (d.rid&&sh.id?'<span class="expense-control">Дата платежа · '+dlabel(d.date)+'</span>':entryDateControl(d))+'</div>'+
+    (d.rid&&d.payDue?'<p class="fine">Плановый срок '+dlabel(d.payDue)+' не меняется. Укажи фактическую дату оплаты.</p>':'')+
     '<span class="fine" id="f_fh"'+(d.fund?'':' hidden')+'>Копилка найдена по заметке. Можно поменять.</span>'+funding+
     '<div class="expense-control expense-share"><label for="f_split">Делю с кем-то<input type="checkbox" role="switch" id="f_split"'+(d.split?' checked':'')+'></label>'+
     '<div class="f" id="f_splitbox"'+(d.split?'':' hidden')+'><label for="f_splitamt">Сколько вернут</label><div class="expense-split-amount">'+
@@ -10423,7 +10533,7 @@ function entrySheet(switchingTab){
   var actions=(sh.id&&!sh.confirm?'<button type="button" class="btn ghost" data-a="repeatEntry">Повторить сегодня</button>'+(isE?'<button type="button" class="btn ghost" data-a="tplFrom">Сделать регулярной</button>':''):'')+
     (sh.id?(sh.confirm?delEntryConfirmHtml():'<button type="button" class="btn danger" data-a="askDel">Удалить запись</button>'):'');
   var footer='<div class="btns stickb"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="submit" class="btn">Сохранить</button></div>';
-  var title=sh.id?'Запись':'Новая запись',tabs=d.rid?'':'<div class="seg st4">'+segs+'</div>';
+  var title=sh.id?'Запись':(d.rid?'Новая оплата':'Новая запись'),tabs=d.rid?'':'<div class="seg st4">'+segs+'</div>';
   var qrBefore=!sh.id&&qrCan();
   var tools=isT?'':'<div class="expense-tools"><button type="button" data-a="amtMore">+ Ещё сумма</button>'+
     (qrBefore?'<button type="button" data-a="qrScan">Сканировать QR чека</button>':'')+'</div>';
@@ -12444,6 +12554,7 @@ function settingsBack(){
   sh={confirm:false};settingsSheet();
 }
 function sheetBack(){
+  if(sh&&sh.billPay&&sh.billPay.view==='hist'){sh.billPay.view='choose';sh.billPay.q='';billPaySheet();return}
   if(sh&&sh.potBillBack){accountDetails(sh.potBillBack);return}
   if(NAV.settingsPage){confirmIncomeDiscard(function(){history.back()});return}
   closeSheet();
@@ -13001,6 +13112,10 @@ document.addEventListener('click',function(ev){
   else if(a==='incomeSection'){incomeNavigate(v)}
   else if(a==='incomeBack'){incomeBack()}
   else if(a==='delPlan'){var _pid=sh.id,_pk=sh.k,_rm=[],_kind='incomes';if(_pk==='x'){_kind='rare';_rm=rareList().filter(function(e){return e.id===_pid});S.rare=rareList().filter(function(e){return e.id!==_pid});goneTouch('rare',[_pid])}else if(_pk==='r'){_kind='recur';_rm=S.recur.filter(function(e){return e.id===_pid});S.recur=S.recur.filter(function(e){return e.id!==_pid});goneTouch('recur',[_pid])}else{_kind='incomes';_rm=(S.incomes||[]).filter(function(e){return e.id===_pid||e.sourceParent===_pid});S.incomes=S.incomes.filter(function(e){return e.id!==_pid&&e.sourceParent!==_pid});goneTouch('incomes',_rm.map(function(e){return e.id}))}save();closeSheet();render();toast('Удалено',false,function(){_rm.forEach(function(e){itemTouch(_kind,e);if(_kind==='rare'){if(!S.rare)S.rare=[];S.rare.push(e)}else if(_kind==='recur')S.recur.push(e);else S.incomes.push(e)});save();render();toast('Возвращено')})}
+  else if(a==='billHist'&&sh&&sh.billPay){sh.billPay.view='hist';sh.billPay.q='';billPaySheet();setTimeout(function(){var q=document.getElementById('bill_q');if(q)q.focus()},30)}
+  else if(a==='billHistBack'&&sh&&sh.billPay){sh.billPay.view='choose';sh.billPay.q='';billPaySheet()}
+  else if(a==='billNew'&&sh&&sh.billPay){billPayNew()}
+  else if(a==='billPick'&&sh&&sh.billPay){billPayLink(id)}
   else if(a==='toggle'){
     var ym=/^\d{4}-\d\d$/.test(v||'')?v:T.slice(0,7),isR=k==='r',item=(isR?recurRows(ym):incomeRows(ym)).filter(function(e){return e.id===id})[0];if(!item)return;
     var incomeDetail=!isR&&b.dataset.incomeDetail==='1';
@@ -13027,6 +13142,7 @@ document.addEventListener('click',function(ev){
       save();render();return}
     var pd=itemDate(k,item,ym),want=isR?'e':'i',lim0=dayLimit(),billCur=isR?recurCur(item):incomeCur(item),billNat=isR?recurNative(item):incomeNativeExpected(item,period),expected=isR?recurBase(item):incomeBaseExpected(item,period);
     if(!Number.isFinite(expected)){toast('Нет курса для «'+item.name+'». Укажи курс в настройках валют.',true);return}
+    if(isR){billPayStart(item,ym,id,recurId,ro,pd,expected,billNat,billCur);return}
     var lost=function(e){return isR?(!e.rid||!S.recur.some(function(r){return r.id===e.rid})):(!e.iid||!incomeKnown(e.iid,e.date.slice(0,7)))};
     /* после записи: разница с планом; у платежа - если два месяца подряд не как в плане, предложить поправить план */
     var after=function(am){
@@ -13662,6 +13778,7 @@ function forRefreshSelect(){
 document.addEventListener('change',function(ev){var t=ev.target;if(t&&t.id==='f_date'&&sh&&sh.d){sh.d.date=t.value||sh.d.date;forRefreshSelect()}});
 document.addEventListener('change',function(ev){var t=ev.target;if(t&&t.id==='f_for'&&sh&&sh.d)sh.d.forManual=true});
 document.addEventListener('input',function(ev){var t=ev.target;if(t&&t.id==='f_forq'&&sh&&sh.d)forRefreshSelect()});
+document.addEventListener('input',function(ev){var t=ev.target;if(!t||t.id!=='bill_q'||!sh||!sh.billPay)return;sh.billPay.q=t.value;var box=document.getElementById('bill_list');if(box)box.outerHTML=billHistListHtml(sh.billPay)});
 document.addEventListener('change',function(ev){var t=ev.target;if(t&&(t.id==='f_cat'||(t.hasAttribute&&t.hasAttribute('data-pc')))&&sh&&sh.d){partsLive();if(t.id==='f_cat')fundingLive()}});
 document.addEventListener('input',function(ev){var t=ev.target;if(!t||!sh||!sh.d)return;if(t.id==='f_note'||t.id==='f_amt'){var ff=document.getElementById('f_for');if(!ff||sh.d.forManual||ff.value)return;var nn=document.getElementById('f_note'),aa=document.getElementById('f_amt'),dd=document.getElementById('f_date');var am=refMatch(nn?nn.value:'',dd&&dd.value||sh.d.date||T,num(aa?aa.value:'')||0,S.entries.filter(function(x){return !x.demo&&x.type==='e'&&!x.skip}));if(am)ff.value=am.id}});
 document.addEventListener('input',function(ev){var t=ev.target;if(t&&sh&&sh.wz&&/^w_(a|mo|n)/.test(t.id||''))wizPreview()});

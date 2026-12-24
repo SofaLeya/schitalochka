@@ -42,7 +42,12 @@ async function openApp(page, { width = 390, extra = {} } = {}) {
       totals(){return {life:lifeNet(S.entries),cash:cashPlanSpent(T,T),bals:Object.fromEntries(S.accounts.map(a=>[a.id,accBalN(a)]))}},
       limits(){S.catLim={prod:3000,cafe:500,trans:2000};save();render()},
       catName(id){return (CMAP[id]||{}).name||id},
-      accLabel(id){var a=accById(id);return a?accName(a):id}
+      accLabel(id){var a=accById(id);return a?accName(a):id},
+      piAcc(sel){
+        var box=document.createElement('div');
+        box.innerHTML='<select>'+payoutIncomeAccOpts(sel)+'</select>';
+        return [].map.call(box.querySelectorAll('option'),function(o){return {id:o.value,selected:o.selected,name:o.textContent}});
+      }
     };\n`;
     await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
   });
@@ -71,6 +76,25 @@ const closeSheet = page => page.locator('#ov [data-a=close]').first().click();
 async function catNames(page, loc) {
   const ids = await loc.evaluateAll(btns => btns.map(b => b.dataset.cv));
   return page.evaluate(ids => ids.map(id => window.__AS.catName(id)), ids);
+}
+
+const liveIds = accounts.filter(a => (a.type === 'main' || (a.type === 'other' && a.live)) && !a.archived).map(a => a.id);
+const lockedIds = ['alpha2', 'same1', 'empty', 'old'];
+
+async function openPayoutSheet(page) {
+  await page.locator('.tabs [data-a=tab][data-v=plan]').click();
+  await page.getByRole('button', { name: 'Копилки', exact: true }).click();
+  await expect.poll(async () => {
+    if (await page.locator('#po_inc').isVisible().catch(() => false)) return true;
+    const fold = page.locator('.pot-configured-pending');
+    if (await fold.count() && !(await fold.evaluate(el => el.open).catch(() => false))) {
+      await fold.locator('summary').click({ timeout: 1000 }).catch(() => {});
+    }
+    const btn = page.locator('[data-a=applyP]').first();
+    if (!(await btn.isVisible().catch(() => false))) return false;
+    await btn.click({ timeout: 1000 }).catch(() => {});
+    return page.locator('#po_inc').isVisible().catch(() => false);
+  }, { timeout: 15000 }).toBe(true);
 }
 
 async function snapshotState(page) {
@@ -236,4 +260,50 @@ test('лимиты и выбор копилки по алфавиту', async ({
   await expect(page.getByRole('heading', { name: 'Какую копилку пополнять?' })).toBeVisible();
   const pots = await page.locator('.pot-plan-row .t').allTextContents();
   expect(pots).toEqual(sorted(pots));
+});
+
+test('выплата: .pi_acc и #po_from по алфавиту, выбор и доступность', async ({ page }) => {
+  await openApp(page, { extra: {
+    incomes: [{ id: 'pay', name: 'Зарплата', amt: 8000, day: 13, acc: 'otp' }],
+    rules: [{ id: 'pot', name: 'Подушка', amt: 1500, day: 13, acc: 'empty' }],
+  }});
+  const before = await snapshotState(page);
+  expect(before.accountIds).toEqual(accounts.map(a => a.id));
+
+  await openPayoutSheet(page);
+  await expect(page.locator('#po_from')).toBeVisible();
+  const from = await optionPairs(page.locator('#po_from option'));
+  expect(from[0]).toEqual(['', 'Выбери счёт']);
+  const fromIds = from.slice(1).map(([id]) => id);
+  expect([...fromIds].sort()).toEqual([...liveIds].sort());
+  expect(fromIds.some(id => lockedIds.includes(id))).toBeFalsy();
+  expect(await accNames(page, '#po_from option')).toEqual(sorted(await accNames(page, '#po_from option')));
+  await expect(page.locator('#po_from')).toHaveValue('');
+  await page.locator('#po_from').selectOption('otp');
+  await expect(page.locator('#po_from')).toHaveValue('otp');
+
+  await page.locator('[data-a=poDo]').click();
+  const dlg = page.locator('.dlg.po-inc-dlg');
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('.pi_acc')).toHaveValue('otp');
+  const pi = await optionPairs(dlg.locator('.pi_acc option'));
+  const piIds = pi.map(([id]) => id);
+  expect([...piIds].sort()).toEqual([...liveIds].sort());
+  expect(piIds.some(id => lockedIds.includes(id))).toBeFalsy();
+  expect(await accNames(page, '.pi_acc option')).toEqual(sorted(await accNames(page, '.pi_acc option')));
+  await dlg.locator('.pi_acc').selectOption('apple');
+  await expect(dlg.locator('.pi_acc')).toHaveValue('apple');
+  await dlg.locator('button.no').click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('#po_from')).toHaveValue('otp');
+
+  const savePick = await page.evaluate(() => window.__AS.piAcc('alpha2'));
+  expect(savePick.map(o => o.id).sort()).toEqual([...liveIds, 'alpha2'].sort());
+  expect(savePick.some(o => o.id === 'old' || o.id === 'empty' || o.id === 'same1')).toBeFalsy();
+  expect(savePick.find(o => o.selected).id).toBe('alpha2');
+  expect(savePick.map(o => o.name)).toEqual(sorted(savePick.map(o => o.name)));
+
+  const after = await snapshotState(page);
+  expect(after.accountIds).toEqual(before.accountIds);
+  expect(after.totals).toEqual(before.totals);
 });

@@ -3109,7 +3109,7 @@ function payoutIncomeCands(row,period,ym){
   return cands;
 }
 function payoutIncomeAccOpts(sel){
-  return activeAccounts().filter(function(a){return isLive(a)||a.id===sel}).map(function(a){
+  return sortAccs(activeAccounts().filter(function(a){return isLive(a)||a.id===sel})).map(function(a){
     return '<option value="'+esc(a.id)+'"'+(a.id===sel?' selected':'')+'>'+esc(accName(a))+'</option>';
   }).join('');
 }
@@ -3977,7 +3977,7 @@ function payoutSheet(day,ym,edit,occKey){
     (targets.length?targets.map(function(t){return '<option value="'+esc(t.key)+'" data-date="'+t.date+'"'+(tgt&&t.key===tgt.key?' selected':'')+'>'+esc(t.label)+'</option>'}).join(''):'<option value="">Нет будущих выплат — выбери позже</option>')+'</select></div>';
   openSheet('<div class="po-head"><h3 id="po_title">Выплата '+dlabel(ctx.date)+'</h3>'+
     (ctx.rows.length?ctx.rows.map(poPaymentLabel).join(''):'<p class="fine">По правилам копилок</p>')+
-    (poLiveAccs().length>1?'<div class="f"><label for="po_from">Списать со счёта</label><select id="po_from" onchange="poFromChanged(this.value)"><option value="">Выбери счёт</option>'+poLiveAccs().map(function(a){return '<option value="'+esc(a.id)+'"'+(sh.from===a.id?' selected':'')+'>'+esc(accName(a))+' · '+money(accBal(a))+'</option>'}).join('')+'</select></div>':(sh.from?'<p class="fine">Из счёта «'+esc(accName(accById(sh.from)))+'»</p>':''))+'</div>'+
+    (poLiveAccs().length>1?'<div class="f"><label for="po_from">Списать со счёта</label><select id="po_from" onchange="poFromChanged(this.value)"><option value="">Выбери счёт</option>'+sortAccs(poLiveAccs()).map(function(a){return '<option value="'+esc(a.id)+'"'+(sh.from===a.id?' selected':'')+'>'+esc(accName(a))+' · '+money(accBal(a))+'</option>'}).join('')+'</select></div>':(sh.from?'<p class="fine">Из счёта «'+esc(accName(accById(sh.from)))+'»</p>':''))+'</div>'+
     '<div class="po-income"><label for="po_inc">Пришло, '+sym()+'<input id="po_inc" inputmode="decimal" value="'+inc.act+'" oninput="poIncChanged()"></label>'+
     '<div><span class="fine">Ожидалось</span><strong>'+esc(money(inc.plan))+'</strong></div></div>'+
     payoutIncomeWarnHtml(day,ym,occKey||null,edit)+

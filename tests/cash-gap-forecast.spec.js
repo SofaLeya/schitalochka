@@ -18,6 +18,12 @@ async function openApp(page, state, { width = 390, clock = '2026-12-30' } = {}) 
       ordinary(){return cashGapOrdinaryLimit()},
       bal(){return balance()},
       items(){return plannedItems(T,61).filter(e=>e.kind==='in').map(e=>[e.date,e.id,e.amt])},
+      limitAt(d){return dayLimitAt(d)},
+      planLimit(){return planInfo().v},
+      merge(b,l,r){return merge3State(b,l,r)},
+      budget(){return planBudgetOverview()},
+      card(){var was=S.simple;S.simple=false;var h=cashGapCardHtml();S.simple=was;return h},
+      setTemp(t){S.dayLimitTemp=t;saveLocal();render()},
       snap(){return JSON.stringify({entries:S.entries,accounts:S.accounts,dayLimit:S.dayLimit,temp:S.dayLimitTemp||null,rules:S.rules,recur:S.recur,incomes:S.incomes})}
     };\n`;
     await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
@@ -75,15 +81,16 @@ test('зарплата 10 января пришла 30 декабря: разр�
   expect(f.gap).toBeTruthy();
   expect(f.gapDate >= '2026-12-30' && f.gapDate <= '2027-01-25').toBeTruthy();
   expect(f.need).toBeGreaterThan(0);
-  expect(f.near && f.near.date).toBe('2027-01-25');
-  expect(f.leave).toBeGreaterThan(0);
+  expect(f.gapDate <= '2027-01-15').toBeTruthy();
+  expect(f.reserve).toBeFalsy();
+  expect(f.leave).toBe(0);
   await openPlan(page);
   const card = page.getByRole('region', { name: 'Хватит ли денег' });
   await expect(card).toContainText('не хватит');
   await expect(card).toContainText('Почему:');
   await expect(card).toContainText('Аренда');
-  await expect(card).toContainText('С ближайшей выплаты');
-  await expect(card).toContainText('Аванс');
+  await expect(card).toContainText('нет выплаты, с которой можно оставить резерв');
+  await expect(card).not.toContainText('25 января');
   if (f.rec) {
     await expect(card).toContainText('Временно снизь дневной лимит до');
     await expect(card).toContainText('в день');
@@ -269,4 +276,205 @@ test('мобильный экран 320: текст разрыва читает�
     const btn = await apply.boundingBox();
     expect(btn.height).toBeGreaterThanOrEqual(44);
   }
+});
+
+function isolated(extra) {
+  return Object.assign({
+    v: 1, setup: 1, onb: 1, unameAsked: 1, planAsked: 1, demo: false, simple: false,
+    g2L: 1, nopet: true, cur: 'RUB', dayLimit: 0, simple: true, planFrom: '2026-12-30',
+    accounts: [
+      { id: 'main', name: 'Карта', type: 'main', start: 100 },
+      { id: 'save', name: 'Отпуск', type: 'save', start: 0 },
+    ],
+    incomes: [], recur: [], rules: [], entries: [], carry: [], skips: [], ruleZero: {},
+    rare: [{ id: 'rare0', name: 'Резерв плана', amt: 1200000, cat: 'other' }],
+  }, extra || {});
+}
+
+test('просроченный неподтверждённый доход не становится сегодняшними деньгами', async ({ page }) => {
+  await openApp(page, isolated({
+    incomes: [{ id: 'late', name: 'Зарплата', amt: 10000, day: 20, scheduled: '2026-12-20', sourceYM: '2026-12', acc: 'main' }],
+    entries: [{ id: 'part', type: 'i', amt: 4000, date: '2026-12-21', acc: 'main', iid: 'late', payYm: '2026-12', cat: 'salary' }],
+  }));
+  const f = await page.evaluate(() => window.__CG.forecast());
+  const bal = await page.evaluate(() => window.__CG.bal());
+  expect(bal).toBe(4100);
+  expect(f.walk.start).toBe(4100);
+  expect(f.walk.events.filter(e => e.kind === 'in' && e.id === 'late' && e.date === '2026-12-30')).toHaveLength(0);
+  expect(f.walk.events.filter(e => e.kind === 'in' && e.id === 'late' && !e.uncertain)).toHaveLength(0);
+  expect(f.uncertain).toHaveLength(1);
+  expect(f.uncertain[0].amt).toBe(6000);
+  expect(f.uncertain[0].date).toBe('2026-12-20');
+  expect(f.walk.at['2026-12-30']).toBe(4100);
+  expect(f.walk.endBal).toBe(4100);
+  const html = await page.evaluate(() => window.__CG.card());
+  expect(html).toContain('Уточни дату прихода');
+  expect(html).toContain('6 000');
+  expect(await page.evaluate(() => window.__CG.bal())).toBe(4100);
+});
+
+test('взнос из выплаты считается вместе с приходом: 100 + 10000 − 5000 = 5100', async ({ page }) => {
+  await openApp(page, isolated({
+    incomes: [
+      { id: 'pay', name: 'Зарплата', amt: 10000, day: 30, scheduled: '2026-12-30', acc: 'main' },
+      { id: 'jan', name: 'Зарплата', amt: 10000, day: 29, scheduled: '2027-01-29', acc: 'main' },
+      { id: 'feb', name: 'Зарплата', amt: 10000, day: 26, scheduled: '2027-02-26', acc: 'main' },
+    ],
+    rules: [{ id: 'pot', name: 'Отпуск', acc: 'save', amt: 5000, day: 30 }],
+  }), { clock: '2026-12-29' });
+  const walk = await page.evaluate(() => window.__CG.walk());
+  expect(walk.start).toBe(100);
+  expect(walk.at['2026-12-29']).toBe(100);
+  expect(walk.at['2026-12-30']).toBe(5100);
+  expect(walk.min).toBe(100);
+  expect(walk.min).not.toBe(-4900);
+  expect(walk.events.some(e => e.kind === 'in' && e.date === '2026-12-30' && e.amt === 10000)).toBeTruthy();
+  expect(walk.events.some(e => e.rule && e.date === '2026-12-30' && e.amt === 5000)).toBeTruthy();
+  expect(walk.endBal).toBe(15100);
+});
+
+test('сегодняшний взнос не пропускается, если выплата в плане на сегодня', async ({ page }) => {
+  await openApp(page, isolated({
+    incomes: [
+      { id: 'pay', name: 'Зарплата', amt: 10000, day: 30, scheduled: '2026-12-30', acc: 'main' },
+      { id: 'jan', name: 'Зарплата', amt: 10000, day: 29, scheduled: '2027-01-29', acc: 'main' },
+      { id: 'feb', name: 'Зарплата', amt: 10000, day: 26, scheduled: '2027-02-26', acc: 'main' },
+    ],
+    rules: [{ id: 'pot', name: 'Отпуск', acc: 'save', amt: 5000, day: 30 }],
+  }));
+  const walk = await page.evaluate(() => window.__CG.walk());
+  expect(walk.at['2026-12-30']).toBe(5100);
+  expect(walk.min).toBe(100);
+  expect(walk.events.some(e => e.rule && e.date === '2026-12-30' && e.amt === 5000)).toBeTruthy();
+  expect(walk.endBal).toBe(15100);
+});
+
+test('вся выплата в копилки: остаток частичного прихода 6000 не свободный', async ({ page }) => {
+  await openApp(page, isolated({
+    accounts: [
+      { id: 'main', name: 'Карта', type: 'main', start: 100 },
+      { id: 'save', name: 'Отпуск', type: 'save', start: 0 },
+    ],
+    incomes: [{ id: 'pay', name: 'Зарплата', amt: 10000, day: 31, scheduled: '2026-12-31', acc: 'main' }],
+    payAllSave: { 31: 'rules' },
+    entries: [{ id: 'part', type: 'i', amt: 4000, date: '2026-12-30', acc: 'main', iid: 'pay', payYm: '2026-12', cat: 'salary' }],
+  }));
+  const f = await page.evaluate(() => window.__CG.forecast());
+  expect(await page.evaluate(() => window.__CG.bal())).toBe(4100);
+  const rest = f.walk.events.filter(e => e.kind === 'in' && e.id === 'pay');
+  expect(rest).toHaveLength(1);
+  expect(rest[0].amt).toBe(6000);
+  expect(rest[0].allSave).toBeTruthy();
+  expect(f.walk.at['2026-12-31']).toBe(4100);
+  expect(f.walk.endBal).toBe(4100);
+});
+
+test('резерв только с выплаты до нехватки, lifePayoutLeft=0 не равен всей сумме', async ({ page }) => {
+  await openApp(page, isolated({
+    planFrom: '2027-01-01',
+    accounts: [
+      { id: 'main', name: 'Карта', type: 'main', start: 1000 },
+      { id: 'save', name: 'Отпуск', type: 'save', start: 0 },
+    ],
+    incomes: [
+      { id: 'early', name: 'Аванс', amt: 3000, day: 12, scheduled: '2027-01-12', acc: 'main' },
+      { id: 'late', name: 'Зарплата', amt: 20000, day: 25, scheduled: '2027-01-25', acc: 'main' },
+    ],
+    rules: [{ id: 'pot', name: 'Отпуск', acc: 'save', amt: 3000, day: 12 }],
+    recur: [{ id: 'rent', name: 'Аренда', amt: 8000, day: 15, cat: 'rent' }],
+  }), { clock: '2027-01-05' });
+  const f = await page.evaluate(() => window.__CG.forecast());
+  expect(f.gap).toBeTruthy();
+  expect(f.gapDate).toBe('2027-01-15');
+  expect(f.need).toBe(7000);
+  expect(f.reserve && f.reserve.pay.date).toBe('2027-01-12');
+  expect(f.reserve.left).toBe(0);
+  expect(f.leave).toBe(0);
+  expect(f.reserveShort).toBeTruthy();
+  const html = await page.evaluate(() => window.__CG.card());
+  expect(html).toContain('Резерва недостаточно');
+  expect(html).toContain('15 января');
+  expect(html).not.toContain('25 января');
+});
+
+test('dayLimitAt: 600 на 2 дня и 1000 на следующие 5 дают 6200, ноль это 0 ₽', async ({ page }) => {
+  await openApp(page, isolated({
+    simple: true,
+    incomes: [],
+    dayLimit: 1000,
+    accounts: [{ id: 'main', name: 'Карта', type: 'main', start: 5000 }],
+  }));
+  await page.evaluate(() => {
+    window.__CG.setTemp({ v: 600, from: '2026-12-30', until: '2026-12-31', ordinary: 1000 });
+  });
+  const sum = await page.evaluate(() => {
+    let s = 0;
+    const days = ['2026-12-30','2026-12-31','2027-01-01','2027-01-02','2027-01-03','2027-01-04','2027-01-05'];
+    days.forEach(d => { s += window.__CG.limitAt(d); });
+    return { s, d0: window.__CG.limitAt('2026-12-30'), d2: window.__CG.limitAt('2027-01-01'), live: window.__CG.limit() };
+  });
+  expect(sum.live).toBe(600);
+  expect(sum.d0).toBe(600);
+  expect(sum.d2).toBe(1000);
+  expect(sum.s).toBe(6200);
+  await page.evaluate(() => {
+    window.__CG.setTemp({ v: 0, from: '2026-12-30', until: '2026-12-31', ordinary: 1000 });
+  });
+  expect(await page.evaluate(() => window.__CG.limit())).toBe(0);
+  expect(await page.evaluate(() => window.__CG.budget())).toContain('0 ₽');
+  expect(await page.evaluate(() => window.__CG.budget())).not.toContain('Не задано');
+});
+
+test('временный лимит: отмена, ручная смена плана, reload и merge3', async ({ page }) => {
+  await openApp(page, baseState({
+    accounts: [
+      { id: 'main', name: 'Карта', type: 'main', start: 25000 },
+      { id: 'save', name: 'Отпуск', type: 'save', start: 0 },
+    ],
+    recur: [{ id: 'rent', name: 'Аренда', amt: 20000, day: 15, cat: 'rent' }],
+    rules: [],
+  }));
+  const rec = await page.evaluate(() => window.__CG.forecast().rec);
+  expect(rec && rec.until).toBeTruthy();
+  await openPlan(page);
+  const apply = page.getByRole('button', { name: 'Применить временный лимит' });
+  await apply.click();
+  await page.getByRole('button', { name: 'Отмена' }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp || null)).toBeFalsy();
+  await apply.click();
+  await page.getByRole('button', { name: 'Применить', exact: true }).click();
+  const local = await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')));
+  expect(local.dayLimitTemp.v).toBe(rec.limit);
+  const merged = await page.evaluate((localState) => {
+    const base = JSON.parse(JSON.stringify(localState));
+    delete base.dayLimitTemp;
+    const peer = JSON.parse(JSON.stringify(base));
+    peer.entries = peer.entries.concat([{ id: 'peer-e', type: 'e', amt: 10, cat: 'cafe', date: '2026-12-30', acc: 'main', upd: 50 }]);
+    return window.__CG.merge(base, localState, peer);
+  }, local);
+  expect(merged.dayLimitTemp && merged.dayLimitTemp.v).toBe(rec.limit);
+  expect(merged.entries.some(e => e.id === 'peer-e')).toBeTruthy();
+  await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('podkopka-v1'));
+    raw.dayLimit = 1800;
+    raw.incomes = [];
+    raw.simple = true;
+    localStorage.setItem('podkopka-v1', JSON.stringify(raw));
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.__CG);
+  expect(await page.evaluate(() => window.__CG.limit())).toBe(rec.limit);
+  const until = await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp.until);
+  const afterUntil = new Date(until + 'T12:00:00');
+  afterUntil.setDate(afterUntil.getDate() + 1);
+  const afterIso = [afterUntil.getFullYear(), String(afterUntil.getMonth() + 1).padStart(2, '0'), String(afterUntil.getDate()).padStart(2, '0')].join('-');
+  expect(await page.evaluate(d => window.__CG.limitAt(d), afterIso)).toBe(1800);
+  await page.clock.setFixedTime(new Date(rec.until + 'T12:00:00'));
+  const next = new Date(rec.until + 'T12:00:00');
+  next.setDate(next.getDate() + 1);
+  await page.clock.setFixedTime(next);
+  await page.reload();
+  await page.waitForFunction(() => window.__CG);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp || null)).toBeFalsy();
+  expect(await page.evaluate(() => window.__CG.limit())).toBe(1800);
 });

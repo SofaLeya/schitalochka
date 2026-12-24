@@ -13,7 +13,7 @@ async function openApp(page, state, { width = 390, clock = '2026-12-30' } = {}) 
     if (!html.includes(MARKER)) throw new Error('marker missing');
     const probe = `window.__CG={
       forecast(){return cashGapForecast()},
-      endMoney(){return money(Math.abs(cashGapForecast().walk.endBal))},
+      money(v){return money(v)},
       walk(){return cashGapWalk(null)},
       limit(){return dayLimit()},
       ordinary(){return cashGapOrdinaryLimit()},
@@ -93,15 +93,17 @@ test('зарплата 10 января пришла 30 декабря: разр�
   await card.getByRole('button',{name:'Как посчитано'}).click();
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByRole('heading',{name:'Как посчитано'})).toBeVisible();
-  for(const name of ['Есть сейчас','Придёт','Уйдёт','Когда не хватит']) await expect(dialog.getByText(name,{exact:true})).toBeVisible();
-  const endBlock=dialog.locator('.cash-gap-explain-block').filter({hasText:f.walk.endBal<0?'К концу периода не хватит':'К концу периода останется'});
-  await expect(endBlock.locator('.cash-gap-explain-amount')).toHaveText(await page.evaluate(()=>window.__CG.endMoney()));
-  await expect(endBlock).toContainText('деньги могут закончиться раньше');
+  const blocks=dialog.locator('.cash-gap-explain-block');
+  await expect(blocks).toHaveCount(4);
+  const inc=f.walk.events.filter(e=>e&&e.date>='2026-12-30'&&e.date<=f.walk.end&&e.kind==='in'&&!e.uncertain&&+e.amt>0).reduce((sum,e)=>sum+(+e.amt||0),0);
+  const expected=await page.evaluate(values=>values.map(v=>window.__CG.money(v)),[f.walk.start,inc,f.walk.start+inc-f.walk.endBal,Math.abs(f.walk.endBal)]);
+  await expect(blocks.locator('.cash-gap-explain-amount')).toHaveText(expected);
+  for(const name of ['Есть сейчас','Придёт','Уйдёт',f.walk.endBal<0?'Не хватит':'Останется']) await expect(blocks.getByText(name,{exact:true})).toBeVisible();
+  await expect(dialog).toContainText('деньги могут закончиться раньше');
   await expect(dialog.locator('details')).toHaveCount(0);
-  if(!f.rec) await expect(dialog).toContainText('нет выплаты, с которой можно оставить резерв');
-  else await expect(dialog).not.toContainText('Резерв и снижение лимита');
-  await expect(dialog).toContainText('Аренда');
-  await expect(dialog).toContainText('само ничего не списывает');
+  await expect(dialog).not.toContainText('Аренда');
+  await expect(dialog).not.toContainText('Резерв и снижение лимита');
+  await expect(dialog.locator('.cash-gap-explain-help')).toContainText('Деньги закончатся');
   await dialog.getByRole('button',{name:'Закрыть'}).click();
   await expect(dialog).toHaveCount(0);
   if (f.rec) {
@@ -418,7 +420,7 @@ test('резерв только с выплаты до нехватки, lifePay
   await openPlan(page);
   await page.getByRole('region',{name:'Хватит ли денег'}).getByRole('button',{name:'Как посчитано'}).click();
   const dialog=page.getByRole('dialog');
-  const help=dialog.locator('.cash-gap-explain-block').filter({hasText:'Когда не хватит'});
+  const help=dialog.locator('.cash-gap-explain-help');
   await expect(help).toContainText('Резерва недостаточно');
   await expect(help).toContainText('15 января');
   await expect(help).toContainText('12 января');
@@ -528,8 +530,10 @@ for(const width of [320,390]){
     await card.getByRole('button',{name:'Как посчитано'}).click();
     const dialog=page.getByRole('dialog');
     await expect(dialog.locator('details')).toHaveCount(0);
-    await expect(dialog.getByText('Неясно, пришли ли деньги.',{exact:false})).toBeVisible();
-    await expect(dialog).toContainText('Подработка с очень длинным названием');
+    await expect(dialog.getByText('Не учтено 1 поступление',{exact:false})).toBeVisible();
+    await expect(dialog).toContainText(await page.evaluate(()=>window.__CG.money(window.__CG.forecast().uncertain[0].amt)));
+    await expect(dialog).not.toContainText('Подработка с очень длинным названием');
+    await expect(dialog).not.toContainText('Обязательный платёж с очень длинным названием');
     expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
     await dialog.getByRole('button',{name:'Закрыть'}).click();
     await expect(dialog).toHaveCount(0);

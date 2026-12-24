@@ -5249,13 +5249,13 @@ function cashGapExplainSheet(){
   var bills=outs.filter(function(e){return !e.rule&&!e.carry});
   var saves=outs.filter(function(e){return e.rule||e.carry});
   var totalOut=w.start+inc-w.endBal;
-  var help=f.gap?'<p>Первая нехватка: <b>'+esc(dlabel(f.gapDate))+' · '+money(w.firstNeed||f.need)+'</b>.</p>'+
-    (f.need>(w.firstNeed||0)+0.5?'<p>Самая большая нехватка: <b>'+esc(dlabel(w.minDate))+' · '+money(f.need)+'</b>.</p>':'')+
-    (f.rec?'<p>Трать не больше '+money(f.rec.limit)+' в день с '+esc(dlabel(f.rec.from))+' по '+esc(dlabel(f.rec.until))+' включительно.</p>':'')+
+  var help=f.gap?'<p>Деньги закончатся <b>'+esc(dlabel(f.gapDate))+'</b>. Не хватит '+money(w.firstNeed||f.need)+'.</p>'+
+    (f.need>(w.firstNeed||0)+0.5?'<p>К '+esc(dlabel(w.minDate))+' будет не хватать <b>'+money(f.need)+'</b>.</p>':'')+
+    (f.rec?'<p><b>Чтобы дотянуть, трать не больше '+money(f.rec.limit)+' в день</b> по '+esc(dlabel(f.rec.until))+' включительно.</p>':'')+
     (f.hard?'<p>Даже без повседневных трат не хватит '+money(f.hard.deficit)+' '+esc(dlabel(f.hard.date))+'.</p>':'')+
     (f.hard&&f.hard.saves.length?'<p>Можно перенести необязательные пополнения копилок.</p>'+rows(f.hard.saves):'')+
-    (f.reserve&&f.reserve.pay?'<p>С выплаты '+esc(dlabel(f.reserve.pay.date))+' на жизнь остаётся '+money(f.reserve.left)+'. '+(f.reserveShort?'Резерва недостаточно.':'Можно оставить '+money(f.leave)+' на жизнь.')+'</p>':'<p>До первой нехватки нет выплаты, с которой можно оставить резерв.</p>')+
-    (f.rec?'<p class="fine">Резерв и снижение лимита — два варианта одной экономии. Не складывай их.</p>':''):'<p>Прогноз проверил каждый день. Денег хватит до '+esc(dlabel(w.end))+(uncertain.length?' даже без неподтверждённых поступлений':'')+'.</p>';
+    ((!f.rec||f.reserve&&f.reserve.left>0)?(f.reserve&&f.reserve.pay?'<p>С выплаты '+esc(dlabel(f.reserve.pay.date))+' на жизнь остаётся '+money(f.reserve.left)+'. '+(f.reserveShort?'Резерва недостаточно.':'Можно оставить '+money(f.leave)+' на жизнь.')+'</p>':'<p>До первой нехватки нет выплаты, с которой можно оставить резерв.</p>'):'')+
+    (f.rec&&f.reserve&&f.reserve.left>0?'<p class="fine">Резерв и снижение лимита — два варианта одной экономии. Не складывай их.</p>':''):'<p>Прогноз проверил каждый день. Денег хватит до '+esc(dlabel(w.end))+(uncertain.length?' даже без неподтверждённых поступлений':'')+'.</p>';
   sh={id:'cash-gap-explain'};
   openSheet('<h3>Как посчитано</h3><div class="cash-gap-explain"><p class="fine">С '+esc(dlabel(T))+' по '+esc(dlabel(w.end))+' включительно. Смотрим, сколько есть сейчас, что придёт и что уйдёт за весь этот период.</p>'+
     block('cards','Есть сейчас',w.start,'<p class="fine">Свободные деньги на жизнь, без уже отложенного в копилки.</p>')+

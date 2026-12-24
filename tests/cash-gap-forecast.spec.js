@@ -98,7 +98,8 @@ test('зарплата 10 января пришла 30 декабря: разр�
   await expect(endBlock.locator('.cash-gap-explain-amount')).toHaveText(await page.evaluate(()=>window.__CG.endMoney()));
   await expect(endBlock).toContainText('деньги могут закончиться раньше');
   await expect(dialog.locator('details')).toHaveCount(0);
-  await expect(dialog).toContainText('нет выплаты, с которой можно оставить резерв');
+  if(!f.rec) await expect(dialog).toContainText('нет выплаты, с которой можно оставить резерв');
+  else await expect(dialog).not.toContainText('Резерв и снижение лимита');
   await expect(dialog).toContainText('Аренда');
   await expect(dialog).toContainText('само ничего не списывает');
   await dialog.getByRole('button',{name:'Закрыть'}).click();
@@ -389,6 +390,7 @@ test('вся выплата в копилки: остаток частичног
 
 test('резерв только с выплаты до нехватки, lifePayoutLeft=0 не равен всей сумме', async ({ page }) => {
   await openApp(page, isolated({
+    simple:false,
     planFrom: '2027-01-01',
     accounts: [
       { id: 'main', name: 'Карта', type: 'main', start: 1000 },
@@ -410,9 +412,18 @@ test('резерв только с выплаты до нехватки, lifePay
   expect(f.leave).toBe(0);
   expect(f.reserveShort).toBeTruthy();
   const html = await page.evaluate(() => window.__CG.card());
-  expect(html).toContain('Резерва недостаточно');
+  expect(html).not.toContain('Резерва недостаточно');
   expect(html).toContain('15 января');
   expect(html).not.toContain('25 января');
+  await openPlan(page);
+  await page.getByRole('region',{name:'Хватит ли денег'}).getByRole('button',{name:'Как посчитано'}).click();
+  const dialog=page.getByRole('dialog');
+  const help=dialog.locator('.cash-gap-explain-block').filter({hasText:'Когда не хватит'});
+  await expect(help).toContainText('Резерва недостаточно');
+  await expect(help).toContainText('15 января');
+  await expect(help).toContainText('12 января');
+  await expect(help).not.toContainText('25 января');
+  await dialog.getByRole('button',{name:'Закрыть'}).click();
 });
 
 test('dayLimitAt: 600 на 2 дня и 1000 на следующие 5 дают 6200, ноль это 0 ₽', async ({ page }) => {

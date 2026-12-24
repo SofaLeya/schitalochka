@@ -13,6 +13,7 @@ async function openApp(page, state, { width = 390, clock = '2026-12-30' } = {}) 
     if (!html.includes(MARKER)) throw new Error('marker missing');
     const probe = `window.__CG={
       forecast(){return cashGapForecast()},
+      money(v){return money(v)},
       walk(){return cashGapWalk(null)},
       limit(){return dayLimit()},
       ordinary(){return cashGapOrdinaryLimit()},
@@ -87,18 +88,33 @@ test('зарплата 10 января пришла 30 декабря: разр�
   await openPlan(page);
   const card = page.getByRole('region', { name: 'Хватит ли денег' });
   await expect(card).toContainText('не хватит');
-  await expect(card).toContainText('Почему:');
-  await expect(card).toContainText('Аренда');
-  await expect(card).toContainText('нет выплаты, с которой можно оставить резерв');
-  await expect(card).not.toContainText('25 января');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(card.getByText('Аренда', {exact:false})).toHaveCount(0);
+  await card.getByRole('button',{name:'Как посчитано'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByRole('heading',{name:'Как посчитано'})).toBeVisible();
+  const blocks=dialog.locator('.cash-gap-explain-block');
+  await expect(blocks).toHaveCount(4);
+  const inc=f.walk.events.filter(e=>e&&e.date>='2026-12-30'&&e.date<=f.walk.end&&e.kind==='in'&&!e.uncertain&&+e.amt>0).reduce((sum,e)=>sum+(+e.amt||0),0);
+  const expected=await page.evaluate(values=>values.map(v=>window.__CG.money(v)),[f.walk.start,inc,f.walk.start+inc-f.walk.endBal,Math.abs(f.walk.endBal)]);
+  await expect(blocks.locator('.cash-gap-explain-amount')).toHaveText(expected);
+  for(const name of ['Есть сейчас','Придёт','Уйдёт',f.walk.endBal<0?'Не хватит':'Останется']) await expect(blocks.getByText(name,{exact:true})).toBeVisible();
+  if(f.walk.endBal>=0) await expect(dialog).toContainText('деньги могут закончиться раньше');
+  else await expect(dialog).not.toContainText('Даже если в конце плюс');
+  await expect(dialog.locator('details')).toHaveCount(0);
+  await expect(dialog).not.toContainText('Аренда');
+  await expect(dialog).not.toContainText('Резерв и снижение лимита');
+  await expect(dialog.locator('.cash-gap-explain-help')).toContainText('Деньги закончатся');
+  await dialog.getByRole('button',{name:'Закрыть'}).click();
+  await expect(dialog).toHaveCount(0);
   if (f.rec) {
-    await expect(card).toContainText('Временно снизь дневной лимит до');
+    await expect(card).toContainText('Снизить лимит с');
     await expect(card).toContainText('в день');
-    await expect(card.getByRole('button', { name: 'Применить временный лимит' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Применить лимит' })).toBeVisible();
   } else {
-    await expect(card).toContainText('нулевом дневном лимите');
+    await expect(card.getByText('нулевом дневном лимите', { exact: false })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Применить лимит' })).toHaveCount(0);
   }
-  await expect(card).toContainText('само ничего не списывает');
   expect(await page.evaluate(() => window.__CG.snap())).toBe(before);
 });
 
@@ -114,7 +130,8 @@ test('если денег достаточно, предупреждения о 
   await openPlan(page);
   const card = page.getByRole('region', { name: 'Хватит ли денег' });
   await expect(card).toContainText('свободных денег хватит');
-  await expect(card.getByRole('button', { name: 'Применить временный лимит' })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Применить лимит' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('уже оплаченный платёж не вычитается повторно', async ({ page }) => {
@@ -218,9 +235,10 @@ test('временный лимит только после подтвержде
   expect(rec && rec.limit >= 0 && rec.until).toBeTruthy();
   await openPlan(page);
   const card = page.getByRole('region', { name: 'Хватит ли денег' });
-  await expect(card).toContainText('Временно снизь дневной лимит до');
+  await expect(card).toContainText('Снизить лимит с');
   await expect(card).toContainText(String(rec.limit));
-  const apply = card.getByRole('button', { name: 'Применить временный лимит' });
+  const apply = card.getByRole('button', { name: 'Применить лимит' });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(apply).toBeVisible();
   const before = await page.evaluate(() => window.__CG.snap());
   const ordinaryLive = await page.evaluate(() => window.__CG.limit());
@@ -266,12 +284,16 @@ test('мобильный экран 320: текст разрыва читает�
   const card = page.getByRole('region', { name: 'Хватит ли денег' });
   await expect(card).toBeVisible();
   await expect(card).toContainText(/хватит|не хватит/);
-  await expect(card).toContainText('Почему:');
-  await expect(card).toContainText('само ничего не списывает');
+  await card.getByRole('button',{name:'Как посчитано'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText('Есть сейчас',{exact:true})).toBeVisible();
+  await expect(dialog.locator('details')).toHaveCount(0);
+  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+  await dialog.getByRole('button',{name:'Закрыть'}).click();
   const box = await card.boundingBox();
   expect(box.width).toBeLessThanOrEqual(320);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-  const apply = card.getByRole('button', { name: 'Применить временный лимит' });
+  const apply = card.getByRole('button', { name: 'Применить лимит' });
   if (await apply.count()) {
     const btn = await apply.boundingBox();
     expect(btn.height).toBeGreaterThanOrEqual(44);
@@ -308,8 +330,8 @@ test('просроченный неподтверждённый доход не 
   expect(f.walk.at['2026-12-30']).toBe(4100);
   expect(f.walk.endBal).toBe(4100);
   const html = await page.evaluate(() => window.__CG.card());
-  expect(html).toContain('Уточни дату прихода');
-  expect(html).toContain('6 000');
+  expect(html).toContain('Уточни поступления (1)');
+  expect(html).not.toContain('6 000');
   expect(await page.evaluate(() => window.__CG.bal())).toBe(4100);
 });
 
@@ -371,6 +393,7 @@ test('вся выплата в копилки: остаток частичног
 
 test('резерв только с выплаты до нехватки, lifePayoutLeft=0 не равен всей сумме', async ({ page }) => {
   await openApp(page, isolated({
+    simple:false,
     planFrom: '2027-01-01',
     accounts: [
       { id: 'main', name: 'Карта', type: 'main', start: 1000 },
@@ -392,9 +415,18 @@ test('резерв только с выплаты до нехватки, lifePay
   expect(f.leave).toBe(0);
   expect(f.reserveShort).toBeTruthy();
   const html = await page.evaluate(() => window.__CG.card());
-  expect(html).toContain('Резерва недостаточно');
+  expect(html).not.toContain('Резерва недостаточно');
   expect(html).toContain('15 января');
   expect(html).not.toContain('25 января');
+  await openPlan(page);
+  await page.getByRole('region',{name:'Хватит ли денег'}).getByRole('button',{name:'Как посчитано'}).click();
+  const dialog=page.getByRole('dialog');
+  const help=dialog.locator('.cash-gap-explain-help');
+  await expect(help).toContainText('Резерва недостаточно');
+  await expect(help).toContainText('15 января');
+  await expect(help).toContainText('12 января');
+  await expect(help).not.toContainText('25 января');
+  await dialog.getByRole('button',{name:'Закрыть'}).click();
 });
 
 test('dayLimitAt: 600 на 2 дня и 1000 на следующие 5 дают 6200, ноль это 0 ₽', async ({ page }) => {
@@ -437,7 +469,7 @@ test('временный лимит: отмена, ручная смена пл�
   const rec = await page.evaluate(() => window.__CG.forecast().rec);
   expect(rec && rec.until).toBeTruthy();
   await openPlan(page);
-  const apply = page.getByRole('button', { name: 'Применить временный лимит' });
+  const apply = page.getByRole('button', { name: 'Применить лимит' });
   await apply.click();
   await page.getByRole('button', { name: 'Отмена' }).click();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp || null)).toBeFalsy();
@@ -478,3 +510,43 @@ test('временный лимит: отмена, ручная смена пл�
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp || null)).toBeFalsy();
   expect(await page.evaluate(() => window.__CG.limit())).toBe(1800);
 });
+
+for(const width of [320,390]){
+  test('компактная карточка: неизбежная нехватка, детали и неподтверждённый доход ('+width+')', async ({page}) => {
+    await openApp(page, isolated({
+      simple:false,dayLimit:200,rare:[],
+      incomes:[{id:'late',name:'Подработка с очень длинным названием',amt:100,day:20,scheduled:'2026-12-20',sourceYM:'2026-12',acc:'main'}],
+      recur:[{id:'bill',name:'Обязательный платёж с очень длинным названием',amt:10000,day:31,cat:'rent'}],
+      planFrom:'2026-12-01',
+    }), {width});
+    const f=await page.evaluate(()=>window.__CG.forecast());
+    expect(f.uncertain).toHaveLength(1);
+    expect(f.hard).toBeTruthy();
+    await openPlan(page);
+    const card=page.getByRole('region',{name:'Хватит ли денег'});
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(card.getByText('Даже при нулевом дневном лимите', {exact:false})).toBeVisible();
+    await expect(card.getByText('Уточни поступления (1)', {exact:false})).toBeVisible();
+    const cardRubles=await card.evaluate(el=>el.textContent.match(/\d[^\S\r\n]₽/g)||[]);
+    expect(cardRubles.length).toBeGreaterThan(0);
+    expect(cardRubles.every(value=>value.endsWith('\u00a0₽'))).toBeTruthy();
+    await expect(card.getByRole('button',{name:'Применить лимит'})).toHaveCount(0);
+    await card.getByRole('button',{name:'Как посчитано'}).click();
+    const dialog=page.getByRole('dialog');
+    await expect(dialog.locator('details')).toHaveCount(0);
+    const amounts=await dialog.locator('.cash-gap-explain-amount').allTextContents();
+    expect(amounts).toHaveLength(4);
+    expect(amounts.every(value=>value.endsWith('\u00a0₽'))).toBeTruthy();
+    expect(f.walk.endBal).toBeLessThan(0);
+    await expect(dialog.locator('.cash-gap-explain-block').filter({hasText:'Не хватит'}).locator('.cash-gap-explain-value > span')).toHaveText('= −');
+    await expect(dialog).not.toContainText('Даже если в конце плюс');
+    await expect(dialog.getByText('Не учтено 1 поступление',{exact:false})).toBeVisible();
+    await expect(dialog).toContainText(await page.evaluate(()=>window.__CG.money(window.__CG.forecast().uncertain[0].amt)));
+    await expect(dialog).not.toContainText('Подработка с очень длинным названием');
+    await expect(dialog).not.toContainText('Обязательный платёж с очень длинным названием');
+    expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+    await dialog.getByRole('button',{name:'Закрыть'}).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
+  });
+}

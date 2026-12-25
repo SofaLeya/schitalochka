@@ -1,31 +1,41 @@
 const { test, expect } = require('@playwright/test');
 const { createServer } = require('node:http');
+const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const CURRENT = 'a'.repeat(40);
 const NEXT = 'b'.repeat(40);
 const root = path.join(__dirname, '..');
+const legacySw = fsSync.readFileSync(path.join(__dirname, 'fixtures/legacy-shell-sw.js'), 'utf8');
 const shellFiles = (() => {
   const sw = fsSync.readFileSync(path.join(root, 'sw.js'), 'utf8');
   return [...sw.split('const files = [')[1].split('];')[0].matchAll(/'([^']+)'/g)].map(match => match[1]);
 })();
 
+function intendedFile(file, build, extras = {}) {
+  return publishedFile(file, build, { ...extras, corruptNetwork: null });
+}
+
 async function publishedFile(file, build, extras = {}) {
+  if (file === 'sw.js' && extras.legacy) {
+    return Buffer.from(legacySw.replace('__BUILD__', build));
+  }
   let body = file === 'version.txt' ? Buffer.from(build) : await fs.readFile(path.join(root, file));
   if (file === 'index.html' || file === 'sw.js') body = Buffer.from(body.toString().replace('__BUILD__', build));
   if (extras.changeTgbk && file === 'tgbk.js') body = Buffer.from(`${body}\n// changed asset ${build}`);
   if (extras.deleteFile && file === extras.deleteFile) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
-  if (extras.corruptDownload && file === extras.corruptDownload) body = Buffer.from(`${body}\n// corrupt`);
+  if (extras.corruptNetwork && file === extras.corruptNetwork) body = Buffer.from(`${body}\n// corrupt-network`);
   return Buffer.from(body);
 }
 
 async function publishedManifest(build, extras = {}) {
   const files = {};
   for (const file of shellFiles) {
-    files[file] = crypto.createHash('sha256').update(await publishedFile(file, build, extras)).digest('hex');
+    files[file] = crypto.createHash('sha256').update(await intendedFile(file, build, extras)).digest('hex');
   }
   return { build, files };
 }
@@ -40,15 +50,19 @@ function startFixture(state) {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (!url.pathname.startsWith('/schitalochka/')) return res.writeHead(404).end();
     const file = url.pathname.slice('/schitalochka/'.length) || 'index.html';
-    const extras = state.extras || {};
+    const extras = { ...(state.extras || {}), legacy: !!state.legacy };
     try {
+      if (state.offline) {
+        state.log.push({ file, build: url.searchParams.get('sch-build'), status: 503 });
+        return res.writeHead(503).end('offline');
+      }
       if (extras.failFile && file === extras.failFile) {
         state.log.push({ file, build: url.searchParams.get('sch-build'), status: 500 });
         return res.writeHead(500).end('fail');
       }
       let body;
       if (file === 'shell-manifest.json') {
-        const key = JSON.stringify({ build: state.build, extras });
+        const key = JSON.stringify({ build: state.build, extras: { ...extras, legacy: false } });
         if (!manifestCache || manifestCache.key !== key) {
           manifestCache = { key, body: Buffer.from(JSON.stringify(await publishedManifest(state.build, extras))) };
         }
@@ -97,13 +111,67 @@ async function updateToWaiting(page) {
   await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting)).toBe(true);
 }
 
+async function activateWaiting(page, version) {
+  return page.evaluate(async next => {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const worker = reg.waiting;
+    if (!worker) throw new Error('No waiting worker');
+    const channel = new MessageChannel();
+    const result = new Promise(resolve => { channel.port1.onmessage = event => resolve(event.data); });
+    worker.postMessage({ type: 'sch-activate', version: next }, [channel.port2]);
+    return result;
+  }, version);
+}
+
 function swDownloads(log, build) {
   return log.filter(row => row.build === build && row.file !== 'shell-manifest.json');
 }
 
+async function offlineShell(page) {
+  return page.evaluate(async files => {
+    const build = document.querySelector('meta[name=app-build]').content;
+    const cache = await caches.open(`schitalochka-shell:/schitalochka/:${build}`);
+    const rows = [];
+    for (const file of files) {
+      const response = await fetch(file);
+      const body = await response.arrayBuffer();
+      const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))]
+        .map(byte => byte.toString(16).padStart(2, '0')).join('');
+      const cached = await cache.match(new URL(file, location.href));
+      rows.push({ file, ok: response.ok, status: response.status, hash, cached: !!cached });
+    }
+    return rows;
+  }, shellFiles);
+}
+
 test.describe('выборочное обновление оболочки', () => {
   test.use({ serviceWorkers: 'allow' });
-  test.setTimeout(90000);
+  test.setTimeout(120000);
+
+  test('генератор манифеста после подстановки BUILD хеширует опубликованные файлы', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sch-manifest-'));
+    try {
+      for (const file of ['sw.js', ...shellFiles]) {
+        await fs.mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+        await fs.copyFile(path.join(root, file), path.join(dir, file));
+      }
+      for (const file of ['index.html', 'sw.js']) {
+        const full = path.join(dir, file);
+        await fs.writeFile(full, (await fs.readFile(full, 'utf8')).replaceAll('__BUILD__', NEXT));
+      }
+      execFileSync('python3', [path.join(root, '.github/write-shell-manifest.py'), dir], { encoding: 'utf8' });
+      const manifest = JSON.parse(await fs.readFile(path.join(dir, 'shell-manifest.json'), 'utf8'));
+      expect(manifest.build).toBe(NEXT);
+      expect(Object.keys(manifest.files)).toHaveLength(272);
+      for (const file of shellFiles) {
+        const hash = crypto.createHash('sha256').update(await fs.readFile(path.join(dir, file))).digest('hex');
+        expect(manifest.files[file], file).toBe(hash);
+      }
+      expect((await fs.readFile(path.join(dir, 'index.html'), 'utf8')).includes(`content="${NEXT}"`)).toBe(true);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
 
   test('маленькое обновление качает только изменившиеся файлы и сохраняет данные', async ({ page, context }) => {
     const state = { build: CURRENT, extras: {}, log: [] };
@@ -125,20 +193,76 @@ test.describe('выборочное обновление оболочки', () =
       expect(await page.evaluate(() => document.querySelector('meta[name=app-build]').content)).toBe(CURRENT);
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries.length)).toBe(1);
 
-      await page.evaluate(async next => {
-        const reg = await navigator.serviceWorker.getRegistration();
-        reg.waiting.postMessage({ type: 'sch-activate', version: next });
-        await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
-      }, NEXT);
+      expect(await activateWaiting(page, NEXT)).toEqual({ ok: true });
+      await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL || '')).toContain('sw.js');
       await page.reload();
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
       await context.setOffline(true);
       await page.reload();
       await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
-      expect(await page.evaluate(async () => (await fetch('tgbk.js')).ok)).toBe(true);
+      const manifest = await publishedManifest(NEXT);
+      const rows = await offlineShell(page);
+      expect(rows).toHaveLength(272);
+      expect(rows.every(row => row.ok && row.cached && row.hash === manifest.files[row.file])).toBe(true);
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries[0].note)).toBe('Книга');
     } finally {
       await context.setOffline(false);
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+
+  test('старый SW обновляется новым, а не повторной установкой той же схемы', async ({ page, context }) => {
+    const state = { build: CURRENT, extras: {}, log: [], legacy: true };
+    const server = await startFixture(state);
+    const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    try {
+      await seed(page);
+      await page.goto(url);
+      await waitReady(page);
+      expect(await page.evaluate(async () => {
+        const keys = await caches.keys();
+        return keys.some(key => key.startsWith('schitalochka-shell:'));
+      })).toBe(true);
+      expect(swDownloads(state.log, CURRENT)).toHaveLength(272);
+
+      state.legacy = false;
+      state.build = NEXT;
+      state.log = [];
+      await updateToWaiting(page);
+      const update = swDownloads(state.log, NEXT);
+      expect(update.map(row => row.file).sort()).toEqual(['index.html']);
+      expect(update.reduce((n, row) => n + row.bytes, 0)).toBe((await publishedFile('index.html', NEXT)).length);
+
+      const waitingState = await page.evaluate(async next => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${next}`);
+        await cache.delete(new URL('index.html', location.href));
+        return {
+          cleanup: !!(await cache.match(new URL('.shell-cleanup', location.href))),
+          index: !!(await cache.match(new URL('index.html', location.href))),
+        };
+      }, NEXT);
+      expect(waitingState).toEqual({ cleanup: true, index: false });
+
+      await context.setOffline(true);
+      state.offline = true;
+      expect(await activateWaiting(page, NEXT)).toEqual({ ok: false });
+      expect(await page.evaluate(() => document.querySelector('meta[name=app-build]').content)).toBe(CURRENT);
+      expect(await page.evaluate(async current => (await caches.keys()).includes(`schitalochka-shell:/schitalochka/:${current}`), CURRENT)).toBe(true);
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries[0].note)).toBe('Книга');
+      await page.reload();
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
+
+      await context.setOffline(false);
+      state.offline = false;
+      expect(await activateWaiting(page, NEXT)).toEqual({ ok: true });
+      await page.reload();
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries.length)).toBe(1);
+    } finally {
+      await context.setOffline(false);
+      state.offline = false;
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     }
@@ -173,6 +297,78 @@ test.describe('выборочное обновление оболочки', () =
     }
   });
 
+  test('сетевой файл с чужим хешем отвергается при неизменном манифесте', async ({ page }) => {
+    const state = { build: CURRENT, extras: {}, log: [] };
+    const server = await startFixture(state);
+    const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    try {
+      await seed(page);
+      await page.goto(url);
+      await waitReady(page);
+
+      state.build = NEXT;
+      state.extras = { changeTgbk: true, corruptNetwork: 'tgbk.js' };
+      const honest = await publishedManifest(NEXT, { changeTgbk: true });
+      const served = crypto.createHash('sha256')
+        .update(await publishedFile('tgbk.js', NEXT, state.extras)).digest('hex');
+      expect(served).not.toBe(honest.files['tgbk.js']);
+
+      await page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        await reg.update();
+      });
+      await expect.poll(() => page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        return !!(reg.installing || reg.waiting);
+      })).toBe(false);
+      expect(await page.evaluate(() => document.querySelector('meta[name=app-build]').content)).toBe(CURRENT);
+      expect(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting)).toBe(false);
+      expect(await page.evaluate(async () => (await fetch('tgbk.js')).ok)).toBe(true);
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+
+  test('повреждённый waiting-файл после install не активирует новую сборку офлайн', async ({ page, context }) => {
+    const state = { build: CURRENT, extras: {}, log: [] };
+    const server = await startFixture(state);
+    const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    try {
+      await seed(page);
+      await page.goto(url);
+      await waitReady(page);
+      state.build = NEXT;
+      await updateToWaiting(page);
+
+      await page.evaluate(async next => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${next}`);
+        await cache.delete(new URL('index.html', location.href));
+        await cache.put(new URL('tgbk.js', location.href), new Response('broken-waiting'));
+      }, NEXT);
+
+      await context.setOffline(true);
+      state.offline = true;
+      expect(await activateWaiting(page, NEXT)).toEqual({ ok: false });
+      expect(await page.evaluate(() => document.querySelector('meta[name=app-build]').content)).toBe(CURRENT);
+      expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+      expect(await page.evaluate(async () => (await fetch('tgbk.js')).ok)).toBe(true);
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries[0].note)).toBe('Книга');
+      expect(await page.evaluate(async current => (await caches.keys()).includes(`schitalochka-shell:/schitalochka/:${current}`), CURRENT)).toBe(true);
+
+      await context.setOffline(false);
+      state.offline = false;
+      expect(await activateWaiting(page, NEXT)).toEqual({ ok: true });
+      await page.reload();
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+    } finally {
+      await context.setOffline(false);
+      state.offline = false;
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+
   test('ошибка загрузки, повтор, медленная сеть и две вкладки не смешивают версии', async ({ page, context }) => {
     const state = { build: CURRENT, extras: {}, log: [] };
     const server = await startFixture(state);
@@ -201,17 +397,56 @@ test.describe('выборочное обновление оболочки', () =
 
       state.extras = { changeTgbk: true, delayMs: 30 };
       await updateToWaiting(page);
-      await page.evaluate(async next => {
-        const reg = await navigator.serviceWorker.getRegistration();
-        reg.waiting.postMessage({ type: 'sch-activate', version: next });
-      }, NEXT);
-      await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL || '')).toContain('sw.js');
+      expect(await page.evaluate(async () => (await fetch('tgbk.js')).text())).not.toContain(`changed asset ${NEXT}`);
+      expect(await other.evaluate(async () => (await fetch('tgbk.js')).text())).not.toContain(`changed asset ${NEXT}`);
+      expect(await page.evaluate(() => document.querySelector('meta[name=app-build]').content)).toBe(CURRENT);
+
+      await page.locator('.tabs .plus').click();
+      await page.locator('#f_amt').fill('1200');
+      await page.locator('#f_note').fill('Такси');
+      expect(await activateWaiting(page, NEXT)).toEqual({ ok: true });
+      await expect(page.locator('#f_amt')).toHaveValue('1200');
+      await expect(page.locator('#f_note')).toHaveValue('Такси');
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      await expect(other.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+
       await page.reload();
       await other.reload();
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
       await expect(other.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+      expect(await page.evaluate(async () => (await fetch('tgbk.js')).text())).toContain(`changed asset ${NEXT}`);
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries.length)).toBe(1);
     } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+
+  test('активный кеш без файла не отдаёт чужую сборку с сети', async ({ page, context }) => {
+    const state = { build: CURRENT, extras: {}, log: [] };
+    const server = await startFixture(state);
+    const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    try {
+      await seed(page);
+      await page.goto(url);
+      await waitReady(page);
+      await page.evaluate(async current => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${current}`);
+        await cache.delete(new URL('tgbk.js', location.href));
+      }, CURRENT);
+      state.build = NEXT;
+      state.extras = { changeTgbk: true };
+      const missing = await page.evaluate(async () => {
+        const response = await fetch('tgbk.js');
+        return { ok: response.ok, status: response.status, text: await response.text() };
+      });
+      expect(missing.ok).toBe(false);
+      expect(missing.text).not.toContain(`changed asset ${NEXT}`);
+      await context.setOffline(true);
+      const offline = await page.evaluate(async () => (await fetch('tgbk.js')).status);
+      expect(offline).toBe(503);
+    } finally {
+      await context.setOffline(false);
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     }

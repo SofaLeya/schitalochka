@@ -388,10 +388,33 @@ const AppUpdate = (() => {
       if (keepDraft(version)) return;
       state.installMessage = 'Устанавливаю обновление…';
       render();
-      await waitFor(serviceWorkers, 'controllerchange', () => {
-        if (worker.state === 'redundant') throw new Error('Service worker activation failed');
-        return serviceWorkers.controller === worker;
-      }, () => worker.postMessage({ type: 'sch-activate', version }), remaining(deadline), worker);
+      await new Promise((resolve, reject) => {
+        const channel = new MessageChannel();
+        const timer = setTimeout(() => done(new Error('Service worker timeout')), remaining(deadline));
+        function done(error) {
+          clearTimeout(timer);
+          serviceWorkers.removeEventListener('controllerchange', check);
+          worker.removeEventListener('statechange', check);
+          channel.port1.close();
+          if (error) reject(error);
+          else resolve();
+        }
+        function check() {
+          try {
+            if (worker.state === 'redundant') throw new Error('Service worker activation failed');
+            if (serviceWorkers.controller === worker) done();
+          } catch (error) {
+            done(error);
+          }
+        }
+        channel.port1.onmessage = event => {
+          if (event.data?.ok === false) done(new Error('Service worker activation failed'));
+        };
+        serviceWorkers.addEventListener('controllerchange', check);
+        worker.addEventListener('statechange', check);
+        worker.postMessage({ type: 'sch-activate', version }, [channel.port2]);
+        check();
+      });
       openUpdatedPage(version);
     } catch (_) {
       state.installing = false;

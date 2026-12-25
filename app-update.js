@@ -7,6 +7,27 @@ const AppUpdate = (() => {
   const releaseUrl = 'https://api.github.com/repos/sofaleya/schitalochka/releases/tags/apk';
   const apkUrl = 'https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk';
   const connectionError = 'Не удалось проверить обновление. Проверь подключение и попробуй снова.';
+  const installError = 'Ой, магия споткнулась. Попробуем ещё раз?';
+  const magicPhrases = ['Колдую над обновлением…', 'Собираю искорки…', 'Шуршу заклинаниями…', 'Монстрик собирает обновку…'];
+  let magicIndex = 0, magicTimer = null;
+  function paintMagicPhrase() {
+    const phrase = document.querySelector('#app-update-notice .update-magic-phrase');
+    if (phrase) phrase.textContent = magicPhrases[magicIndex];
+  }
+  function stopMagic() {
+    if (magicTimer !== null) clearInterval(magicTimer);
+    magicTimer = null;
+  }
+  function startMagic() {
+    stopMagic();
+    magicIndex = 0;
+    paintMagicPhrase();
+    magicTimer = setInterval(() => {
+      if (!state.installing) { stopMagic(); return; }
+      magicIndex = (magicIndex + 1) % magicPhrases.length;
+      paintMagicPhrase();
+    }, 4000);
+  }
   const state = { web: null, android: null, checking: false, installing: false, installMessage: '' };
 
   function installedAndroid() {
@@ -83,12 +104,14 @@ const AppUpdate = (() => {
     if (!notice) return;
     const native = !!state.android?.version && !state.installing;
     const web = !!state.web?.version || state.installing;
-    notice.hidden = navigator.onLine === false || (!native && !web);
+    notice.hidden = (navigator.onLine === false && !state.installing && !state.web?.error) || (!native && !web);
     if (notice.hidden) return;
     let message = native ? state.android.message : 'Доступно обновление';
     if (state.installing) message = state.installMessage || 'Загружаю обновление…';
-    else if (!native && state.web.error) message = state.web.message;
-    notice.querySelector('[role="status"]').textContent = message;
+    else if (!native && state.web.error) message = navigator.onLine === false ? 'Нет подключения. Попробуем ещё раз?' : state.web.message;
+    const status = notice.querySelector('[role="status"]');
+    if (status.textContent !== message) status.textContent = message;
+    notice.querySelector('.update-magic')?.toggleAttribute('hidden', !state.installing);
     notice.classList.toggle('is-installing', state.installing);
     notice.querySelector('.update-loader').toggleAttribute('hidden', !state.installing);
     notice.querySelector('.update-notice-action').innerHTML = native ? androidUpdateLink('Скачать обновление') :
@@ -301,6 +324,7 @@ const AppUpdate = (() => {
     if (!version || busy() || draftOpen()) return;
     state.installing = true;
     state.installMessage = 'Загружаю обновление…';
+    startMagic();
     state.web = { message: state.installMessage };
     render();
     let slow;
@@ -368,10 +392,11 @@ const AppUpdate = (() => {
       openUpdatedPage(version);
     } catch (_) {
       state.installing = false;
-      state.web = { version, error: true, message: 'Не удалось установить обновление. Проверь подключение и попробуй снова.' };
+      state.web = { version, error: true, message: installError };
       render();
     } finally {
       clearTimeout(slow);
+      stopMagic();
     }
   }
 

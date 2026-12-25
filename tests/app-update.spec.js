@@ -359,7 +359,7 @@ test.describe('установка PWA', () => {
       await expect(notice(page).getByRole('button', { name: 'Обновить' })).toBeVisible();
       // Метаданные и worker уже опубликованы, но сервер ещё отдаёт старый HTML.
       await about.getByRole('button', { name: 'Обновить' }).click();
-      await expect(status(page)).toContainText('Не удалось установить обновление', { timeout: 25000 });
+      await expect(status(page)).toContainText('Ой, магия споткнулась.', { timeout: 25000 });
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
       shell = NEXT;
       await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().then(() => {}));
@@ -492,7 +492,8 @@ for (const width of [320, 390]) {
   test(`при загрузке вместо кнопки крутится монстрик из Android-плитки на ${width} px`, async ({ page }) => {
     await prepare(page);
     await mockWeb(page);
-    await page.setViewportSize({ width, height: 740 });
+    await page.setViewportSize({ width, height: width === 320 ? 600 : 740 });
+    await page.clock.install();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
       delete Navigator.prototype.serviceWorker;
@@ -518,6 +519,19 @@ for (const width of [320, 390]) {
     await expect(loader).toBeVisible();
     await expect(loader).toHaveCSS('animation-name', 'update-monster-spin');
     await expect(loader).toHaveAttribute('aria-hidden', 'true');
+    const magic = banner.locator('.update-magic');
+    const whisper = magic.locator('.update-magic-phrase');
+    const sweep = magic.locator('.update-magic-sweep');
+    await expect(magic).toBeVisible();
+    await expect(magic).toHaveAttribute('aria-hidden', 'true');
+    await expect(sweep).toHaveCSS('animation-name', 'update-magic-sweep');
+    await expect(whisper).toHaveText('Колдую над обновлением…');
+    await page.clock.fastForward(4100);
+    await expect(whisper).toHaveText('Собираю искорки…');
+    await expect(banner.getByRole('status')).toHaveText('Загружаю обновление…');
+    await page.clock.fastForward(4100);
+    await expect(whisper).toHaveText('Шуршу заклинаниями…');
+    await expect(banner.getByRole('status')).toHaveText('Загружаю обновление…');
     const tile = await fs.readFile(path.join(root, 'android/app/src/main/res/drawable/ic_qs_fluff.xml'), 'utf8');
     const paths = [...tile.matchAll(/android:pathData="([^"]+)"/g)].map(match => match[1]);
     expect(await loader.locator('path').evaluateAll(nodes => nodes.map(node => node.getAttribute('d')))).toEqual(paths);
@@ -527,15 +541,31 @@ for (const width of [320, 390]) {
     expect(await banner.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(loader).toHaveCSS('animation-name', 'none');
+    await expect(sweep).toHaveCSS('animation-name', 'none');
+    await expect(magic).toBeVisible();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.locator('html').evaluate(node => node.classList.add('ux-motion-off'));
     await expect(loader).toHaveCSS('animation-name', 'none');
+    await expect(sweep).toHaveCSS('animation-name', 'none');
 
     await expect.poll(() => !!failDownload).toBe(true);
     failDownload();
-    await expect(banner.getByRole('status')).toContainText('Не удалось установить обновление');
+    await expect(banner.getByRole('status')).toContainText('Ой, магия споткнулась.');
     await expect(loader).toBeHidden();
     await expect(button).toBeVisible();
+    await expect(button).toBeEnabled();
+    await expect(magic).toBeHidden();
+    const stopped = await whisper.textContent();
+    await page.clock.fastForward(5000);
+    expect(await whisper.textContent()).toBe(stopped);
+    // Retry really restarts the single animation and phase from the beginning.
+    failDownload = null;
+    await button.click();
+    await expect(whisper).toHaveText('Колдую над обновлением…');
+    await expect(magic).toBeVisible();
+    await expect.poll(() => !!failDownload).toBe(true);
+    failDownload();
+    await expect(magic).toBeHidden();
     await expect(button).toBeEnabled();
   });
 }

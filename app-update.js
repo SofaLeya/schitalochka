@@ -322,6 +322,10 @@ const AppUpdate = (() => {
     return worker;
   }
 
+  async function checkpoint(version) {
+    try { await window.schBeforeUpdate(build, version); } catch (_) { throw Object.assign(new Error(), { checkpoint: true }); }
+  }
+
   async function installWeb() {
     let version = state.web?.version;
     if (!version || busy() || draftOpen()) return;
@@ -344,6 +348,8 @@ const AppUpdate = (() => {
         if (new DOMParser().parseFromString(html, 'text/html').querySelector(buildMeta)?.content !== version) {
           throw new Error('Web build changed');
         }
+        if (keepDraft(version)) return;
+        await checkpoint(version);
         openUpdatedPage(version, url);
         return;
       }
@@ -386,6 +392,8 @@ const AppUpdate = (() => {
       }
       if (!isBuild(actual) || actual !== version) throw new Error('Web build changed');
       if (keepDraft(version)) return;
+      await checkpoint(version);
+      if (keepDraft(version)) return;
       state.installMessage = 'Устанавливаю обновление…';
       render();
       await new Promise((resolve, reject) => {
@@ -416,9 +424,9 @@ const AppUpdate = (() => {
         check();
       });
       openUpdatedPage(version);
-    } catch (_) {
+    } catch (error) {
       state.installing = false;
-      state.web = { version, error: true, message: installError };
+      state.web = { version, error: true, message: error?.checkpoint ? 'Не удалось сохранить копию. Обновление отложено. Повтори или сохрани файл в настройках копий.' : installError };
       render();
     } finally {
       clearTimeout(slow);

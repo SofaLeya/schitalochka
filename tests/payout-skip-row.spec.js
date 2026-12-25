@@ -181,7 +181,7 @@ for(const width of [320,390])test('вторичная ссылка пропус�
   await page.locator('[data-a=tab][data-v=plan]').click();
   await page.getByRole('button',{name:'Копилки',exact:true}).click();
   const fold=page.locator('.pot-configured-pending');
-  if(await fold.count()&&!(await fold.evaluate(el=>el.open)))await fold.locator('summary').click();
+  if(await fold.count()&&!(await fold.evaluate(el=>el.open)))await fold.locator('summary .pending-title').click();
   await page.locator('[data-a=applyP]').first().click();
   const btn=skip(page,'Копилка А'),sheet=page.locator('#ov .payout-sheet');
   await expect(sheet).toBeVisible();await expect(btn).toBeVisible();
@@ -209,7 +209,7 @@ test('раскрытые готовые выплаты не схлопывают
   const fold=page.locator('.pot-configured-pending');
   await expect(fold).toBeVisible();
   expect(await fold.evaluate(el=>el.open)).toBeFalsy();
-  await fold.locator('summary').click();
+  await fold.locator('summary .pending-title').click();
   await expect(fold.locator('[data-a=applyP]')).toBeVisible();
   const before=await raw(page);
   // Deterministically reproduce an unrelated asynchronous render between the
@@ -221,7 +221,41 @@ test('раскрытые готовые выплаты не схлопывают
   await expect(page.locator('#ov .payout-sheet')).toBeVisible();
   await page.locator('#ov .payout-sheet').getByRole('button',{name:'Отмена',exact:true}).click();
   expect((await raw(page)).entries).toEqual(before.entries);
-  await fold.locator('summary').click();
+  await fold.locator('summary .pending-title').click();
   await page.evaluate(()=>window.__PS.rerender());
   expect(await fold.evaluate(el=>el.open)).toBeFalsy();
+});
+
+for(const width of [320,390])for(const theme of ['light','dark'])test('видимое действие в свернутой карточке готовой выплаты '+width+' '+theme,async({page})=>{
+  await page.emulateMedia({colorScheme:theme});await open(page,fixture(),width);
+  await page.locator('[data-a=tab][data-v=plan]').click();
+  await page.getByRole('button',{name:'Копилки',exact:true}).click();
+  const fold=page.locator('.pot-configured-pending'),action=fold.locator('.pending-action');
+  await expect(fold).toBeVisible();expect(await fold.evaluate(el=>el.open)).toBeFalsy();
+  await expect(action).toBeVisible();await expect(action).toHaveText('Разложить');
+  const box=await action.boundingBox();expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(await fold.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+  const before=await raw(page);
+  await action.click();
+  const sheet=page.locator('#ov .payout-sheet');await expect(sheet).toBeVisible();await expect(input(page,'rA')).toBeVisible();
+  expect(await fold.evaluate(el=>el.open)).toBeFalsy();
+  await sheet.getByRole('button',{name:'Отмена',exact:true}).click();
+  expect((await raw(page)).entries).toEqual(before.entries);expect((await raw(page)).rules).toEqual(before.rules);
+  await expect(action).toBeVisible();
+});
+test('несколько готовых выплат: явный выбор открывает список, а не распределяет деньги',async({page})=>{
+  const st=fixture({rules:[...fixture().rules,{id:'earlier',name:'Раньше',acc:'a',day:20,amt:200}]});
+  await open(page,st);
+  await page.locator('[data-a=tab][data-v=plan]').click();
+  await page.getByRole('button',{name:'Копилки',exact:true}).click();
+  const fold=page.locator('.pot-configured-pending'),action=fold.locator('.pending-action');
+  await expect(action).toHaveText('Выбрать');
+  const before=await raw(page);await action.click();
+  expect(await fold.evaluate(el=>el.open)).toBeTruthy();
+  await expect(fold.locator('[data-a=applyP]')).toHaveCount(2);
+  await expect(action).toBeHidden();
+  await expect(page.locator('#ov .payout-sheet')).toHaveCount(0);
+  await page.evaluate(()=>window.__PS.rerender());expect(await fold.evaluate(el=>el.open)).toBeTruthy();
+  await fold.locator('summary .pending-title').click();expect(await fold.evaluate(el=>el.open)).toBeFalsy();
+  await expect(action).toBeVisible();expect((await raw(page)).entries).toEqual(before.entries);
 });

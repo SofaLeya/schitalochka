@@ -174,3 +174,30 @@ test('повторное открытие выплаты с пропуском �
   await commit(page);const result=await raw(page);
   expect(transfers(result)).toEqual(transfers(moved));expect(result.carry).toEqual(moved.carry);
 });
+
+for(const width of [320,390])test('вторичная ссылка пропустить/вернуть компактна и доступна '+width+'px',async({page})=>{
+  await open(page,fixture(),width);
+  const before=await raw(page);
+  await page.locator('[data-a=tab][data-v=plan]').click();
+  await page.getByRole('button',{name:'Копилки',exact:true}).click();
+  const fold=page.locator('.pot-configured-pending');
+  if(await fold.count()&&!(await fold.evaluate(el=>el.open)))await fold.locator('summary').click();
+  await page.locator('[data-a=applyP]').first().click();
+  const btn=skip(page,'Копилка А'),sheet=page.locator('#ov .payout-sheet');
+  await expect(sheet).toBeVisible();await expect(btn).toBeVisible();
+  const geometry=await btn.evaluate(b=>{
+    const row=b.closest('.po-row'),inp=row.querySelector('.po_in'),ck=row.querySelector('.po_ck');
+    const box=b.getBoundingClientRect(),r=row.getBoundingClientRect(),i=inp.getBoundingClientRect(),c=ck.getBoundingClientRect();
+    const st=getComputedStyle(b);return {h:box.height,w:box.width,rowH:r.height,contained:box.left>=r.left&&box.right<=i.left&&i.right<=c.left,background:st.backgroundColor,weight:st.fontWeight,shadow:st.boxShadow};
+  });
+  expect(geometry.h).toBeGreaterThanOrEqual(44);expect(geometry.w).toBeGreaterThanOrEqual(44);
+  expect(geometry.rowH).toBeLessThanOrEqual(80);expect(geometry.contained).toBeTruthy();
+  expect(geometry.background).toBe('rgba(0, 0, 0, 0)');expect(geometry.weight).toBe('400');expect(geometry.shadow).toBe('none');
+  expect(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+  const previous=await input(page,'rA').inputValue();
+  await btn.click();await expect(input(page,'rA')).toHaveValue('0');
+  await expect(restore(page,'Копилка А')).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  await restore(page,'Копилка А').click();await expect(input(page,'rA')).toHaveValue(previous);
+  await sheet.getByRole('button',{name:'Отмена',exact:true}).click();
+  expect((await raw(page)).entries).toEqual(before.entries);expect((await raw(page)).ruleZero).toEqual(before.ruleZero);
+});

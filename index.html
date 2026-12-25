@@ -158,7 +158,12 @@ h1,h2,h3,p{margin:0}
 .payout-sheet .po-row .cico{width:28px;height:28px;font-size:14px}
 .payout-sheet .po-row .t{font-size:14px;overflow-wrap:anywhere}
 .payout-sheet .po-row .s{font-size:11px;overflow-wrap:anywhere}
-.payout-sheet .po-skip-btn{min-height:44px;padding:0 6px;font-size:12px;max-width:100%;margin-top:3px;white-space:normal;overflow-wrap:anywhere}
+.payout-sheet .po-row-meta{display:flex;align-items:center;gap:4px;min-width:0}
+.payout-sheet .po-row-meta .s{flex:1 1 0;min-width:0}
+.payout-sheet .po-skip-btn{flex:0 0 auto;min-height:44px;min-width:44px;max-width:100%;padding:0 2px;margin:0;border:0;border-radius:4px;background:transparent;box-shadow:none;color:var(--muted);font:inherit;font-size:12px;font-weight:400;text-decoration:underline;text-underline-offset:2px;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.payout-sheet .po-skip-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.payout-sheet .po-skip-btn:disabled{opacity:.55;cursor:default}
+.payout-sheet .po-skipped .po-skip-btn:not(:disabled){color:var(--accent)}
 .payout-sheet .po-skip-btn[hidden]{display:none}
 .payout-sheet .po-skipped .po_in{opacity:.7}
 .payout-sheet .po-done{opacity:.55}
@@ -4032,8 +4037,8 @@ function poSkipReserve(){return [].reduce.call(document.querySelectorAll('.po_in
 function poRow(acc,plan,attrs,sub,done,base){
   var a=accById(acc),name=esc(accName(a));
   return '<div class="row po-row'+(done?' po-done':'')+'"><span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span>'+
-    '<div class="grow"><div class="t">'+name+'</div><div class="s">'+sub+'</div>'+
-    (attrs.indexOf('data-rule=')===0?'<button type="button" class="btn ghost sm po-skip-btn" data-a="poToggleSkip" aria-label="Пропустить · '+name+'"'+(done?' hidden':'')+'>Пропустить</button>':'')+'</div>'+
+    '<div class="grow"><div class="t">'+name+'</div><div class="po-row-meta"><div class="s">'+sub+'</div>'+
+    (attrs.indexOf('data-rule=')===0?'<button type="button" class="po-skip-btn" data-a="poToggleSkip" aria-label="Пропустить · '+name+'"'+(done?' hidden':'')+'>Пропустить</button>':'')+'</div></div>'+
     '<input class="po_in" '+attrs+' data-acc="'+esc(acc)+'" data-plan="'+plan+'" data-base="'+base+'"'+
     (done?' data-done="'+esc(done.id)+'" readonly':'')+
     ' inputmode="decimal" aria-label="Сумма · '+name+'" value="'+(done?done.amt:plan)+'" oninput="poUpd()">'+

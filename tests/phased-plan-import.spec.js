@@ -136,3 +136,50 @@ test('предпросмотр этапов не показывает нехва
   await dlg.getByRole('button',{name:'Не менять'}).click();
   await promise;
 });
+
+test('справочные заметки без даты можно скрыть и вернуть, не меняя план и историю',async({page})=>{
+  await page.clock.setFixedTime(new Date(2026,11,1,12));
+  await setPhaseData(page);await savePhase(page);
+  const finance=()=>run(page,()=>[S.accounts,S.entries,S.rules,S.recur,S.planPhase,S.potPlans,S.carry,S.payoutPrefs,S.ruleZero,balance()]);
+  const before=await finance();
+  const openBills=async()=>{
+    await page.locator('[data-a=tab][data-v=plan]').click();
+    await page.locator('[data-a=itab][data-v=payments]').click();
+    await expect(page.locator('.plan-bills')).toContainText('Аренда');
+  };
+  await openBills();
+  const notes=page.locator('.plan-bills-undated');
+  await notes.locator('summary').click();
+  await expect(notes).toContainText('Домен');
+  await notes.getByRole('button',{name:'Скрыть заметки без даты'}).click();
+  await expect(notes).toHaveCount(0);
+  await expect(page.locator('.plan-bills')).toContainText('Аренда');
+  expect(await finance()).toEqual(before);
+  expect(await run(page,()=>S.ui.hideUndatedPayments)).toBe(true);
+  await page.reload();await openBills();
+  await expect(notes).toHaveCount(0);
+  expect(await finance()).toEqual(before);
+  // Cloud merge must preserve the preference and untouched notes when another
+  // device updates unrelated UI fields. Adopt the merged snapshot as storage does.
+  const merged=await run(page,()=>{
+    const mine=JSON.parse(JSON.stringify(S)),base=JSON.parse(JSON.stringify(S)),remote=JSON.parse(JSON.stringify(S));
+    delete base.ui.hideUndatedPayments;delete remote.ui.hideUndatedPayments;
+    remote.ui.hideVacations=true;
+    const out=merge3State(base,mine,remote);
+    const raw=JSON.stringify(out);localStorage.setItem('podkopka-v1',raw);adoptStored(raw);return [out.ui.hideUndatedPayments,out.ui.hideVacations];
+  });
+  expect(merged).toEqual([true,true]);
+  await expect(notes).toHaveCount(0);
+  expect(await finance()).toEqual(before);
+  await page.locator('[data-a=tab][data-v=home]').click();
+  await page.locator('.top [data-a=settings]').click();
+  await page.locator('.ux-settings[data-v=planning]').click();
+  const toggle=page.getByRole('checkbox',{name:'Скрыть заметки без даты в платежах'});
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await page.reload();await openBills();
+  await expect(notes).toBeVisible();
+  await notes.locator('summary').click();
+  await expect(notes).toContainText('Домен');
+  expect(await finance()).toEqual(before);
+});

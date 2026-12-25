@@ -60,6 +60,10 @@ async function openExport(page, format, device, shareSupport = 'files') {
   await page.fill('#f_amt', '450');
   await page.fill('#f_note', note);
   await page.locator('#fm button[type=submit]').click();
+  await expect(page.locator('#ov .sheet')).toBeHidden();
+  /* Первая запись показывает награду ~10 с; тост перекрывает нижние кнопки Анализа. */
+  const toast = page.locator('#toast');
+  if (await toast.isVisible()) await toast.evaluate(el => { el.hidden = true; });
 
   if (format === 'JSON') {
     await page.getByRole('button', { name: 'Настройки', exact: true }).click();

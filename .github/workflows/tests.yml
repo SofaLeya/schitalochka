@@ -15,31 +15,47 @@ permissions:
   pages: write
   id-token: write
 
-# Keep Pages jobs serialized.
+# Pages/main остаются сериализованными. PR не ждут выкладку и отменяют устаревший прогон той же ветки.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pr-tests-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  playwright:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: npm install
+          cache: npm
+      - run: npm ci
       # на раннере GitHub уже стоит Google Chrome - тесты идут в нём, ничего не скачиваем (это было самое долгое)
       - name: Браузер для тестов
         run: |
           if [ -x /usr/bin/google-chrome ]; then echo "CHROME_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"
           else npx playwright install --with-deps chromium; fi
-      - run: npx playwright test
+      - run: npx playwright test --shard=${{ matrix.shard }}/2
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: playwright-report/
+
+  # Имя проверки остаётся «test», чтобы выкладка по-прежнему ждала полный набор.
+  test:
+    needs: playwright
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Сверить шарды
+        run: |
+          echo "playwright shards: ${{ needs.playwright.result }}"
+          test "${{ needs.playwright.result }}" = "success"
 
   # Сайт выкладывается только если все тесты зелёные
   deploy:

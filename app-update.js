@@ -8,7 +8,7 @@ const AppUpdate = (() => {
   const apkUrl = 'https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk';
   const connectionError = 'Не удалось проверить обновление. Проверь подключение и попробуй снова.';
   const installError = 'Ой, магия споткнулась!';
-  const magicPhrases = ['Колдую над обновлением…', 'Собираю искорки…', 'Шуршу заклинаниями…', 'Монстрик собирает обновку…'];
+  const magicPhrases = ['Колдую над обновлением…', 'Собираю искорки…', 'Взбалтываю магию…', 'Монстрик шуршит заклинаниями…'];
   let magicIndex = 0, magicTimer = null;
   function paintMagicPhrase() {
     const phrase = document.querySelector('#app-update-notice .update-magic-phrase');
@@ -113,6 +113,9 @@ const AppUpdate = (() => {
     if (status.textContent !== message) status.textContent = message;
     notice.querySelector('.update-magic')?.toggleAttribute('hidden', !state.installing);
     notice.classList.toggle('is-installing', state.installing);
+    notice.classList.toggle('has-install-detail', state.installing && message !== 'Загружаю обновление…');
+    notice.querySelector('.update-magic-phrase')?.toggleAttribute('hidden', !state.installing);
+    notice.querySelector('.update-orbit')?.toggleAttribute('hidden', !state.installing);
     notice.querySelector('.update-loader').toggleAttribute('hidden', !state.installing);
     notice.querySelector('.update-notice-action').innerHTML = native ? androidUpdateLink('Скачать обновление') :
       '<button class="btn sm" type="button" data-a="installWebUpdate"' + (busy() ? ' disabled' : '') + '>Обновить</button>';

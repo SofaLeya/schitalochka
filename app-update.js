@@ -7,7 +7,7 @@ const AppUpdate = (() => {
   const releaseUrl = 'https://api.github.com/repos/sofaleya/schitalochka/releases/tags/apk';
   const apkUrl = 'https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk';
   const connectionError = 'Не удалось проверить обновление. Проверь подключение и попробуй снова.';
-  const state = { web: null, android: null, checking: false, installing: false };
+  const state = { web: null, android: null, checking: false, installing: false, installMessage: '' };
 
   function installedAndroid() {
     const bridge = window.AndroidApp;
@@ -42,7 +42,7 @@ const AppUpdate = (() => {
   function statusHtml() {
     if (navigator.onLine === false && !state.installing) return `<p class="fine">${connectionError}</p>`;
     if (state.installing || state.checking) {
-      return `<p class="fine">${state.installing ? 'Загружаю обновление…' : 'Проверяю обновления…'}</p>`;
+      return `<p class="fine">${state.installing ? (state.installMessage || 'Загружаю обновление…') : 'Проверяю обновления…'}</p>`;
     }
     const results = [state.web, state.android].filter(Boolean);
     const messages = results.filter(result => !result.current).map(result => result.message);
@@ -86,7 +86,7 @@ const AppUpdate = (() => {
     notice.hidden = navigator.onLine === false || (!native && !web);
     if (notice.hidden) return;
     let message = native ? state.android.message : 'Доступно обновление';
-    if (state.installing) message = 'Загружаю обновление…';
+    if (state.installing) message = state.installMessage || 'Загружаю обновление…';
     else if (!native && state.web.error) message = state.web.message;
     notice.querySelector('[role="status"]').textContent = message;
     notice.classList.toggle('is-installing', state.installing);
@@ -220,12 +220,13 @@ const AppUpdate = (() => {
     checkOnReturn();
   }
 
-  function waitFor(target, event, read, start = () => {}) {
+  function waitFor(target, event, read, start = () => {}, milliseconds = 20000, watchWorker = null) {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => finish(new Error('Service worker timeout')), 20000);
+      const timer = setTimeout(() => finish(new Error('Service worker timeout')), milliseconds);
       function finish(error) {
         clearTimeout(timer);
         target.removeEventListener(event, check);
+        watchWorker?.removeEventListener('statechange', check);
         if (error) reject(error);
         else resolve();
       }
@@ -233,18 +234,19 @@ const AppUpdate = (() => {
         try { if (read()) finish(); } catch (error) { finish(error); }
       }
       target.addEventListener(event, check);
+      watchWorker?.addEventListener('statechange', check);
       try { start(); } catch (error) { finish(error); return; }
       check();
     });
   }
 
-  async function workerBuild(worker) {
+  async function workerBuild(worker, milliseconds = 10000) {
     const channel = new MessageChannel();
     try {
       return await timed(() => new Promise(resolve => {
         channel.port1.onmessage = event => resolve(event.data);
         worker.postMessage({ type: 'sch-build' }, [channel.port2]);
-      }), 2000);
+      }), milliseconds);
     } finally {
       channel.port1.close();
     }
@@ -272,12 +274,36 @@ const AppUpdate = (() => {
     else location.reload();
   }
 
+  // The full offline shell is ~20 MiB. On a 1 Mbps connection that alone
+  // needs about 160 seconds; a 20-second statechange timeout does not cancel
+  // the actual installation, so it only causes a false failure and second click.
+  const shellInstallMs = 240000;
+  function remaining(deadline) {
+    return Math.max(1, deadline - Date.now());
+  }
+
+  async function installedWorker(reg, deadline, reuse = true) {
+    let worker = reuse && (reg.installing || reg.waiting);
+    if (!worker) {
+      await timed(() => reg.update(), remaining(deadline));
+      worker = reg.installing || reg.waiting || reg.active;
+    }
+    if (!worker) throw new Error('Service worker missing');
+    await waitFor(worker, 'statechange', () => {
+      if (worker.state === 'redundant') throw new Error('Service worker installation failed');
+      return ['installed', 'activating', 'activated'].includes(worker.state);
+    }, undefined, remaining(deadline));
+    return worker;
+  }
+
   async function installWeb() {
-    const version = state.web?.version;
+    let version = state.web?.version;
     if (!version || busy() || draftOpen()) return;
     state.installing = true;
-    state.web = { message: 'Загружаю обновление…' };
+    state.installMessage = 'Загружаю обновление…';
+    state.web = { message: state.installMessage };
     render();
+    let slow;
     try {
       let reg = null;
       if (canUseWorker()) {
@@ -296,22 +322,56 @@ const AppUpdate = (() => {
       }
 
       const serviceWorkers = navigator.serviceWorker;
-      await timed(() => reg.update(), 20000);
-      const worker = reg.installing || reg.waiting || reg.active;
-      if (!worker) throw new Error('Service worker missing');
-      await waitFor(worker, 'statechange', () => {
-        if (worker.state === 'redundant') throw new Error('Service worker installation failed');
-        return ['installed', 'activating', 'activated'].includes(worker.state);
-      });
-      if (await workerBuild(worker) !== version) throw new Error('Web build changed');
+      const deadline = Date.now() + shellInstallMs;
+      slow = setTimeout(() => {
+        if (!state.installing) return;
+        state.installMessage = 'Загрузка файлов может занять несколько минут…';
+        render();
+      }, 20000);
+
+      // The browser may already be downloading this shell (or have a waiting
+      // worker). Join that installation instead of starting another update.
+      let worker = await installedWorker(reg, deadline);
+      let actual = await workerBuild(worker, Math.min(10000, remaining(deadline)));
+      // A deployment may have changed even if a waiting worker matches the
+      // old banner. Confirm the current published build before activation.
+      let latest = await checkWeb();
+      if (latest.current) {
+        state.installing = false;
+        state.web = latest;
+        render();
+        return;
+      }
+      version = latest.version;
+      if (actual !== version) {
+        // A stale waiting worker is not the latest shell. Check the
+        // registration once more within the same download deadline.
+        worker = await installedWorker(reg, deadline, false);
+        actual = await workerBuild(worker, Math.min(10000, remaining(deadline)));
+        latest = await checkWeb();
+        if (latest.current) {
+          state.installing = false;
+          state.web = latest;
+          render();
+          return;
+        }
+        version = latest.version;
+      }
+      if (!isBuild(actual) || actual !== version) throw new Error('Web build changed');
       if (keepDraft(version)) return;
-      await waitFor(serviceWorkers, 'controllerchange', () => serviceWorkers.controller === worker,
-        () => worker.postMessage({ type: 'sch-activate', version }));
+      state.installMessage = 'Устанавливаю обновление…';
+      render();
+      await waitFor(serviceWorkers, 'controllerchange', () => {
+        if (worker.state === 'redundant') throw new Error('Service worker activation failed');
+        return serviceWorkers.controller === worker;
+      }, () => worker.postMessage({ type: 'sch-activate', version }), remaining(deadline), worker);
       openUpdatedPage(version);
     } catch (_) {
       state.installing = false;
       state.web = { version, error: true, message: 'Не удалось установить обновление. Проверь подключение и попробуй снова.' };
       render();
+    } finally {
+      clearTimeout(slow);
     }
   }
 

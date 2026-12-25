@@ -400,6 +400,92 @@ test.describe('установка PWA', () => {
       await new Promise(resolve => server.close(resolve));
     }
   });
+  for (const alreadyWaiting of [false, true]) {
+  test(alreadyWaiting
+    ? 'готовый ожидающий worker устарел после проверки версии: один клик устанавливает последнюю'
+    : 'медленная подготовка файлов более 20 секунд завершается с одного нажатия даже при новой выкладке', async ({ page, context }) => {
+    test.setTimeout(80000);
+    const newest = 'c'.repeat(40);
+    let publish = CURRENT, requested = false, releaseFile;
+    const held = new Promise(resolve => { releaseFile = resolve; });
+    const types = { '.html': 'text/html', '.js': 'application/javascript', '.txt': 'text/plain' };
+    const server = createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://localhost');
+      if (!url.pathname.startsWith('/schitalochka/')) return res.writeHead(404).end();
+      const file = url.pathname.slice('/schitalochka/'.length) || 'index.html';
+      const build = publish;
+      try {
+        let body = file === 'version.txt' ? build : await fs.readFile(path.join(root, file));
+        if (file === 'index.html' || file === 'sw.js') body = body.toString().replace('__BUILD__', build);
+        if (file === 'tgbk.js') body = `${body}\n// fixture asset ${build}`;
+        // Actual worker network request, not a mock window timer. Hold just one
+        // asset while the other files are being prepared in the new cache.
+        if (!alreadyWaiting && file === 'assets/magic/manifest.json' && url.searchParams.get('sch-build') === NEXT) {
+          requested = true;
+          await held;
+        }
+        res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream',
+          'Cache-Control': 'no-store' }).end(body);
+      } catch (_) {
+        res.writeHead(404).end();
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const app = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    const shellCache = b => `schitalochka-shell:/schitalochka/:${b}`;
+    try {
+      await prepare(page);
+      await page.goto(app);
+      await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15000 }).toBe(true);
+      await waitForSavedProgress(page);
+      const initial = await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')));
+      const about = await openAbout(page);
+      publish = NEXT;
+      await checkButton(page).click();
+      await expect(status(page)).toContainText('Доступно обновление.');
+      // Start the exact version in the banner in the background before the click.
+      await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); void r.update(); });
+      if (alreadyWaiting) {
+        await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting), { timeout: 15000 }).toBe(true);
+        // A newer deployment appears after the waiting worker has finished.
+        publish = newest;
+      } else {
+        await expect.poll(() => requested, { timeout: 15000 }).toBe(true);
+      }
+      await about.getByRole('button', { name: 'Обновить' }).click();
+      if (!alreadyWaiting) {
+        await expect(status(page)).toHaveText('Загружаю обновление…');
+        await expect(status(page)).toHaveText('Загрузка файлов может занять несколько минут…', { timeout: 25000 });
+        // Old code already failed at 20s, despite the worker still installing.
+        await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+        await expect(checkButton(page)).toBeDisabled();
+        await expect(notice(page).locator('.update-loader')).toBeVisible();
+        expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).installing?.state)).toBe('installing');
+        expect(await page.evaluate(name => caches.has(name), shellCache(CURRENT))).toBe(true);
+        // After the other requests have finished, switch the server before the
+        // held asset is released. The worker matching the banner is now stale.
+        publish = newest;
+      }
+      releaseFile();
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', newest, { timeout: 25000 });
+      await expect(notice(page)).toBeHidden();
+      expect((await page.evaluate(() => caches.keys())).sort()).toEqual([shellCache(newest)]);
+      await context.setOffline(true);
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
+      const asset = await page.evaluate(async () => (await fetch('tgbk.js')).text());
+      expect(asset).toContain(`// fixture asset ${newest}`);
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')));
+      for (const key of ['entries', 'accounts', 'manual', 'pet', 'g2Stars', 'g2L']) expect(saved[key], key).toEqual(initial[key]);
+    } finally {
+      releaseFile();
+      await context.setOffline(false);
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+  }
+
 });
 
 for (const width of [320, 390]) {

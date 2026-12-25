@@ -2287,8 +2287,43 @@ function snapTake(why,force){if(loadCorrupt)return;try{
   // оставить: по одной на каждый из последних 10 дней + до 3 снимков «перед восстановлением»
   var seen={},keep=[],pre=0;a.forEach(function(x){if(x.why!=='day'){if(pre<3){keep.push(x);pre++}return}if(!seen[x.d]&&Object.keys(seen).length<10){seen[x.d]=1;keep.push(x)}});
   SNAPS=keep;snapPut(keep)}catch(e){}}
-function snapHtml(){var a=snaps();if(!a.length)return '<p class="fine">Пока нет - появятся сами после первых записей.</p>';
-  return '<div class="list">'+a.map(function(x,i){var dt=new Date(x.t);return '<div class="row"><div class="grow"><div class="t" style="font-size:14px">'+dlabel(x.d)+', '+String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0')+'</div><div class="s">'+(x.why==='day'?'':'перед восстановлением · ')+x.n+' '+(x.n%10===1&&x.n%100!==11?'запись':x.n%10>=2&&x.n%10<=4&&(x.n%100<10||x.n%100>=20)?'записи':'записей')+'</div></div><button type="button" class="btn ghost sm" style="flex:none" data-a="snapBack" data-v="'+i+'">Вернуть</button></div>'}).join('')+'</div>'}
+// Update checkpoints use a separate key: legacy daily snapshots write their whole list.
+var updateSnaps=[];
+function updateSnapStore(mode,fn){
+  return new Promise(function(resolve,reject){
+    var finished=false,tx, timer=setTimeout(function(){if(tx)try{tx.abort()}catch(_){};end(new Error('snapshot timeout'))},8000);
+    function end(err,value){if(finished)return;finished=true;clearTimeout(timer);if(err)reject(err);else resolve(value)}
+    snapDb(function(db){if(finished)return;try{
+      tx=db.transaction('kv',mode);var os=tx.objectStore('kv'),a;
+      tx.onerror=tx.onabort=function(){end(tx.error||new Error('snapshot failed'))};
+      tx.oncomplete=function(){end(null,a)};
+      var g=os.get('before-update');g.onsuccess=function(){try{
+        a=g.result===undefined?[]:g.result;
+        if(!Array.isArray(a))throw Error('invalid snapshots');
+        if(fn)a=fn(a,os);
+      }catch(e){tx.abort();end(e)}};
+    }catch(e){end(e)}});
+  });
+}
+updateSnapStore('readonly').then(function(a){updateSnaps=a},function(){});
+window.schBeforeUpdate=async function(source,target){
+  if(loadCorrupt||!canSave||quotaBlocked)throw Error('profile not saved');
+  var raw=localStorage.getItem(KEY);
+  if(raw===null&&lastRaw===null)return; // No persisted profile yet.
+  var o=JSON.parse(raw);if(!isFullBackup(o))throw Error('invalid profile');
+  var same=function(x){return x.source===source&&x.target===target&&x.raw===raw};
+  await updateSnapStore('readwrite',function(a,os){
+    if(a.some(same))return a;
+    var row={id:uid(),why:'update',t:Date.now(),d:iso(new Date()),source:source,target:target,raw:raw,n:o.entries.length};
+    a=[row].concat(a).slice(0,3);os.put(a,'before-update');return a;
+  });
+  var a=await updateSnapStore('readonly');
+  if(!a.some(same)||loadCorrupt||!canSave||quotaBlocked||localStorage.getItem(KEY)!==raw)throw Error('snapshot verification failed');
+  updateSnaps=a;
+};
+function updateSnapHtml(){return updateSnaps.filter(function(x){return x&&/^[a-z0-9]+$/.test(x.id)&&Number.isFinite(x.t)}).map(function(x){return '<div class="row"><div class="grow">Перед обновлением · '+dlabel(x.d)+'<div class="fine">'+new Date(x.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+'</div></div><button type="button" class="btn ghost sm" data-a="updateSnapBack" data-v="'+esc(x.id).replace(/"/g,'&quot;')+'">Вернуть</button></div>'}).join('')}
+function snapHtml(){var a=snaps();if(!a.length)return updateSnapHtml()||'<p class="fine">Пока нет - появятся сами после первых записей.</p>';
+  return '<div class="list">'+updateSnapHtml()+a.map(function(x,i){var dt=new Date(x.t);return '<div class="row"><div class="grow"><div class="t" style="font-size:14px">'+dlabel(x.d)+', '+String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0')+'</div><div class="s">'+(x.why==='day'?'':'перед восстановлением · ')+x.n+' '+(x.n%10===1&&x.n%100!==11?'запись':x.n%10>=2&&x.n%10<=4&&(x.n%100<10||x.n%100>=20)?'записи':'записей')+'</div></div><button type="button" class="btn ghost sm" style="flex:none" data-a="snapBack" data-v="'+i+'">Вернуть</button></div>'}).join('')+'</div>'}
 function isIncomeUpdate(o){return o&&o.app==='schitalochka-income-update'&&o.v===1}
 function isPlanFile(o){return o&&(o.app==='schitalochka-plan'||isIncomeUpdate(o))}
 function okBackup(o){return isPlanFile(o)||(o&&Array.isArray(o.entries))}
@@ -13633,7 +13668,7 @@ function settingsSheet(){
       det('Синхронизация: '+(ydOn()?cloudName()+' ✅':'Яндекс Диск'+(GD.cid?' или Google Диск':'')),'<div id="yd_box">'+ydPanel()+'</div>')+
       det('Скачать файл на устройство',bkHtml)+
       '<button type="button" class="btn ghost backup-more" style="display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;white-space:normal" data-a="tip" data-v="bk" aria-expanded="false" aria-controls="tip_bk"><span>Автокопии и копии в Telegram</span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
-      tipBox('bk','<div class="f" style="gap:10px">'+det('Автокопии в браузере','<p class="fine" style="margin:0">Снимок раз в день (10 дней) и перед каждым восстановлением. Если что-то пропало - верни нужный день.</p>'+snapHtml())+
+      tipBox('bk','<div class="f" style="gap:10px">'+det('Автокопии в браузере','<p class="fine" style="margin:0">Здесь хранятся 10 ежедневных копий и по 3 перед восстановлением и обновлением. Копии остаются на этом устройстве.</p>'+snapHtml())+
         det('Ещё способ: копии в Телеграм'+(tgOn?' ✅':''),'<div class="tgbk-box">'+(window.TGBK?TGBK.panel():'<p class="fine">Не загрузилось. Открой приложение с интернетом.</p>')+'</div>')+'</div>')));
    section('import','Импорт и экспорт','Выписки, таблицы и выгрузка',
      (
@@ -14455,6 +14490,7 @@ document.addEventListener('click',function(ev){
   else if(a==='splitSave'){var sz=sh&&S.entries.filter(function(e){return e.id===sh.id})[0],gv=num(document.getElementById('f_spgot').value);
     if(!(gv>0)){var er=document.getElementById('f_sperr');er.textContent='Впиши сумму больше нуля.';er.hidden=false;return}
     if(sz){gv=Math.round(gv*100)/100;var rid=uid();S.entries.push({id:rid,type:'i',amt:gv,cat:'refund',date:petDay(),note:'Возврат: '+(sz.note||(CMAP[sz.cat]||CMAP.other).name),acc:defAcc()});sz.splitDone=rid;save();closeSheet();render();toast('Возврат записан: '+money(gv))}}
+  else if(a==='updateSnapBack'){updateSnapStore('readonly').then(function(rows){var row=rows.find(function(x){return x.id===v});if(!row)throw Error();var obj=JSON.parse(row.raw);if(!isFullBackup(obj))throw Error();return applyBackup(obj)}).catch(function(){toast('Не удалось прочитать копию',true)})}
   else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(!y)return;snapTake('pre',true);try{var so=JSON.parse(sx.raw),keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;S=migrate(so);g2ProgressLift(keepProgress);restoreTouchAll();save();closeSheet();render();toast('Данные возвращены на '+dlabel(sx.d))}catch(e){toast('Не получилось',true)}})}
   else if(a==='ydIn'){ydLogin()}
   else if(a==='gdIn'){gdLogin(false)}

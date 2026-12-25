@@ -664,3 +664,45 @@ test('лоадер остаётся до открытия новой стран�
   expect(handoff).toEqual({ build: CURRENT, loader: true, actionVisible: false, disabled: true });
   expect(requests).toBe(2);
 });
+
+test('перед переходом на новую сборку сохраняет подтверждённую копию; ошибка оставляет текущую страницу', async ({page}) => {
+  await prepare(page);
+  await mockWeb(page);
+  await page.addInitScript(()=>{delete Navigator.prototype.serviceWorker});
+  await page.route('**/version.txt?*',r=>r.fulfill({body:NEXT}));
+  await page.route('**/index.html?sch-refresh=*',r=>r.fulfill({contentType:'text/html',body:'<meta name="app-build" content="'+NEXT+'">'}));
+  await page.goto('/index.html');
+  await waitForSavedProgress(page);
+  await page.evaluate(()=>{
+    window.realTransaction=IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction=function(scope,mode,...rest){
+      if(this.name==='schitalochka-snaps'&&mode==='readwrite')throw new DOMException('full','QuotaExceededError');
+      return window.realTransaction.call(this,scope,mode,...rest)
+    };
+  });
+  const button=notice(page).getByRole('button',{name:'Обновить'});
+  await button.click();
+  await expect(notice(page).getByRole('status')).toContainText('Не удалось сохранить копию');
+  await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',CURRENT);
+  const raw=await page.evaluate(()=>{IDBDatabase.prototype.transaction=window.realTransaction;return localStorage.getItem('podkopka-v1')});
+  await button.click();
+  await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',NEXT);
+  const snapshots=await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open('schitalochka-snaps',1);req.onerror=reject;req.onsuccess=()=>{
+      const get=req.result.transaction('kv').objectStore('kv').get('before-update');get.onsuccess=()=>resolve(get.result);get.onerror=reject;
+    }
+  }));
+  expect(snapshots).toHaveLength(1);
+  expect(snapshots[0]).toMatchObject({raw,source:CURRENT,target:NEXT,why:'update'});
+});
+
+test('три независимых слота: пустая история, дубликат, другая вкладка и повреждённый профиль',async({page,context})=>{
+  await prepare(page);await page.goto('/index.html');await waitForSavedProgress(page);
+  const other=await context.newPage();await other.goto('/index.html');
+  await other.evaluate(()=>{const o=JSON.parse(localStorage.getItem('podkopka-v1'));o.entries=[];localStorage.setItem('podkopka-v1',JSON.stringify(o))});
+  const get=()=>page.evaluate(()=>new Promise(resolve=>{const r=indexedDB.open('schitalochka-snaps');r.onsuccess=()=>{const req=r.result.transaction('kv').objectStore('kv').get('before-update');req.onsuccess=()=>resolve(req.result)}}));
+  for (const t of ['1','2','3','3','4'])await page.evaluate(t=>window.schBeforeUpdate('0',t),t);
+  const rows=await get();expect(rows.map(x=>x.target)).toEqual(['4','3','2']);expect(JSON.parse(rows[0].raw).entries).toEqual([]);
+  expect(await page.evaluate(async()=>{localStorage.setItem('podkopka-v1','{');try{await window.schBeforeUpdate('0','5');return false}catch{return true}})).toBe(true);
+  expect(await get()).toEqual(rows);
+});

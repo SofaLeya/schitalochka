@@ -674,17 +674,21 @@ test('перед переходом на новую сборку сохраня�
   await page.goto('/index.html');
   await waitForSavedProgress(page);
   await page.evaluate(()=>{
-    window.realTransaction=IDBDatabase.prototype.transaction;
-    IDBDatabase.prototype.transaction=function(scope,mode,...rest){
-      if(this.name==='schitalochka-snaps'&&mode==='readwrite')throw new DOMException('full','QuotaExceededError');
-      return window.realTransaction.call(this,scope,mode,...rest)
+    window.realPut=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value,key){
+      const req=window.realPut.call(this,value,key);
+      if(this.transaction.db.name==='schitalochka-snaps'&&key==='before-update'){
+        const tx=this.transaction;
+        req.addEventListener('success',()=>tx.abort());
+      }
+      return req;
     };
   });
   const button=notice(page).getByRole('button',{name:'Обновить'});
   await button.click();
   await expect(notice(page).getByRole('status')).toContainText('Не удалось сохранить копию');
   await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',CURRENT);
-  const raw=await page.evaluate(()=>{IDBDatabase.prototype.transaction=window.realTransaction;return localStorage.getItem('podkopka-v1')});
+  const raw=await page.evaluate(()=>{IDBObjectStore.prototype.put=window.realPut;return localStorage.getItem('podkopka-v1')});
   await button.click();
   await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',NEXT);
   const snapshots=await page.evaluate(()=>new Promise((resolve,reject)=>{
@@ -701,8 +705,31 @@ test('три независимых слота: пустая история, д�
   const other=await context.newPage();await other.goto('/index.html');
   await other.evaluate(()=>{const o=JSON.parse(localStorage.getItem('podkopka-v1'));o.entries=[];localStorage.setItem('podkopka-v1',JSON.stringify(o))});
   const get=()=>page.evaluate(()=>new Promise(resolve=>{const r=indexedDB.open('schitalochka-snaps');r.onsuccess=()=>{const req=r.result.transaction('kv').objectStore('kv').get('before-update');req.onsuccess=()=>resolve(req.result)}}));
-  for (const t of ['1','2','3','3','4'])await page.evaluate(t=>window.schBeforeUpdate('0',t),t);
-  const rows=await get();expect(rows.map(x=>x.target)).toEqual(['4','3','2']);expect(JSON.parse(rows[0].raw).entries).toEqual([]);
+  await Promise.all([
+    page.evaluate(()=>window.schBeforeUpdate('0','1')),
+    other.evaluate(()=>window.schBeforeUpdate('0','2')),
+    page.evaluate(()=>new Promise((resolve,reject)=>{
+      const r=indexedDB.open('schitalochka-snaps');r.onsuccess=()=>{
+        const tx=r.result.transaction('kv','readwrite');tx.oncomplete=resolve;tx.onerror=reject;
+        tx.objectStore('kv').put([{why:'day',d:'2026-01-01',t:1,n:1,raw:'{}'}],'snaps');
+      };r.onerror=reject;
+    }))
+  ]);
+  expect((await get()).map(x=>x.target).sort()).toEqual(['1','2']);
+  for (const t of ['3','3','4'])await other.evaluate(t=>window.schBeforeUpdate('0',t),t);
+  await page.getByRole('button',{name:'Настройки',exact:true}).click();
+  await page.getByRole('button',{name:/Синхронизация и копии/}).click();
+  await page.getByRole('button',{name:'Автокопии и копии в Telegram'}).click();
+  await page.getByText('Автокопии в браузере',{exact:true}).click();
+  await expect(page.locator('#browser-snap-list [data-a="updateSnapBack"]')).toHaveCount(3);
+  const beforeCancel=await page.evaluate(()=>localStorage.getItem('podkopka-v1'));
+  await page.locator('#browser-snap-list [data-a="updateSnapBack"]').first().click();
+  await expect(page.getByText('Восстановить копию?',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Отмена',exact:true}).click();
+  expect(await page.evaluate(()=>localStorage.getItem('podkopka-v1'))).toBe(beforeCancel);
+  const daily=await page.evaluate(()=>new Promise(resolve=>{const r=indexedDB.open('schitalochka-snaps');r.onsuccess=()=>{const req=r.result.transaction('kv').objectStore('kv').get('snaps');req.onsuccess=()=>resolve(req.result)}}));
+  expect(daily).toEqual([{why:'day',d:'2026-01-01',t:1,n:1,raw:'{}'}]);
+  const rows=await get();expect(rows.map(x=>x.target).slice(0,2)).toEqual(['4','3']);expect(['1','2']).toContain(rows[2].target);expect(JSON.parse(rows[0].raw).entries).toEqual([]);
   expect(await page.evaluate(async()=>{localStorage.setItem('podkopka-v1','{');try{await window.schBeforeUpdate('0','5');return false}catch{return true}})).toBe(true);
   expect(await get()).toEqual(rows);
 });

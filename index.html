@@ -2322,6 +2322,12 @@ window.schBeforeUpdate=async function(source,target){
   updateSnaps=a;
 };
 function updateSnapHtml(){return updateSnaps.filter(function(x){return x&&/^[a-z0-9]+$/.test(x.id)&&Number.isFinite(x.t)}).map(function(x){return '<div class="row"><div class="grow">Перед обновлением · '+dlabel(x.d)+'<div class="fine">'+new Date(x.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+'</div></div><button type="button" class="btn ghost sm" data-a="updateSnapBack" data-v="'+esc(x.id).replace(/"/g,'&quot;')+'">Вернуть</button></div>'}).join('')}
+function refreshUpdateSnaps(node){
+  updateSnapStore('readonly').then(function(a){
+    if(!node.isConnected)return;
+    updateSnaps=a;node.innerHTML=snapHtml();
+  },function(){});
+}
 function snapHtml(){var a=snaps();if(!a.length)return updateSnapHtml()||'<p class="fine">Пока нет - появятся сами после первых записей.</p>';
   return '<div class="list">'+updateSnapHtml()+a.map(function(x,i){var dt=new Date(x.t);return '<div class="row"><div class="grow"><div class="t" style="font-size:14px">'+dlabel(x.d)+', '+String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0')+'</div><div class="s">'+(x.why==='day'?'':'перед восстановлением · ')+x.n+' '+(x.n%10===1&&x.n%100!==11?'запись':x.n%10>=2&&x.n%10<=4&&(x.n%100<10||x.n%100>=20)?'записи':'записей')+'</div></div><button type="button" class="btn ghost sm" style="flex:none" data-a="snapBack" data-v="'+i+'">Вернуть</button></div>'}).join('')+'</div>'}
 function isIncomeUpdate(o){return o&&o.app==='schitalochka-income-update'&&o.v===1}
@@ -13668,7 +13674,7 @@ function settingsSheet(){
       det('Синхронизация: '+(ydOn()?cloudName()+' ✅':'Яндекс Диск'+(GD.cid?' или Google Диск':'')),'<div id="yd_box">'+ydPanel()+'</div>')+
       det('Скачать файл на устройство',bkHtml)+
       '<button type="button" class="btn ghost backup-more" style="display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;white-space:normal" data-a="tip" data-v="bk" aria-expanded="false" aria-controls="tip_bk"><span>Автокопии и копии в Telegram</span><span class="wallet-chevron" aria-hidden="true"></span></button>'+
-      tipBox('bk','<div class="f" style="gap:10px">'+det('Автокопии в браузере','<p class="fine" style="margin:0">Здесь хранятся 10 ежедневных копий и по 3 перед восстановлением и обновлением. Копии остаются на этом устройстве.</p>'+snapHtml())+
+      tipBox('bk','<div class="f" style="gap:10px">'+det('Автокопии в браузере','<p class="fine" style="margin:0">Здесь хранятся 10 ежедневных копий и по 3 перед восстановлением и обновлением. Копии остаются на этом устройстве.</p><div id="browser-snap-list">'+snapHtml()+'</div>')+
         det('Ещё способ: копии в Телеграм'+(tgOn?' ✅':''),'<div class="tgbk-box">'+(window.TGBK?TGBK.panel():'<p class="fine">Не загрузилось. Открой приложение с интернетом.</p>')+'</div>')+'</div>')));
    section('import','Импорт и экспорт','Выписки, таблицы и выгрузка',
      (
@@ -13683,6 +13689,14 @@ function settingsSheet(){
   if(selected){
     openSheet('<header class="ux-sheet-head"><button type="button" data-a="settingsBack" aria-label="Назад в настройки">‹</button><h3>'+
       esc(selected.title)+'</h3></header><form id="fm" hidden></form><div class="help f ux-settings-list ux-settings-scroll">'+selected.body+'</div>','ux-settings-page');
+    if(NAV.settingsPage==='backup'){
+      var snapList=document.getElementById('browser-snap-list');
+      if(snapList){
+        refreshUpdateSnaps(snapList);
+        var snapDetails=snapList.closest('details');
+        if(snapDetails)snapDetails.addEventListener('toggle',function(){if(snapDetails.open)refreshUpdateSnaps(snapList)});
+      }
+    }
     return;
   }
   var menu=setGroup('Деньги',['money','planning','categories'])+setGroup('Приложение',['reminders','look'])+setGroup('Данные',['backup','import'])+setGroup('Справка',['help','about'])+

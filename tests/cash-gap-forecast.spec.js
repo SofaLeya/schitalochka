@@ -1071,3 +1071,21 @@ test('при выбранном сроке даже ноль не покрыва
   await expect(dialog).toContainText('400 ₽');
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp.until)).toBe(today);
 });
+
+test('нет курса после выбранной короткой даты: можно открыть изменение срока',async({page})=>{
+  const today='2026-12-30';
+  await openApp(page,isolated({simple:false,dayLimit:1000,rare:[],accounts:[{id:'main',name:'Карта',type:'main',start:2200}],
+    dayLimitTemp:{v:300,from:today,until:'2027-01-31',ordinary:1000},
+    recur:[{id:'fx',name:'Валютный платёж',amt:100,day:15,cur:'EUR',cat:'other',acc:'main'}]}));
+  expect(await page.evaluate(()=>window.__CG.missingRate('EUR'))).toBeTruthy();await openPlan(page);
+  const card=page.getByRole('region',{name:'Хватит ли денег'}),dialog=page.getByRole('dialog');
+  await expect(card).toContainText('нет курса валюты');
+  await card.getByRole('button',{name:'Изменить срок'}).click();
+  await expect(dialog.getByRole('button',{name:'Применить'})).toBeDisabled();
+  await dialog.locator('input[type=date]').fill('2027-01-02');
+  await expect(dialog.getByRole('button',{name:'Применить'})).toBeEnabled();
+  await expect(dialog).toContainText('550 ₽');
+  await expect(dialog).toContainText('После этого срока нет курса валюты');
+  await dialog.getByRole('button',{name:'Оставить старый'}).click();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp.until)).toBe('2027-01-31');
+});

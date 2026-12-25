@@ -5795,22 +5795,34 @@ function planHistFillGaps(h,approx,sources){
   return {n:n,a:a};
 }
 /* Остаток на сегодня / план на завтра — одни формулы для простой и полной главной. */
+function homeTempLimitAt(d){
+  if(!cashGapTempActive())return null;
+  var t=S.dayLimitTemp;
+  return d>=(t.from||T)&&d<=t.until?Math.max(0,+t.v||0):null;
+}
 function homeTodayLeft(pd,spent){
   spent=Math.max(0,+spent||0);
+  var temp=homeTempLimitAt(T);
+  if(temp!==null)return Math.max(0,Math.min(balance(),Math.min(temp,pd?pd.val:temp)-spent));
   if(pd){var cap=pd.waitingToday?pd.val:(dayLimit()>0?Math.min(dayLimit(),pd.val):pd.val);return Math.max(0,Math.min(balance(),cap-spent))}
   var lim=dayLimit();return lim>0?Math.max(0,Math.min(balance(),lim-spent)):null;
 }
 function homeTomorrowBudget(pd){
-  var lim=dayLimit(),bal=balance();
-  if(!pd)return lim>0?Math.max(0,Math.min(bal,lim)):null;
+  var tomorrow=iso(addDays(parse(T),1)),temp=homeTempLimitAt(tomorrow),bal=balance();
+  if(!pd){
+    if(temp!==null)return Math.max(0,Math.min(bal,temp));
+    var lim=cashGapTempActive()?planInfo().v:dayLimit();
+    return lim>0?Math.max(0,Math.min(bal,lim)):null;
+  }
   if(pd.waitingToday)return null;
   // Завтра день выплаты → тот же смысл, что «Ждём доход» сегодня
-  if(pd.nextIn===iso(addDays(parse(T),1)))return null;
-  // Если сегодня больше ничего не тратим: остаток периода (без возврата уже потраченного)
-  // делится на оставшиеся дни после сегодня. Текущий дневной план не потолок.
+  if(pd.nextIn===tomorrow)return null;
+  // После сегодняшних трат остаток делится на дни. В период временного лимита
+  // он остаётся потолком, за пределами периода — обычная формула.
   var daysLeft=pd.days-1;if(daysLeft<1)return null;
   var tsp=Math.max(0,cashPlanSpent(T,T)),freeRest=pd.val*pd.days-tsp;
-  return Math.max(0,Math.min(bal,freeRest/daysLeft));
+  var available=Math.min(bal,freeRest/daysLeft);
+  return Math.max(0,temp!==null?Math.min(available,temp):available);
 }
 function planDefaults(){var c=S.planCalc||{};
   if(!S.simple&&(S.incomes||[]).length){var fp=fullPlan();return {inc:c.inc!=null?c.inc:(fp.inc||''),fixed:c.fixed!=null?c.fixed:(fp.fixed||''),save:c.save!=null?c.save:(fp.save||''),irr:c.irr!=null?c.irr:(fp.irr||'')} }
@@ -7161,7 +7173,7 @@ function homeBudgetDetails(pd,spent,left,metrics){
   var horizon=pd?(pd.waitingToday?'Доход сегодня ещё не отмечен.':'До '+dlabel(pd.nextIn)+' · '+pd.days+' '+plw(pd.days,'день','дня','дней')):'На завтра';
   h+='<section class="wallet-detail-block" data-wallet-section="income"><h4>'+horizon+'</h4>';
   if(pd){
-    h+=line('Доступно в день',money(Math.max(0,pd.val)));
+    h+=line(homeTempLimitAt(T)!==null?'По свободным деньгам в день':'Доступно в день',money(Math.max(0,pd.val)));
     if(pd.due!==0)h+=line('Будущие платежи',money(pd.due));
     if(pd.val<0)h+='<p class="fine wd-note">Может не хватить '+money(-pd.val*pd.days)+'. Проверь платежи.</p>';
     var fxn=recurFxNotes();
@@ -8006,8 +8018,8 @@ function reviewCard(){
   if(sv||svb)more+='<div class="row" style="margin-top:4px"><div class="grow"><div class="t">Отложено в копилки</div><div class="s">'+(incM>0?pct(sv/incM)+' от пришедшего за месяц':'')+(incM>0&&svb?' · ':'')+(svb?'обычно '+money(svb)+' в месяц':(incM>0?'':'в этом месяце'))+'</div></div><span class="amt in">'+money(sv)+'</span></div>';
   /* 6. подсказки */
   if(cur&&planM>0&&left>0){var remP=planM-spent;
-    var pdT=null;if(!S.simple&&(S.incomes||[]).length){try{pdT=perDay()}catch(e){}}
-    tips.push(remP>0?'До конца месяца по '+(planApprox?'≈ ':'')+'плану: '+money(remP)+(pdT&&pdT.nextIn?(pdT.val>0?'. До зарплаты можно до '+money(pdT.val)+' в день.':'. Но свободных денег до зарплаты уже не хватает.'):', это '+money(remP/left)+' в день.'):'План на месяц уже выбран (сверху '+money(-remP)+'). До конца месяца лучше оставить только обязательное.')}
+    var pdT=null,tempT=homeTempLimitAt(T);if(!S.simple&&(S.incomes||[]).length){try{pdT=perDay()}catch(e){}}
+    tips.push(remP>0?'До конца месяца по '+(planApprox?'≈ ':'')+'плану: '+money(remP)+(pdT&&pdT.nextIn?(pdT.val>0?(tempT!==null?'. По свободным деньгам до зарплаты '+money(pdT.val)+' в день; временный лимит '+money(tempT)+' в день.':'. До зарплаты можно до '+money(pdT.val)+' в день.'):'. Но свободных денег до зарплаты уже не хватает.'):', это '+money(remP/left)+' в день.'):'План на месяц уже выбран (сверху '+money(-remP)+'). До конца месяца лучше оставить только обязательное.')}
   else if(cur&&planIncomplete)tips.push('Месячный план пока неполный: не хватает дневных лимитов за часть дней. Сравнение прогноза с планом появится, когда история закроется.')
   else if(cur&&base&&left>0){var rem=base-spent;
     tips.push(rem>0?'Чтобы уложиться в свой обычный месяц ('+money(base)+'), до конца месяца тратить не больше '+money(rem/left)+' в день.':'Уже потрачено больше, чем в обычный месяц ('+money(base)+')'+(bigSum?', в том числе из-за крупных покупок на '+money(bigSum):'')+'. До конца месяца лучше оставить только обязательное.')}
@@ -8911,9 +8923,9 @@ function lifeCard(me,n){
   if(planM>0){
     var r=lnet/planM,cls=r>1.1?'bad':r>1?'warn':'good',apx=mps.approx?'≈ ':'';
     head='<b>'+money(lnet)+' из '+apx+money(planM)+'</b>';
-    var pdN=null;if(cur&&!S.simple){try{pdN=perDay()}catch(e){}}
+    var pdN=null,tempN=homeTempLimitAt(T);if(cur&&!S.simple){try{pdN=perDay()}catch(e){}}
     // в полном режиме «сколько в день» берём то же, что на главной (до зарплаты), чтобы не было двух разных цифр
-    var perTxt=pdN&&pdN.nextIn&&(S.incomes||[]).length?'. До зарплаты ('+pdN.nextIn.slice(8)+'.'+pdN.nextIn.slice(5,7)+') можно до '+money(pdN.val)+' в день, как на главной':', это '+money(rest/left)+' в день до конца месяца';
+    var perTxt=pdN&&pdN.nextIn&&(S.incomes||[]).length?(tempN!==null?'. По свободным деньгам до зарплаты '+money(pdN.val)+' в день; временный лимит '+money(tempN)+' в день':'. До зарплаты ('+pdN.nextIn.slice(8)+'.'+pdN.nextIn.slice(5,7)+') можно до '+money(pdN.val)+' в день, как на главной'):', это '+money(rest/left)+' в день до конца месяца';
     note=rest>=0?(cur&&left>0?'В плане'+(mps.approx?' ≈':'')+'. Осталось '+money(rest)+perTxt:'В плане'+(mps.approx?' ≈':'')+'. Осталось '+money(rest)):'Выше плана на '+money(-rest);
     bar='<div class="bar"><i style="width:'+Math.min(100,r*100)+'%;background:'+(r>1?'var(--out)':r>0.85?'var(--warn)':'var(--in)')+'"></i></div>';
     return '<div class="card"><div class="tiprow"><h2>🧺 Траты на жизнь</h2>'+tipBtn('life')+'</div>'+tipBox('life','Только траты со свободных денег: без платежей и трат из копилок, минус возвраты. Сравниваются с суммой дневных планов месяца'+(lim>0?' (сейчас '+money(lim)+' в день)':'')+(mps.approx?' · есть приблизительные ≈ дни':'')+'.')+

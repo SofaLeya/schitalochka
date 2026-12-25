@@ -67,9 +67,13 @@ function baseState(extra) {
   }, extra || {}, extra && extra.accounts ? {} : {});
 }
 
-async function openPlan(page) {
+async function openPlan(page, expanded=true) {
   await page.locator('.tabs [data-a=tab][data-v=plan]').click();
-  await expect(page.getByRole('region', { name: 'Хватит ли денег' })).toBeVisible();
+  const card=page.getByRole('region', { name: 'Хватит ли денег' });
+  await expect(card).toBeVisible();
+  const toggle=card.locator('[data-a=cashGapToggle]');
+  if((await toggle.getAttribute('aria-expanded'))!==String(expanded))await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded',String(expanded));
 }
 
 test('зарплата 10 января пришла 30 декабря: разрыв до маленького аванса', async ({ page }) => {
@@ -559,11 +563,17 @@ for(const width of [320,390]){
     const f=await page.evaluate(()=>window.__CG.forecast());
     expect(f.uncertain).toHaveLength(1);
     expect(f.hard).toBeTruthy();
-    await openPlan(page);
-    const card=page.getByRole('region',{name:'Хватит ли денег'});
+    await openPlan(page,false);
+    const card=page.getByRole('region',{name:'Хватит ли денег'}),compact=card.locator('.cash-gap-compact'),full=card.locator('.cash-gap-full');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(card.getByText('Даже при нулевом дневном лимите', {exact:false})).toBeVisible();
-    await expect(card.getByText('Уточни поступления (1)', {exact:false})).toBeVisible();
+    await expect(compact.getByText('Уточни поступления (1)', {exact:true})).toBeVisible();
+    await expect(compact).toContainText('Даже без трат');
+    await expect(full).toBeHidden();
+    await card.locator('[data-a=cashGapToggle]').click();
+    await expect(compact).toBeHidden();
+    await expect(full).toBeVisible();
+    await expect(full.getByText('Даже при нулевом дневном лимите', {exact:false})).toBeVisible();
+    await expect(full.getByText('Уточни поступления (1): они не учтены в прогнозе.', {exact:true})).toBeVisible();
     const cardRubles=await card.evaluate(el=>el.textContent.match(/\d[^\S\r\n]₽/g)||[]);
     expect(cardRubles.length).toBeGreaterThan(0);
     expect(cardRubles.every(value=>value.endsWith('\u00a0₽'))).toBeTruthy();
@@ -1172,4 +1182,62 @@ test('нет курса у платежа внутри полного хвост
   const f=await page.evaluate(()=>window.__CG.forecast());
   expect(f.scopeFx).toBeFalsy();expect(f.later.fxGap).toBeTruthy();expect(f.later.periods[1].fxGap).toBeTruthy();
   await openPlan(page);await expect(page.getByRole('region',{name:'Хватит ли денег'}).locator('.cash-gap-later')).toContainText('нет курса валюты');
+});
+
+for(const width of [320,390])test('компактный прогноз раскрывается клавиатурой, сохраняет состояние при новом render '+width,async({page})=>{
+  const st=futureCycles();await openApp(page,st,{clock:futureToday,width});
+  await openPlan(page,false);
+  const card=page.getByRole('region',{name:'Хватит ли денег'}),toggle=card.locator('[data-a=cashGapToggle]'),body=card.locator('#cash-gap-full');
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(body).toBeHidden();
+  await expect(toggle).toContainText('Хватит до 9 февраля · 1 461 ₽/день');
+  await expect(toggle).toContainText('от 400 ₽/день');
+  await expect(card.getByRole('button',{name:'Пересчитать лимит'})).toHaveCount(0);
+  const compact=await card.boundingBox(),tap=await toggle.boundingBox();
+  expect(tap.height).toBeGreaterThanOrEqual(44);expect(compact.height).toBeLessThan(180);
+  const original=await page.evaluate(()=>window.__CG.snap()),counts=await page.evaluate(()=>window.__CG.counts());
+  await toggle.focus();await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded','true');await expect(body).toBeVisible();
+  await expect(card.getByRole('button',{name:'Пересчитать лимит'})).toBeVisible();
+  await expect(card.getByRole('button',{name:'Изменить срок'})).toBeVisible();
+  await expect(card.getByRole('button',{name:'Как посчитано'})).toBeVisible();
+  await expect(body.locator('.cash-gap-later')).toContainText('700 ₽/день');
+  const expanded=await card.boundingBox();expect(expanded.height).toBeGreaterThan(compact.height*2);
+  expect(await page.evaluate(()=>window.__CG.counts())).toEqual(counts);
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(original);
+  await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.accounts[0].start+=100;window.__CG.adopt(raw)});
+  await expect(toggle).toHaveAttribute('aria-expanded','true');await expect(body).toBeVisible();
+  await toggle.focus();await toggle.press('Space');await expect(body).toBeHidden();
+  await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.accounts[0].start+=100;window.__CG.adopt(raw)});
+  await expect(toggle).toHaveAttribute('aria-expanded','false');await expect(body).toBeHidden();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
+  await page.reload();await page.waitForFunction(()=>window.__CG);await openPlan(page,false);
+  await expect(body).toBeHidden();expect((await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')))).dayLimitTemp).toEqual(st.dayLimitTemp);
+});
+test('свёрнутый прогноз показывает низкий и нулевой будущий бюджет, а также реальную недостачу',async({page})=>{
+  const st=futureCycles();st.recur[0].amt=7600;await openApp(page,st,{clock:futureToday});
+  await openPlan(page,false);
+  const toggle=page.locator('[data-a=cashGapToggle]');
+  await expect(toggle).toContainText('40 ₽/день');
+  await expect(toggle.locator('.cash-gap-compact')).toContainText('Хватит до 9 февраля');
+  await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.recur[0].amt=9000;raw.accounts[0].start=47*1461;window.__CG.adopt(raw)});
+  await expect(toggle).toContainText('0 ₽/день');await expect(toggle).toContainText('на жизнь не остаётся');await expect(toggle.locator('.cash-gap-compact')).not.toContainText('Хватит');
+  await expect(toggle).toContainText('не хватит 1 000 ₽');await expect(toggle).toContainText('12 февраля');
+  await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.accounts[0].start=100;window.__CG.adopt(raw)});
+  await expect(toggle).toContainText('Не хватит');await expect(toggle).toContainText('1 461 ₽/день');
+  await expect(page.locator('#cash-gap-full')).toBeHidden();
+});
+test('свёрнутый прогноз с неточным курсом и неподтверждённым поступлением не маскирует предупреждения',async({page})=>{
+  const st=futureCycles();
+  st.incomes.push({id:'overdue',name:'Не отмечено',amt:1000,day:24,scheduled:'2026-12-24',sourceYM:'2026-12',acc:'main'});
+  st.recur.push({id:'fx-tail',name:'Валютный платёж',amt:100,day:28,cur:'EUR',acc:'main',repeat:{n:1,unit:'year',first:'2027-02-28'},cat:'other'});
+  await openApp(page,st,{clock:futureToday});
+  expect(await page.evaluate(()=>window.__CG.missingRate('EUR'))).toBeTruthy();
+  await openPlan(page,false);
+  const toggle=page.locator('[data-a=cashGapToggle]');
+  await expect(toggle).toContainText('Уточни поступления (1)');
+  await expect(toggle).toContainText('После срока: нет курса валюты');
+  await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.recur.find(x=>x.id==='fx-tail').repeat.first='2027-01-28';window.__CG.adopt(raw)});
+  await expect(toggle).toContainText('Нет курса валюты');await expect(toggle).toContainText('1 461 ₽/день');
+  await expect(page.locator('#cash-gap-full')).toBeHidden();
 });

@@ -1184,7 +1184,7 @@ for(const width of [320,390])test('компактный прогноз раск�
   const card=page.getByRole('region',{name:'Хватит ли денег'}),toggle=card.locator('[data-a=cashGapToggle]'),body=card.locator('#cash-gap-full');
   await expect(toggle).toHaveAttribute('aria-expanded','false');
   await expect(body).toBeHidden();
-  await expect(toggle).toContainText('1 461 ₽/день до 9 февраля');
+  await expect(toggle).toContainText('Хватит до 9 февраля · 1 461 ₽/день');
   await expect(toggle).toContainText('от 400 ₽/день');
   await expect(card.getByRole('button',{name:'Пересчитать лимит'})).toHaveCount(0);
   const compact=await card.boundingBox(),tap=await toggle.boundingBox();
@@ -1213,9 +1213,9 @@ test('свёрнутый прогноз показывает низкий и н�
   await openPlan(page,false);
   const toggle=page.locator('[data-a=cashGapToggle]');
   await expect(toggle).toContainText('40 ₽/день');
-  await expect(toggle.locator('.cash-gap-compact')).not.toContainText('Хватит');
+  await expect(toggle.locator('.cash-gap-compact')).toContainText('Хватит до 9 февраля');
   await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.recur[0].amt=9000;raw.accounts[0].start=47*1461;window.__CG.adopt(raw)});
-  await expect(toggle).toContainText('0 ₽/день');await expect(toggle).toContainText('на жизнь не остаётся');
+  await expect(toggle).toContainText('0 ₽/день');await expect(toggle).toContainText('на жизнь не остаётся');await expect(toggle.locator('.cash-gap-compact')).not.toContainText('Хватит');
   await expect(toggle).toContainText('не хватит 1 000 ₽');await expect(toggle).toContainText('12 февраля');
   await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.accounts[0].start=100;window.__CG.adopt(raw)});
   await expect(toggle).toContainText('Не хватит');await expect(toggle).toContainText('1 461 ₽/день');

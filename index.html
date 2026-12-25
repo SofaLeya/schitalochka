@@ -1468,6 +1468,22 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .cash-gap-explain-value{display:flex;align-items:baseline;gap:4px;min-width:0}
 .cash-gap-explain-amount{font-size:20px;line-height:1.2;overflow-wrap:anywhere;min-width:0}
 .cash-gap-explain-help{gap:4px;padding:9px;overflow-wrap:anywhere}
+.cash-gap-in-toggle{text-align:left;color:inherit;font:inherit;width:100%;cursor:pointer;border:1px solid var(--line);align-items:stretch}
+.cash-gap-detail-list{display:grid;gap:4px;min-width:0}
+.cash-gap-break{border:1px solid var(--line);border-radius:11px;padding:0 9px;min-width:0}
+.cash-gap-break>summary{list-style:none;display:grid;grid-template-columns:minmax(0,1fr) max-content auto;gap:6px;min-height:44px;align-items:center;cursor:pointer}
+.cash-gap-break>summary::-webkit-details-marker{display:none}
+.cash-gap-break>summary::after{content:'›';font-size:19px;color:var(--muted)}
+.cash-gap-break[open]>summary::after{transform:rotate(90deg)}
+.cash-gap-break-body{display:grid;gap:5px;padding:4px 0 10px;min-width:0}
+.cash-gap-break-body[hidden]{display:none}
+.cash-gap-break-group{border-top:1px solid var(--line);padding-top:5px;display:grid;gap:3px;min-width:0}
+.cash-gap-break-line{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:6px;font-size:13px;align-items:start;min-width:0}
+.cash-gap-break-line>span{min-width:0;overflow-wrap:anywhere}
+.cash-gap-break-line>b,.cash-gap-break>summary>b{white-space:nowrap;font-size:13px}
+.cash-gap-break-group .fine{font-size:12px}
+.cash-gap-in-toggle .cash-gap-explain-title::after{content:' ›';color:var(--muted)}
+.cash-gap-in-toggle[aria-expanded=true] .cash-gap-explain-title::after{content:' ⌄'}
 .plan-more{border-radius:14px;background:var(--surface);border:1px solid var(--line);padding:0 12px}
 .plan-more>summary{display:flex;align-items:center;gap:10px;min-height:48px;cursor:pointer;list-style:none;font-weight:700}
 .plan-more>summary::-webkit-details-marker{display:none}
@@ -5241,7 +5257,7 @@ function cashGapCollect(){
   if(from<T)planBillList(from,iso(addDays(parse(T),-1)),false).forEach(function(o){
     if(o.done||o.skip)return;
     var base=recurBase(o.r);if(o.r&&recurRateMissing(recurCur(o.r)))fxGap=1;
-    ev.push({date:T,kind:'out',name:o.r.name,amt:Number.isFinite(base)?base:0,id:o.r.id,ym:o.ym,acc:o.r.acc||'',overdue:1,fxGap:recurRateMissing(recurCur(o.r))});
+    ev.push({date:T,kind:'out',name:o.r.name,amt:Number.isFinite(base)?base:0,id:o.r.id,ym:o.ym,acc:o.r.acc||'',due:o.date,overdue:1,fxGap:recurRateMissing(recurCur(o.r))});
   });
   return {ev:ev,fxGap:fxGap,end:end,uncertain:uncertain};
 }
@@ -5274,6 +5290,12 @@ function cashGapWalk(preview,context){
   var c=context||cashGapContext(),pack=c.pack,end=c.end,by=c.by,uncertain=c.uncertain;
   var bal=c.start,min=bal,minDate=T,minWhy=[],spentToday=c.spentToday;
   var firstGap=null,firstNeed=0,allSaveSeen=Object.create(null),at=Object.create(null),partsAt=Object.create(null),bills=0,saves=0,lifeSpent=0;
+  /* Keep the actual applied events only for the displayed walk, not binary-search previews. */
+  var ledger=preview?null:[];
+  function record(reason,event){
+    if(!ledger)return;
+    var e=event||{};ledger.push(Object.assign({date:d,acc:e.acc||'',due:e.due||'',carry:!!e.carry,extra:!!e.extra,fxApprox:!!e.fxApprox},reason));
+  }
   function noteGap(date,value,why){
     if(value<min-0.001){min=value;minDate=date;minWhy=why.slice()}
     if(!firstGap&&value< -0.5){firstGap=date;firstNeed=Math.ceil(-value)}
@@ -5282,26 +5304,26 @@ function cashGapWalk(preview,context){
     var amt=cashGapLiveOut(e);
     if(cashGapUncertainHold(e,uncertain))return;
     if(!(amt>0)&&!(e.rule&&e.allSave))return;
-    if(amt>0){bal-=amt;if(e.rule||e.carry)saves+=amt;else bills+=amt;reasons.push({kind:e.rule||e.carry?'save':'bill',name:e.name,amt:amt,overdue:!!e.overdue,ym:e.ym||''})}
+    if(amt>0){bal-=amt;if(e.rule||e.carry)saves+=amt;else bills+=amt;var reason={kind:e.rule||e.carry?'save':'bill',name:e.name,amt:amt,overdue:!!e.overdue,ym:e.ym||''};reasons.push(reason);record(reason,e)}
   }
   for(var d=T;d<=end;d=iso(addDays(parse(d),1))){
     var day=by[d]||{ins:[],outs:[]},reasons=[];
     day.outs.forEach(function(e){if(!e.rule&&!e.carry)applyOut(e,reasons)});
     noteGap(d,bal,reasons);
-    day.ins.forEach(function(e){var amt=+e.amt||0;if(amt>0){bal+=amt;reasons.push({kind:'in',name:e.name,amt:amt,partial:!!e.partial,overdue:!!e.overdue})}});
+    day.ins.forEach(function(e){var amt=+e.amt||0;if(amt>0){bal+=amt;var reason={kind:'in',name:e.name,amt:amt,partial:!!e.partial,overdue:!!e.overdue};reasons.push(reason);record(reason,e)}});
     day.outs.forEach(function(e){if(e.rule||e.carry)applyOut(e,reasons)});
-    var save={},rules={};
-    day.ins.forEach(function(e){if(e.allSave){var k=(e.ym||'')+'|'+(e.payDay!=null?e.payDay:'_');save[k]=(save[k]||0)+(+e.amt||0)}});
+    var save={},rules={},saveDest=ledger?{}:null;
+    day.ins.forEach(function(e){if(e.allSave){var k=(e.ym||'')+'|'+(e.payDay!=null?e.payDay:'_');save[k]=(save[k]||0)+(+e.amt||0);if(ledger){var dest=e.allSaveRest||'rules';saveDest[k]=saveDest[k]===undefined?dest:saveDest[k]===dest?dest:'rules'}}});
     day.outs.forEach(function(e){if(e.rule&&!cashGapUncertainHold(e,uncertain)){var k=(e.ym||'')+'|'+(e.payDay!=null?e.payDay:'_');rules[k]=(rules[k]||0)+(+e.amt||0)}});
-    Object.keys(save).forEach(function(k){var extra=Math.max(0,save[k]-(rules[k]||0));if(extra>0&&!allSaveSeen[k+d]){allSaveSeen[k+d]=1;bal-=extra;saves+=extra;reasons.push({kind:'save',name:'вся выплата в копилки',amt:extra})}});
+    Object.keys(save).forEach(function(k){var extra=Math.max(0,save[k]-(rules[k]||0));if(extra>0&&!allSaveSeen[k+d]){allSaveSeen[k+d]=1;bal-=extra;saves+=extra;var reason={kind:'save',name:'вся выплата в копилки',amt:extra};reasons.push(reason);if(ledger)record(reason,{extra:true,acc:saveDest[k]==='rules'?'':saveDest[k]})}});
     noteGap(d,bal,reasons);
     var lim=cashGapLimitAt(d,preview,c.ordinary),life=d===T?Math.max(0,lim-spentToday):Math.max(0,lim);
-    if(life>0){bal-=life;lifeSpent+=life;reasons.push({kind:'life',name:'дневной лимит',amt:life})}
+    if(life>0){bal-=life;lifeSpent+=life;var reason={kind:'life',name:'дневной лимит',amt:life};reasons.push(reason);record(reason)}
     noteGap(d,bal,reasons);
     at[d]=Math.round(bal*100)/100;
     partsAt[d]={bills:bills,saves:saves,life:lifeSpent};
   }
-  return {start:c.start,min:min,minDate:minDate,firstGap:firstGap,firstNeed:firstNeed,end:end,endBal:bal,why:minWhy,fxGap:pack.fxGap,events:pack.ev,uncertain:uncertain,at:at,partsAt:partsAt};
+  return {start:c.start,min:min,minDate:minDate,firstGap:firstGap,firstNeed:firstNeed,end:end,endBal:bal,why:minWhy,fxGap:pack.fxGap,events:pack.ev,uncertain:uncertain,at:at,partsAt:partsAt,ledger:ledger};
 }
 function cashGapNearestIncome(events){
   var best=null;
@@ -5407,6 +5429,60 @@ function cashGapCardHtml(){
   return '<section class="card cash-gap" aria-label="Хватит ли денег"><div class="row plan-section-head">'+MagI('prediction')+'<h2 class="grow">Хватит ли денег</h2></div>'+body+'</section>';
 }
 function cashGapExplanationCutoff(f){return f.rec?f.rec.until:f.gap?f.walk.minDate:f.temp&&f.temp.until<f.walk.end?f.temp.until:f.walk.end}
+/* Display only the applied walk ledger for the same cutoff as its summary. */
+function cashGapDetailMoney(n){
+  var value=Math.round(n*100)/100;
+  return value.toLocaleString('ru-RU',{minimumFractionDigits:Number.isInteger(value)?0:2,maximumFractionDigits:2}).replace(/[\s\u202f]/g,' ')+'\u00a0'+sym();
+}
+function cashGapDetailBody(rows,kind,total){
+  var note=kind==='bill'?'Только платежи из свободных денег. Уже оплаченные и запланированные со средств копилок сюда не входят.':kind==='save'?'Это ещё будущие пополнения и переносы.':'';
+  if(kind==='in')note='Только ещё ожидаемые поступления. Уже записанные входят в «Есть сейчас».';
+  if(kind==='life')note='На сегодня — остаток дневного лимита; уже потраченное не вычитается второй раз.';
+  var html='<p class="fine">'+note+'</p>';
+  if(!rows.length)return html+'<p class="fine">В этом периоде ничего нет.</p>';
+  function line(label,amount,extra,date){
+    return '<div class="cash-gap-break-line" data-cents="'+Math.round(amount*100)+'"'+(date?' data-date="'+esc(date)+'"':'')+'><span>'+label+(extra?'<small class="fine" style="display:block">'+extra+'</small>':'')+'</span><b>'+esc(cashGapDetailMoney(amount))+'</b></div>';
+  }
+  if(kind==='life'){
+    var spans=[];
+    rows.forEach(function(r){
+      var last=spans[spans.length-1],amt=Math.round(r.amt*100);
+      if(last&&last.start!==T&&last.amt===amt&&iso(addDays(parse(last.end),1))===r.date){last.end=r.date;last.n++}
+      else spans.push({start:r.date,end:r.date,n:1,amt:amt});
+    });
+    spans.forEach(function(g){
+      var range=dlabel(g.start)+(g.end!==g.start?' – '+dlabel(g.end):'');
+      html+=line(esc(range),g.n*g.amt/100,g.start===T?'Остаток на сегодня':esc(g.n+' '+plw(g.n,'день','дня','дней')+' × '+cashGapDetailMoney(g.amt/100)+' в день'),g.start);
+    });
+  }else{
+    var groups=new Map();
+    rows.forEach(function(r){
+      var name=r.extra?'Остаток выплаты в копилки':String(r.name||'').replace(/^[→↪]\s*/,'');
+      var acc=r.acc&&accById(r.acc),target=kind==='save'&&acc?accName(acc):'';
+      var key=JSON.stringify([name,target,!!r.carry,!!r.extra]);
+      if(!groups.has(key))groups.set(key,{name:name,target:target,rows:[]});
+      groups.get(key).rows.push(r);
+    });
+    groups.forEach(function(g){
+      var title=esc(g.name)+(g.target&&norm(g.name)!==norm(g.target)?' → '+esc(g.target):'');
+      html+='<div class="cash-gap-break-group">';
+      if(g.rows.length>1)html+='<b>'+title+'</b>';
+      g.rows.forEach(function(r){
+        var flags=[];
+        if(r.overdue)flags.push('просрочено'+(r.due?' с '+dlabel(r.due):''));
+        if(r.carry)flags.push('с прошлой выплаты');
+        if(r.partial)flags.push('остаток поступления');
+        if(r.fxApprox)flags.push('по примерному курсу');
+        if(r.extra&&!r.acc)flags.push('по правилам раскладки');
+        var dateText=esc(dlabel(r.date));
+        html+=line(g.rows.length>1?dateText:title+' · '+dateText,r.amt,esc(flags.join(' · ')),r.date);
+      });
+      html+='</div>';
+    });
+  }
+  if(!Number.isInteger(Math.round(total*100)/100))html+='<p class="fine">Точные суммы с копейками; в прогнозе итог может быть округлён.</p>';
+  return html;
+}
 function cashGapExplainSheet(){
   if(iso(new Date())!==T)dayTick();
   if(loadCorrupt||S.simple)return;
@@ -5418,8 +5494,14 @@ function cashGapExplainSheet(){
   var ev=(w.events||[]).filter(function(e){return e&&e.date>=T&&e.date<=cutoff});
   var inc=ev.filter(function(e){return e.kind==='in'&&!e.uncertain&&+e.amt>0}).reduce(function(sum,e){return sum+(+e.amt||0)},0);
   var totalOut=w.start+inc-endBal;
-  function block(icon,title,amount,op){
-    return '<section class="note info cash-gap-explain-block"><div class="row">'+MagI(icon,'cash-gap-explain-icon')+'<b class="grow cash-gap-explain-title">'+title+'</b></div><div class="cash-gap-explain-value">'+(op?'<span aria-hidden="true">'+op+'</span>':'')+'<strong class="cash-gap-explain-amount">'+cashGapMoney(amount)+'</strong></div></section>'
+  var ledger=(w.ledger||[]).filter(function(e){return e.date>=T&&e.date<=cutoff});
+  function detailBody(kind,total){return cashGapDetailBody(ledger.filter(function(e){return e.kind===kind}),kind,total)}
+  function breakdown(kind,title,total){
+    return '<details class="cash-gap-break" data-kind="'+kind+'"><summary><span>'+title+'</span> <b>'+cashGapMoney(total)+'</b></summary><div class="cash-gap-break-body">'+detailBody(kind,total)+'</div></details>';
+  }
+  function block(icon,title,amount,op,canOpen){
+    var inner='<div class="row">'+MagI(icon,'cash-gap-explain-icon')+'<b class="grow cash-gap-explain-title">'+title+'</b></div><div class="cash-gap-explain-value">'+(op?'<span aria-hidden="true">'+op+'</span>':'')+'<strong class="cash-gap-explain-amount">'+cashGapMoney(amount)+'</strong></div>';
+    return canOpen?'<button type="button" class="note info cash-gap-explain-block cash-gap-in-toggle" data-a="cashGapBreakIncome" aria-expanded="false" aria-controls="cash-gap-in-details">'+inner+'</button>':'<section class="note info cash-gap-explain-block">'+inner+'</section>';
   }
   var help='';
   if(f.gap){
@@ -5433,9 +5515,10 @@ function cashGapExplainSheet(){
   sh={id:'cash-gap-explain'};
   openSheet('<h3>Как посчитано</h3><div class="cash-gap-explain"><p class="fine">До '+esc(dlabel(cutoff))+(f.temp&&!f.gap&&cutoff===f.temp.until?' · конец временного лимита':'')+'</p>'+
     '<div class="cash-gap-explain-grid">'+block('cards','Есть сейчас',w.start,'')+
-    block('income','Придёт',inc,'+')+block('payments','Уйдёт',totalOut,'−')+
+    block('income','Придёт',inc,'+',true)+block('payments','Уйдёт',totalOut,'−')+
     block('budget',(endBal<0?'Не хватит ':'Останется ')+esc(dlabel(cutoff)),Math.abs(endBal),endBal<0?'= −':'=')+'</div>'+
-    '<p class="fine">Платежи '+cashGapMoney(parts.bills)+' · Копилки '+cashGapMoney(parts.saves)+' · На жизнь '+cashGapMoney(parts.life)+'</p>'+
+    '<div id="cash-gap-in-details" class="cash-gap-break cash-gap-break-body" hidden>'+detailBody('in',inc)+'</div>'+
+    '<div class="cash-gap-detail-list">'+breakdown('bill','Платежи',parts.bills)+breakdown('save','Копилки',parts.saves)+breakdown('life','На жизнь',parts.life)+'</div>'+
     (f.gap&&endBal>=0?'<p class="fine">Даже если в конце плюс, деньги могут закончиться раньше.</p>':'')+
     help+
     (uncertain.length?'<div class="fine"><p>Не учтено'+(uncertain.length>1?' '+uncertain.length+' '+plw(uncertain.length,'поступление','поступления','поступлений'):'')+':</p>'+uncertain.slice(0,2).map(function(e){return '<p>'+esc(e.name)+' · '+esc(dlabel(e.date))+' · '+cashGapMoney(e.amt)+'</p>'+(!S.demo&&e.partial&&e.receiptIds&&e.receiptIds.length?'<button type="button" class="btn ghost sm" data-a="cashGapFinal" data-v="'+esc(encodeURIComponent(e.finalKey))+'">Остаток не ожидаю</button>':'')}).join('')+(uncertain.length>2?'<p>Ещё '+(uncertain.length-2)+'.</p>':'')+'<p>Уточни в Доходах.</p></div>':'')+
@@ -14324,6 +14407,7 @@ document.addEventListener('click',function(ev){
   else if(a==='rtNow'){rtFetch(true)}
   else if(a==='curSave'){var mr={};document.querySelectorAll('#ov [data-mr]').forEach(function(e){var v=num(e.value);if(v>0)mr[e.getAttribute('data-mr')]=v});S.mrate=mr;save();closeSheet();render();toast('Курс сохранён')}
   else if(a==='cashGapExplain'){cashGapExplainSheet()}
+  else if(a==='cashGapBreakIncome'){var incDetails=document.getElementById('cash-gap-in-details');if(incDetails){incDetails.hidden=!incDetails.hidden;b.setAttribute('aria-expanded',String(!incDetails.hidden))}}
   else if(a==='cashGapFinal'){cashGapFinalAsk(v)}
   else if(a==='cashGapApply'){cashGapApplyAsk()}
   else if(a==='cashGapRecalc'){cashGapRecalcAsk()}

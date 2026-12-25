@@ -2314,7 +2314,7 @@ updateSnapStore('readonly').then(function(a){updateSnaps=a},function(){});
 window.schBeforeUpdate=async function(source,target){
   if(loadCorrupt||!canSave||quotaBlocked)throw Error('profile not saved');
   var raw=localStorage.getItem(KEY);
-  if(raw===null&&lastRaw===null)return; // No persisted profile yet.
+  if(raw===null&&lastRaw===null)return null; // No persisted profile yet.
   var o=JSON.parse(raw);if(!isFullBackup(o))throw Error('invalid profile');
   var same=function(x){return x.source===source&&x.target===target&&x.raw===raw};
   await updateSnapStore('readwrite',function(a,os){
@@ -2325,6 +2325,10 @@ window.schBeforeUpdate=async function(source,target){
   var a=await updateSnapStore('readonly');
   if(!a.some(same)||loadCorrupt||!canSave||quotaBlocked||localStorage.getItem(KEY)!==raw)throw Error('snapshot verification failed');
   updateSnaps=a;
+  return raw;
+};
+window.schUpdateSnapshotCurrent=function(raw){
+  return !loadCorrupt&&canSave&&!quotaBlocked&&localStorage.getItem(KEY)===raw&&!window.schUpdateSyncPending();
 };
 function updateSnapHtml(){return updateSnaps.filter(function(x){return x&&/^[a-z0-9]+$/.test(x.id)&&Number.isFinite(x.t)}).map(function(x){return '<div class="row"><div class="grow">Перед обновлением · '+dlabel(x.d)+'<div class="fine">'+new Date(x.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+'</div></div><button type="button" class="btn ghost sm" data-a="updateSnapBack" data-v="'+esc(x.id).replace(/"/g,'&quot;')+'">Вернуть</button></div>'}).join('')}
 function refreshUpdateSnaps(node){
@@ -15725,6 +15729,16 @@ function ydGet(){try{return JSON.parse(localStorage.getItem(YD.key)||'{}')||{}}c
 function ydSet(p){var m=ydGet();Object.keys(p).forEach(function(k){if(p[k]===undefined)delete m[k];else m[k]=p[k]});try{localStorage.setItem(YD.key,JSON.stringify(m))}catch(e){}return m}
 function ydOn(){return !!ydGet().tok}
 function ydDirty(m){m=m||ydGet();return (m.chg||0)>(m.sent||0)}
+// The explicit update waits for the same cloud guard as ordinary navigation.
+window.schUpdateSyncPending=function(){return ydOn()&&(YD.busy||YD.phrBusy||(YD.st!=='err'&&ydDirty()))};
+window.schWaitUpdateSync=async function(deadline){
+  while(window.schUpdateSyncPending()){
+    if(performance.now()>=deadline)throw Error('sync pending');
+    if(loadCorrupt||quotaBlocked||!canSave)throw Error('profile not saved');
+    if(!YD.busy&&!YD.phrBusy&&YD.st!=='err'){clearTimeout(YD.t);void ydSync()}
+    await new Promise(function(resolve){setTimeout(resolve,150)});
+  }
+};
 // ответ Яндекса после входа приходит в адресе страницы (#access_token=…)
 (function(){var h=location.hash||'';if(h.indexOf('access_token=')<0&&h.indexOf('error=')<0)return;
   var q=new URLSearchParams(h.slice(1));try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}

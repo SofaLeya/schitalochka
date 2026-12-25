@@ -5231,23 +5231,23 @@ function cashGapCardHtml(){
   if(S.simple)return '';
   var f=cashGapForecast(),w=f.walk;
   if(PI_ON)cashGapRendered={state:S,day:T,rates:RT,forecast:f};
-  if(w.fxGap)return '<section class="card cash-gap" aria-label="Хватит ли денег"><h2>Хватит ли денег</h2><p class="fine">Прогноз на 60 дней пока нельзя посчитать: нет курса валюты. Остатки и план не меняю.</p></section>';
+  if(w.fxGap)return '<section class="card cash-gap" aria-label="Хватит ли денег"><h2>Хватит ли денег</h2><p class="fine">Прогноз на 60 дней пока нельзя посчитать: нет курса валюты. Остатки и план не меняю.</p>'+(f.temp?'<p class="fine">Временный лимит '+cashGapMoney(f.temp.v)+' в день до '+esc(dlabel(f.temp.until))+' включительно.</p><button type="button" class="btn ghost" data-a="cashGapRecalc">Пересчитать лимит</button>':'')+'</section>';
   var body='';
   if(!f.gap){
     body='<p class="cash-gap-ok">До '+esc(dlabel(w.end))+' свободных денег хватит'+(f.uncertain&&f.uncertain.length?' без учёта неподтверждённых поступлений':'')+'.</p>';
   }else{
     body='<p class="cash-gap-short"><b>'+esc(dlabel(f.gapDate))+': не хватит '+cashGapMoney(w.firstNeed||f.need)+'</b></p>'+
       (f.need>(w.firstNeed||0)+0.5?'<p class="fine">К '+esc(dlabel(w.minDate))+' недостача вырастет до '+cashGapMoney(f.need)+'.</p>':'');
-    if(f.rec)body+='<p>Снизить лимит с '+cashGapMoney(f.rec.ordinary)+' до <b>'+cashGapMoney(f.rec.limit)+' в день</b> по '+esc(dlabel(f.rec.until))+' включительно.</p>';
-    if(f.hard){
+    if(f.rec&&!f.temp)body+='<p>Снизить лимит с '+cashGapMoney(f.rec.ordinary)+' до <b>'+cashGapMoney(f.rec.limit)+' в день</b> по '+esc(dlabel(f.rec.until))+' включительно.</p>';
+    if(f.hard&&!f.temp){
       body+='<p class="cash-gap-short">Даже при нулевом дневном лимите не хватит '+cashGapMoney(f.hard.deficit)+' '+esc(dlabel(f.hard.date))+'.</p>';
       if(f.hard.saves.length)body+='<p class="fine">Можно перенести необязательные пополнения копилок.</p>';
     }
-    if(f.rec&&!(f.temp&&+f.temp.v===f.rec.limit&&f.temp.until===f.rec.until))
+    if(f.rec&&!f.temp)
       body+='<button type="button" class="btn" data-a="cashGapApply">Применить лимит</button>';
   }
   if(f.uncertain&&f.uncertain.length)body+='<p class="cash-gap-short">Уточни поступления ('+f.uncertain.length+'): они не учтены в прогнозе.</p>';
-  if(f.temp)body+='<p class="fine">Сейчас действует временный лимит '+cashGapMoney(f.temp.v)+' в день до '+esc(dlabel(f.temp.until))+' включительно. Затем вернётся обычный план.</p>';
+  if(f.temp)body+='<p class="fine">Сейчас действует временный лимит '+cashGapMoney(f.temp.v)+' в день до '+esc(dlabel(f.temp.until))+' включительно. Затем вернётся обычный план.</p><button type="button" class="btn ghost" data-a="cashGapRecalc">Пересчитать лимит</button>';
   body+='<button type="button" class="btn ghost" data-a="cashGapExplain">Как посчитано</button>';
   return '<section class="card cash-gap" aria-label="Хватит ли денег"><div class="row plan-section-head">'+MagI('prediction')+'<h2 class="grow">Хватит ли денег</h2></div>'+body+'</section>';
 }
@@ -5312,8 +5312,56 @@ function cashGapFinalAsk(encoded){
     });
   });
 }
+/* Recalculate only on an explicit request; test the whole horizon even if the
+ * temporary rate ends sooner, so a later shortfall is not hidden. */
+function cashGapRecalcProposal(){
+  if(!cashGapTempActive())return {status:'expired'};
+  var t=S.dayLimitTemp,c=cashGapContext(),ordinary=c.ordinary,actualOrdinary=planInfo().v,oldUntil=t.until,old=+t.v;
+  if(c.pack.fxGap||!Number.isFinite(ordinary)||!Number.isFinite(actualOrdinary))return {status:'fx'};
+  if(oldUntil>c.end)return {status:'horizon'};
+  var base={day:T,old:old,from:t.from||T,oldUntil:oldUntil,ordinary:ordinary,actualOrdinary:actualOrdinary,uncertain:c.uncertain.length,end:c.end};
+  var regular=cashGapWalk({from:T,until:c.end,v:Math.max(ordinary,actualOrdinary)},c);
+  if(regular.min>=-0.5)return Object.assign(base,{status:'restore',limit:actualOrdinary});
+  var until=oldUntil,zero=cashGapWalk({from:T,until:until,v:0},c);
+  if(zero.min< -0.5&&until<c.end){
+    until=c.end;zero=cashGapWalk({from:T,until:until,v:0},c);
+  }
+  if(zero.min< -0.5)return Object.assign(base,{status:'hard',deficit:Math.ceil(-zero.min),date:zero.minDate});
+  var lo=0,hi=Math.max(0,Math.floor(ordinary)),best=0;
+  while(lo<=hi){
+    var mid=Math.floor((lo+hi)/2),sim=cashGapWalk({from:T,until:until,v:mid},c);
+    if(sim.min>=-0.5){best=mid;lo=mid+1}else hi=mid-1;
+  }
+  return Object.assign(base,{status:best===old&&until===oldUntil?'same':'change',limit:best,until:until});
+}
+function cashGapRecalcAsk(){
+  if(iso(new Date())!==T)dayTick();
+  if(loadCorrupt||S.demo)return;
+  var p=cashGapRecalcProposal();
+  if(p.status==='expired'){toast('Временный лимит уже закончился. Проверь прогноз.',true);render();return}
+  if(p.status==='fx'){toast('Нет курса валюты — безопасный лимит пока нельзя пересчитать.',true);return}
+  if(p.status==='horizon'){toast('Текущий срок выходит за пределы прогноза на 60 дней. Лимит не меняю.',true);return}
+  var uncertain=p.uncertain?' Неподтверждённые доходы не учтены.':'';
+  if(p.status==='hard'){uiConfirm('Даже без повседневных трат до '+dlabel(p.end)+' не хватит '+cashGapMoney(p.deficit)+' ('+dlabel(p.date)+'). Безопасного лимита нет; текущий '+cashGapMoney(p.old)+' в день оставлю.'+uncertain,'Понятно','Закрыть');return}
+  if(p.status==='same'){toast('Лимит не изменился: '+cashGapMoney(p.old)+' в день до '+dlabel(p.oldUntil)+'.');return}
+  var restore=p.status==='restore';
+  var msg='Сейчас: '+cashGapMoney(p.old)+' в день до '+dlabel(p.oldUntil)+'. '+(restore?'Обычный план на сегодня: ':'Новая безопасная сумма: ')+cashGapMoney(p.limit)+' в день. '+
+    (restore?'По текущему прогнозу обычный план безопасен, можно убрать временный лимит. Обычная сумма будет пересчитываться.':('До '+dlabel(p.until)+' включительно.'+(p.until>p.oldUntil?' Срок надо продлить, иначе позже снова не хватит денег.':'')))+
+    uncertain+' Деньги не спишутся и не переведутся.';
+  uiConfirm(msg,restore?'Вернуть обычный':'Применить','Оставить старый').then(function(ok){
+    if(!ok||loadCorrupt||S.demo)return;
+    if(iso(new Date())!==T)dayTick();
+    var next=cashGapRecalcProposal();
+    if(JSON.stringify(next)!==JSON.stringify(p)){toast('Данные изменились. Пересчитай лимит ещё раз.',true);return}
+    if(restore)delete S.dayLimitTemp;
+    else S.dayLimitTemp={v:p.limit,until:p.until,ordinary:p.ordinary,from:T};
+    if(save()){render();toast(restore?'Обычный план восстановлен':'Временный лимит '+cashGapMoney(p.limit)+' в день до '+dlabel(p.until))}
+    else render();
+  });
+}
 function cashGapApplyAsk(){
   var f=cashGapForecast();
+  if(f.temp){cashGapRecalcAsk();return}
   if(!f.rec||S.demo){toast(S.demo?'В демо временный лимит не ставлю':'Сейчас временный лимит не нужен',true);return}
   var rec=f.rec;
   uiConfirm('Поставить временный лимит '+money(rec.limit)+' в день с '+dlabel(rec.from)+' по '+dlabel(rec.until)+'? Обычный план '+money(rec.ordinary)+' в день вернётся '+dlabel(iso(addDays(parse(rec.until),1)))+'. Деньги не спишутся и не переведутся.','Применить','Отмена').then(function(ok){
@@ -14075,6 +14123,7 @@ document.addEventListener('click',function(ev){
   else if(a==='cashGapExplain'){cashGapExplainSheet()}
   else if(a==='cashGapFinal'){cashGapFinalAsk(v)}
   else if(a==='cashGapApply'){cashGapApplyAsk()}
+  else if(a==='cashGapRecalc'){cashGapRecalcAsk()}
   else if(a==='planOpen'){sh={dpl:true};dayPlanSheet()}
   else if(a==='planLater'){S.planAsked=1;save();render()}
   else if(a==='planManual'){var pv=num(document.getElementById('pl_v').value);if(pv>0){S.dayLimit=Math.round(pv);delete S.planCalc;S.planAsked=1;save();closeSheet();render();toast('План: '+money(S.dayLimit)+' в день')}}

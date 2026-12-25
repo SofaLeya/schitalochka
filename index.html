@@ -3137,8 +3137,8 @@ function payoutIncomeCands(row,period,ym){
   cands.sort(function(a,b){var da=Math.abs(a.amt-expected)-Math.abs(b.amt-expected);return da||Math.abs(diffDays(a.date,row.scheduled||itemDate('i',row,ym)))-Math.abs(diffDays(b.date,row.scheduled||itemDate('i',row,ym)))});
   return cands;
 }
-function payoutIncomeAccOpts(sel){
-  return sortAccs(activeAccounts().filter(function(a){return isLive(a)||a.id===sel})).map(function(a){
+function payoutIncomeAccOpts(sel,baseOnly){
+  return sortAccs(activeAccounts().filter(function(a){return (isLive(a)||a.id===sel)&&(!baseOnly||accCur(a)===baseCur())})).map(function(a){
     return '<option value="'+esc(a.id)+'"'+(a.id===sel?' selected':'')+'>'+esc(accName(a))+'</option>';
   }).join('');
 }
@@ -3207,26 +3207,27 @@ function payoutIncomeWarnHtml(day,ym,occKey,edit){
 function poIncomeDlg(rows,ym,mode){
   return new Promise(function(res){
     if(document.querySelector('.dlg.po-inc-dlg')){res(null);return}
-    var held=mode==='held',record=mode==='record'||mode==='arrive';
+    var held=mode==='held',wallet=mode==='wallet',record=mode==='record'||mode==='arrive'||wallet;
     var title=held?'Уже учтена в балансе':mode==='link'?'Привязать поступление из истории':'Деньги уже пришли?';
     var intro=held
       ?'Сумма уже сидит в остатке счёта, повторно не зачисляем. В историю попадёт приход, выплаты и переводы останутся как есть. Закроем только эту выплату.'
       :mode==='link'
         ?'Найдена запись без привязки. Привяжем её к выплате без второго зачисления.'
-        :'Чтобы разложить выплату, сначала отметим фактический приход. Просмотр плана доход не записывает.';
+        :wallet?'Укажи, сколько поступило. Запишем приход, а копилки пока не трогаем.':'Чтобы разложить выплату, сначала отметим фактический приход. Просмотр плана доход не записывает.';
     var d=document.createElement('div');d.className='dlg po-inc-dlg';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');
     var body=rows.map(function(r,i){
       var period=r.sourceYM||ym,expected=incomeBaseExpected(r,period);if(!Number.isFinite(expected))expected=0;
-      var cand=payoutIncomeCands(r,period,ym)[0],acc=payoutIncomeDefaultAcc(r);
+      var cand=payoutIncomeCands(r,period,ym).filter(function(e){return !wallet||!e.iid})[0],acc=payoutIncomeDefaultAcc(r);
       var amtDef=rows.length===1&&document.getElementById('po_inc')?String(document.getElementById('po_inc').value||expected):String(expected);
       if(cand&&mode!=='held')amtDef=String(cand.amt);
       var pick=rows.length>1;
       return '<div class="po-inc-fields" data-i="'+i+'"><b>'+esc(r.name||'Выплата')+'</b>'+
         (pick?'<label class="po-inc-got"><input type="checkbox" class="pi_got"> Пришло</label>':'')+
-        (cand&&mode!=='held'?'<label class="po-inc-link"><input type="checkbox" class="pi_link"'+(mode==='link'||mode==='arrive'?' checked':'')+' data-id="'+esc(cand.id)+'"> В истории уже есть «'+esc(cand.note||'доход')+'» на '+esc(money(cand.amt))+' за '+esc(dlabel(cand.date))+'. Привязать без повторного зачисления</label>':'')+
+        (cand&&mode!=='held'?'<label class="po-inc-link"><input type="checkbox" class="pi_link"'+(mode==='link'||mode==='arrive'||wallet?' checked':'')+' data-id="'+esc(cand.id)+'"> В истории уже есть «'+esc(cand.note||'доход')+'» на '+esc(money(cand.amt))+' за '+esc(dlabel(cand.date))+'. Привязать без повторного зачисления</label>':'')+
         '<label>Сумма, '+sym()+'<input class="pi_amt" inputmode="decimal" value="'+esc(amtDef)+'"></label>'+
         '<label>Дата<input class="pi_date" type="date" value="'+esc(cand&&mode!=='held'?cand.date:T)+'"></label>'+
-        '<label>Счёт<select class="pi_acc">'+payoutIncomeAccOpts(cand&&mode!=='held'?accOf(cand):acc)+'</select></label></div>';
+        '<label>Счёт<select class="pi_acc">'+payoutIncomeAccOpts(cand&&mode!=='held'?accOf(cand):acc,wallet)+'</select></label>'+
+        (wallet?'<label class="po-inc-link"><input type="checkbox" class="pi_held"> Сумма уже учтена в балансе (не зачислять повторно)</label>':'')+'</div>';
     }).join('');
     d.innerHTML='<div class="box"><div class="msg"><b></b><p class="fine"></p></div>'+body+
       '<div class="acts"><button type="button" class="no"></button><button type="button" class="yes"></button></div></div>';
@@ -3245,7 +3246,7 @@ function poIncomeDlg(rows,ym,mode){
         if(link&&link.checked&&mode!=='held'){specs.push({linkId:link.dataset.id});return}
         var amt=num(box.querySelector('.pi_amt').value),date=box.querySelector('.pi_date').value,acc=box.querySelector('.pi_acc').value;
         if(!(amt>0)||!/^\d{4}-\d\d-\d\d$/.test(date||'')||!accById(acc)){ok=false;return}
-        specs.push({amt:amt,date:date,acc:acc,nobal:held});
+        specs.push({amt:amt,date:date,acc:acc,nobal:held||!!(wallet&&box.querySelector('.pi_held').checked)});
       });
       if(ok&&!specs.some(function(s){return s&&!s.skip}))ok=false;
       return ok?specs:null;
@@ -7223,13 +7224,41 @@ function payPraise(spare){
   var lm=dayLimit(),k=lm>0?left/lm:null;
   var lvl=k!==null?(k<1?1:k<3?2:k<7?3:4):(left<1000?1:left<5000?2:left<15000?3:4);
   return {left:left,lvl:lvl}}
+function walletPendingPayRows(){
+  if(S.demo||loadCorrupt)return [];
+  var ym=T.slice(0,7);
+  return incomeRows(ym).filter(function(r){return (r.scheduled||itemDate('i',r,ym))===T&&!incomeOccurrenceClosed(r,ym)&&incomeNativeExpected(r,r.sourceYM||ym)>0});
+}
+function walletDirectPayRows(rows){return rows.filter(function(r){var a=accById(payoutIncomeDefaultAcc(r));return incomeCur(r)===baseCur()&&isLive(a)&&accCur(a)===baseCur()})}
+function walletMarkPay(){
+  dayTick();if(loadCorrupt||S.demo||document.querySelector('.dlg,.ov:not([hidden])'))return;
+  var all=walletPendingPayRows(),rows=walletDirectPayRows(all),day=T,ym=day.slice(0,7);
+  if(!all.length){render();return}
+  if(!rows.length){if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';itab='inc';incomeViewMonth=ym;window.scrollTo(0,0);render();return}
+  poIncomeDlg(rows,ym,'wallet').then(function(specs){
+    if(!specs)return;dayTick();
+    var current=walletDirectPayRows(walletPendingPayRows());
+    if(day!==T||loadCorrupt||S.demo||!rows.every(function(r,i){
+      var spec=specs[i];if(!spec||spec.skip)return true;
+      var live=current.find(function(x){return payKey(x)===payKey(r)&&(x.sourceYM||ym)===(r.sourceYM||ym)});
+      if(!live)return false;
+      if(spec.linkId)return payoutIncomeCands(live,live.sourceYM||ym,ym).some(function(e){return e.id===spec.linkId&&!e.iid});
+      var a=accById(spec.acc);return spec.date<=day&&isLive(a)&&accCur(a)===baseCur();
+    })){toast('Выплата или данные изменились. Проверь и попробуй снова.',true);render();return}
+    var snap=payoutSnapEntries();if(!payoutIncomeApplyAll(rows,ym,specs)){payoutRestoreSnap(snap);toast('Не получилось отметить приход',true);render();return}
+    if(!save()){payoutRestoreSnap(snap);render();return}
+    render();toast('Приход записан');
+  });
+}
 function paydayPet(){
   if(S.demo||!isPayDay(T))return null;
   var receipts=payDayReceipts(T);
   var got=receipts.length>0||!hasIncomeSchedule()&&S.entries.some(function(x){
     return x.type==='i'&&x.cat==='salary'&&x.date===T&&!x.demo&&!x.skip&&!x.nobal;
   });
-  if(!got)return {mood:'joy',msg:'Сегодня день зарплаты! Ждём пополнения'};
+  var pending=walletPendingPayRows();
+  if(pending.length)return {mood:'joy',pending:true,direct:walletDirectPayRows(pending).length>0,msg:got?'Часть выплат пришла! Ждём остальные.':'Сегодня день зарплаты! Ждём пополнения'};
+  if(!got)return hasIncomeSchedule()?null:{mood:'joy',msg:'Сегодня день зарплаты! Ждём пополнения'};
   var saved=payDaySavings(receipts);
   if(saved.all)return {mood:'happy',msg:'Сегодня кормим копилки! А денежки на жизнь бережём до следующей зарплаты'};
   var lifeChoice=payDayChoseLifeRemainder(receipts);
@@ -7270,6 +7299,7 @@ function monsterCard(me,net,dnum){
       :pk(['Хр-р... Записал сквозь сон. Сегодня '+money(tn)+'.','Zzz... Принял запись, не просыпаясь. Сегодня '+money(tn)+'.','Мм... записано! Сегодня '+money(tn)+'. Дальше сплю.','Хр-р... Всё записал. Сегодня '+money(tn)+'. Спокойной ночи!'])}
   else if(payday){
     mood=payday.mood;msg=payday.msg;
+    if(payday.pending)nsBtn='<button type="button" class="btn sm" style="align-self:flex-start" data-a="walletMarkPay">'+(payday.direct?'Пришло':'В Доходы')+'</button>';
     if(pp)nsBtn='<div class="btns pay-actions" style="align-self:flex-start"><button type="button" class="btn sm" data-a="payPut">Отложить</button><button type="button" class="btn sm ghost" data-a="payLater">Пропустить</button></div>';
   }
   else if(!ns&&tn<=0&&hr>=15&&S.entries.some(function(x){return !x.demo})){
@@ -7310,7 +7340,7 @@ function monsterCard(me,net,dnum){
   else if(tn<=lim*0.7){mood='happy';msg=pk(['Спасибо за запись! Сегодня '+money(tn)+' из '+money(lim)+'.','Всё в плане: сегодня '+money(tn)+' из '+money(lim)+'.'])}
   else{mood='calm';msg=pk(['Сегодня '+money(tn)+' из '+money(lim)+' - почти весь план.','План на сегодня почти выбран. Дальше спокойно.'])}
   var prd=perOn(PD);if(!payday&&prd&&(mood==='sad'||mood==='worried'||mood==='think')){if(prd.kind==='sick'){mood='calm';msg=pk(['Выздоравливай! Сейчас главное - ты, а не план.','Болеть дорого, это нормально. Поправляйся!'])}else{mood='happy';msg=pk(['Отпуск! Траты по плану сейчас не считаю - отдыхай.','Отдыхай, на то и отпуск! Вернёмся к плану потом.'])}}
-  if(payday&&!pp){
+  if(payday&&!pp&&!payday.pending){
     if(!td.length&&ns)nsBtn='<button class="fine" style="align-self:flex-start;text-decoration:underline" data-a="noSpendUndo">отменить «без трат»</button>';
     else if(!ns&&hr>=21&&tn<=0&&S.entries.some(function(x){return !x.demo}))nsBtn='<button class="btn sm" style="align-self:flex-start" data-a="noSpend">Сегодня без трат ⭐</button>';
   }
@@ -14320,6 +14350,7 @@ document.addEventListener('click',function(ev){
   else if(a==='help'){sh={hp:true};helpSheet()}
   else if(a==='copyPrompt'){var ta=document.getElementById('h_prompt');var done=function(){toast('Запрос скопирован')};try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(ta.value).then(done,function(){ta.select();document.execCommand('copy');done()})}else{ta.select();document.execCommand('copy');done()}}catch(e){toast('Не получилось, выдели текст вручную',true)}}
   else if(a==='setMode'){if((v==='simple')!==!!S.simple){S.simple=v==='simple';if(S.simple&&(tab==='plan'||tab==='game'))tab='home';save();closeSheet();render();toast(S.simple?'Учёт трат':'Планирование')}}
+  else if(a==='walletMarkPay'){walletMarkPay()}
   else if(a==='payPut'){var petPay=paydayPet(),ppx=petPay&&petPay.tip;if(!ppx){toast('Сейчас безопасного излишка нет',true);render();return}var ptg=payTarget();
     if(!ptg){sh={ac:true,id:null,d:{name:'',type:'save',start:''}};accSheet();return}
     var pdd=newDraft('t');pdd.from=defAcc();pdd.to=ptg.id;pdd.amt=ppx.left;pdd.payLeft=ppx.left;sh={id:null,d:pdd};entrySheet()}

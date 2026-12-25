@@ -16,7 +16,7 @@ async function open(page,state,width=390){
     const probe=`window.__PS={
       keys(){return payoutIncomes(25,'2026-12',null).map(r=>[r.id,payKey(r)])},
       open(occ,edit){return __schPayoutDist.open(25,'2026-12',!!edit,occ||null)},
-      totals(){return poTotals()},pending(){return pendingPayouts()},
+      rerender(){render()},totals(){return poTotals()},pending(){return pendingPayouts()},
       events(){return plannedItems(T,61)},carryTarget(c){return carryForPayout(+c.toDate.slice(-2),c.toDate.slice(0,7),c.toDate,c.toPayKey)},gap(){return cashGapForecast().walk.events},
       merge(b,l,r){return merge3State(b,l,r)},balance(){return balance()},
       remaining(r,period){return ruleRemaining(S.rules.find(x=>x.id===r),period)}
@@ -200,4 +200,28 @@ for(const width of [320,390])test('вторичная ссылка пропус�
   await restore(page,'Копилка А').click();await expect(input(page,'rA')).toHaveValue(previous);
   await sheet.getByRole('button',{name:'Отмена',exact:true}).click();
   expect((await raw(page)).entries).toEqual(before.entries);expect((await raw(page)).ruleZero).toEqual(before.ruleZero);
+});
+
+test('раскрытые готовые выплаты не схлопываются при повторной отрисовке плана',async({page})=>{
+  await open(page,fixture());
+  await page.locator('[data-a=tab][data-v=plan]').click();
+  await page.getByRole('button',{name:'Копилки',exact:true}).click();
+  const fold=page.locator('.pot-configured-pending');
+  await expect(fold).toBeVisible();
+  expect(await fold.evaluate(el=>el.open)).toBeFalsy();
+  await fold.locator('summary').click();
+  await expect(fold.locator('[data-a=applyP]')).toBeVisible();
+  const before=await raw(page);
+  // Deterministically reproduce an unrelated asynchronous render between the
+  // user's disclosure click and clicking «Разложить».
+  await page.evaluate(()=>window.__PS.rerender());
+  expect(await fold.evaluate(el=>el.open)).toBeTruthy();
+  await expect(fold.locator('[data-a=applyP]')).toBeVisible();
+  await fold.locator('[data-a=applyP]').first().click();
+  await expect(page.locator('#ov .payout-sheet')).toBeVisible();
+  await page.locator('#ov .payout-sheet').getByRole('button',{name:'Отмена',exact:true}).click();
+  expect((await raw(page)).entries).toEqual(before.entries);
+  await fold.locator('summary').click();
+  await page.evaluate(()=>window.__PS.rerender());
+  expect(await fold.evaluate(el=>el.open)).toBeFalsy();
 });

@@ -11246,7 +11246,12 @@ function render(){cashGapRendered=null;try{document.documentElement.classList.to
   if(!loadCorrupt&&tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+walletSyncHeader()+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':'')+v;
   if(loadCorrupt)v='<div class="top"><h1>считалОчка</h1></div>'+v;
   v=storageBanners()+v;
+  // Native payout folds are rebuilt along with the Plan screen. Do not lose
+  // the user's current disclosure state on an asynchronous same-view render.
+  var payoutDisclosure={};
+  ['.pot-configured-pending','.pot-configured-history'].forEach(function(sel){var details=document.querySelector('#app '+sel);if(details)payoutDisclosure[sel]=details.open});
   var y=window.scrollY||0;renderApp(v);
+  Object.keys(payoutDisclosure).forEach(function(sel){var details=document.querySelector('#app '+sel);if(details)details.open=payoutDisclosure[sel]});
   fitWalletAmounts();
   renderTabs();
   if(y){window.scrollTo(0,y);requestAnimationFrame(function(){if(Math.abs((window.scrollY||0)-y)>2)window.scrollTo(0,y)})} // не прыгать наверх после сохранения/удаления

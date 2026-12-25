@@ -451,4 +451,86 @@ test.describe('выборочное обновление оболочки', () =
       await new Promise(resolve => server.close(resolve));
     }
   });
+
+  test('auto-activation с дырявым waiting-кэшем оставляет полный предыдущий shell', async ({ page, context }) => {
+    const state = { build: CURRENT, extras: {}, log: [], legacy: true };
+    const server = await startFixture(state);
+    const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    try {
+      await seed(page);
+      await page.goto(url);
+      await waitReady(page);
+
+      state.legacy = false;
+      state.build = NEXT;
+      await updateToWaiting(page);
+      await page.evaluate(async next => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${next}`);
+        await cache.delete(new URL('index.html', location.href));
+        if (!await cache.match(new URL('.shell-cleanup', location.href))) throw new Error('cleanup marker missing');
+      }, NEXT);
+
+      await context.setOffline(true);
+      state.offline = true;
+      await page.close();
+      await new Promise(resolve => setTimeout(resolve, 3500));
+
+      const reopened = await context.newPage();
+      await reopened.goto(url);
+      await expect(reopened.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      await expect(reopened.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
+      expect(await reopened.evaluate(async () => (await fetch('tgbk.js')).ok)).toBe(true);
+      expect(await reopened.evaluate(async () => (await fetch('app-update.js')).ok)).toBe(true);
+      expect(await reopened.evaluate(async () => (await fetch('icon-192.png')).ok)).toBe(true);
+      expect(await reopened.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries[0].note)).toBe('Книга');
+      expect(await reopened.evaluate(async current => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${current}`);
+        return (await cache.keys()).length;
+      }, CURRENT)).toBeGreaterThanOrEqual(272);
+
+      await context.setOffline(false);
+      state.offline = false;
+      await reopened.reload();
+      await expect(reopened.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+      await context.setOffline(true);
+      state.offline = true;
+      await reopened.reload();
+      await expect(reopened.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
+      await reopened.close();
+    } finally {
+      await context.setOffline(false);
+      state.offline = false;
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+
+  test('битый сохранённый манифест при сети восстанавливается из манифеста той же сборки', async ({ page }) => {
+    const state = { build: CURRENT, extras: {}, log: [] };
+    const server = await startFixture(state);
+    const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    try {
+      await seed(page);
+      await page.goto(url);
+      await waitReady(page);
+      await page.evaluate(async current => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${current}`);
+        await cache.put(new URL('shell-manifest.json', location.href), new Response('{not-json', {
+          headers: { 'Content-Type': 'application/json' },
+        }));
+      }, CURRENT);
+      await page.reload();
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
+      expect(await page.evaluate(async () => (await fetch('tgbk.js')).ok)).toBe(true);
+      const stored = await page.evaluate(async current => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${current}`);
+        return (await cache.match(new URL('shell-manifest.json', location.href))).json();
+      }, CURRENT);
+      expect(stored.build).toBe(CURRENT);
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
 });

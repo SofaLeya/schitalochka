@@ -1,6 +1,8 @@
 const { test, expect } = require('@playwright/test');
 const { createServer } = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
 const path = require('node:path');
 
 const CURRENT = 'a'.repeat(40);
@@ -9,6 +11,30 @@ const RELEASE = 'https://api.github.com/repos/sofaleya/schitalochka/releases/tag
 const APK = 'https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk';
 const STORE = 'https://www.rustore.ru/catalog/app/io.github.sofaleya.schitalochka';
 const root = path.join(__dirname, '..');
+const shellFiles = (() => {
+  const sw = fsSync.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  return [...sw.split('const files = [')[1].split('];')[0].matchAll(/'([^']+)'/g)].map(match => match[1]);
+})();
+
+async function publishedShellFile(file, build, { shell = build, sw = build, tagTgbk = false, mutate } = {}) {
+  let body = file === 'version.txt' ? Buffer.from(build) : await fs.readFile(path.join(root, file));
+  if (file === 'index.html') body = Buffer.from(body.toString().replace('__BUILD__', shell));
+  if (file === 'sw.js') body = Buffer.from(body.toString().replace('__BUILD__', sw));
+  if (tagTgbk && file === 'tgbk.js') body = Buffer.from(`${body}\n// fixture asset ${build}`);
+  if (mutate) {
+    const next = await mutate(file, Buffer.from(body), build);
+    if (next) body = Buffer.from(next);
+  }
+  return Buffer.from(body);
+}
+
+async function publishedManifest(build, options = {}) {
+  const files = {};
+  for (const file of shellFiles) {
+    files[file] = crypto.createHash('sha256').update(await publishedShellFile(file, build, options)).digest('hex');
+  }
+  return { build, files };
+}
 
 const checkButton = page => page.getByRole('button', { name: 'Проверить обновления' });
 const notice = page => page.locator('#app-update-notice');
@@ -318,18 +344,25 @@ test.describe('установка PWA', () => {
 
   test('активирует готовый worker, переживает плохую выкладку и сохраняет данные офлайн', async ({ page, context }) => {
     let publish = CURRENT, shell = CURRENT;
-    const contentTypes = { '.html': 'text/html', '.js': 'application/javascript', '.txt': 'text/plain' };
+    const contentTypes = { '.html': 'text/html', '.js': 'application/javascript', '.txt': 'text/plain', '.json': 'application/json' };
+    let manifestCache;
     const server = createServer(async (req, res) => {
       const location = new URL(req.url, 'http://localhost');
       if (!location.pathname.startsWith('/schitalochka/')) return res.writeHead(404).end();
       const file = location.pathname.slice('/schitalochka/'.length) || 'index.html';
       const build = publish;
       try {
-        let body = file === 'version.txt' ? build : await fs.readFile(path.join(root, file));
-        if (file === 'index.html' || file === 'sw.js') {
-          body = body.toString().replace('__BUILD__', file === 'index.html' ? shell : build);
+        const options = { shell, sw: build, tagTgbk: true };
+        let body;
+        if (file === 'shell-manifest.json') {
+          const key = `${build}:${shell}`;
+          if (!manifestCache || manifestCache.key !== key) {
+            manifestCache = { key, body: Buffer.from(JSON.stringify(await publishedManifest(build, options))) };
+          }
+          body = manifestCache.body;
+        } else {
+          body = await publishedShellFile(file, build, options);
         }
-        if (file === 'tgbk.js') body = `${body}\n// fixture asset ${build}`;
         res.writeHead(200, { 'Content-Type': contentTypes[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(body);
       } catch (_) {
         res.writeHead(404).end();
@@ -408,19 +441,27 @@ test.describe('установка PWA', () => {
     const newest = 'c'.repeat(40);
     let publish = CURRENT, requested = false, releaseFile;
     const held = new Promise(resolve => { releaseFile = resolve; });
-    const types = { '.html': 'text/html', '.js': 'application/javascript', '.txt': 'text/plain' };
+    const types = { '.html': 'text/html', '.js': 'application/javascript', '.txt': 'text/plain', '.json': 'application/json' };
+    let manifestCache;
     const server = createServer(async (req, res) => {
       const url = new URL(req.url, 'http://localhost');
       if (!url.pathname.startsWith('/schitalochka/')) return res.writeHead(404).end();
       const file = url.pathname.slice('/schitalochka/'.length) || 'index.html';
       const build = publish;
       try {
-        let body = file === 'version.txt' ? build : await fs.readFile(path.join(root, file));
-        if (file === 'index.html' || file === 'sw.js') body = body.toString().replace('__BUILD__', build);
-        if (file === 'tgbk.js') body = `${body}\n// fixture asset ${build}`;
-        // Actual worker network request, not a mock window timer. Hold just one
-        // asset while the other files are being prepared in the new cache.
-        if (!alreadyWaiting && file === 'assets/magic/manifest.json' && url.searchParams.get('sch-build') === NEXT) {
+        const options = { tagTgbk: true };
+        let body;
+        if (file === 'shell-manifest.json') {
+          if (!manifestCache || manifestCache.key !== build) {
+            manifestCache = { key: build, body: Buffer.from(JSON.stringify(await publishedManifest(build, options))) };
+          }
+          body = manifestCache.body;
+        } else {
+          body = await publishedShellFile(file, build, options);
+        }
+        // Actual worker network request, not a mock window timer. Hold index.html
+        // because unchanged shell files are reused after hash verification.
+        if (!alreadyWaiting && file === 'index.html' && url.searchParams.get('sch-build') === NEXT) {
           requested = true;
           await held;
         }

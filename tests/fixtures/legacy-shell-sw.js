@@ -1,0 +1,325 @@
+const BUILD = '__BUILD__';
+const scope = new URL(self.registration.scope);
+const entry = new URL('index.html', scope);
+const cachePrefix = `schitalochka-shell:${scope.pathname}:`;
+const cacheName = cachePrefix + BUILD;
+const files = [
+  'index.html', 'app-update.js', 'tgbk.js', 'manifest.webmanifest', 'privacy.html',
+  'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png',
+  'pdf.min.js', 'pdf.worker.min.js', 'xlsx.full.min.js',
+  'assets/prediction/CormorantGaramond.woff', 'assets/prediction/usual.png', 'assets/prediction/large.png',
+  'assets/forecast-icons/cards.png', 'assets/forecast-icons/basket.png',
+  'assets/forecast-icons/pouch.png', 'assets/forecast-icons/crystals.png',
+  'assets/legacy-backgrounds/cloud.webp',
+  'assets/legacy-backgrounds/dusk.webp',
+  'assets/legacy-backgrounds/night.webp',
+  'assets/legacy-backgrounds/rain.webp',
+  'assets/legacy-backgrounds/snow.webp',
+  'assets/legacy-backgrounds/space.webp',
+  'assets/legacy-backgrounds/sun.webp',
+  'assets/glossy/manifest.json',
+  'assets/glossy/wardrobe/accessories.json',
+  'assets/glossy/wardrobe/bow.webp',
+  'assets/glossy/wardrobe/chef.webp',
+  'assets/glossy/wardrobe/coin.webp',
+  'assets/glossy/wardrobe/crown.webp',
+  'assets/glossy/wardrobe/d3.webp',
+  'assets/glossy/wardrobe/fit-data.json',
+  'assets/glossy/wardrobe/flower.webp',
+  'assets/glossy/wardrobe/halo.webp',
+  'assets/glossy/wardrobe/heart.webp',
+  'assets/glossy/wardrobe/mask.svg',
+  'assets/glossy/wardrobe/moon-beret.svg',
+  'assets/glossy/wardrobe/cloud-cap.svg',
+  'assets/glossy/wardrobe/dragon-cap.svg',
+  'assets/glossy/wardrobe/party.webp',
+  'assets/glossy/wardrobe/round.webp',
+  'assets/glossy/wardrobe/santa.webp',
+  'assets/glossy/wardrobe/star.webp',
+  'assets/glossy/wardrobe/sun.webp',
+  'assets/glossy/wardrobe/top.webp',
+  'assets/glossy/wardrobe/wardrobe.js',
+  'assets/glossy/wardrobe/early-clothes.js',
+  'assets/glossy/wardrobe/witch.webp',
+  'assets/glossy/frames/cat/blink.png',
+  'assets/glossy/frames/cat/flip.png',
+  'assets/glossy/frames/cat/idle.png',
+  'assets/glossy/frames/cat/react.png',
+  'assets/glossy/frames/cat/sad.png',
+  'assets/glossy/frames/cat/sleep.png',
+  'assets/glossy/frames/cat/think.png',
+  'assets/glossy/frames/cat/worried.png',
+  'assets/glossy/frames/cher/blink.png',
+  'assets/glossy/frames/cher/flip.png',
+  'assets/glossy/frames/cher/idle.png',
+  'assets/glossy/frames/cher/react.png',
+  'assets/glossy/frames/cher/sad.png',
+  'assets/glossy/frames/cher/sleep.png',
+  'assets/glossy/frames/cher/think.png',
+  'assets/glossy/frames/cher/worried.png',
+  'assets/glossy/frames/duck/blink.png',
+  'assets/glossy/frames/duck/flip.png',
+  'assets/glossy/frames/duck/idle.png',
+  'assets/glossy/frames/duck/react.png',
+  'assets/glossy/frames/duck/sad.png',
+  'assets/glossy/frames/duck/sleep.png',
+  'assets/glossy/frames/duck/think.png',
+  'assets/glossy/frames/duck/worried.png',
+  'assets/glossy/frames/fluff/blink.png',
+  'assets/glossy/frames/fluff/flip.png',
+  'assets/glossy/frames/fluff/idle.png',
+  'assets/glossy/frames/fluff/react.png',
+  'assets/glossy/frames/fluff/sad.png',
+  'assets/glossy/frames/fluff/sleep.png',
+  'assets/glossy/frames/fluff/think.png',
+  'assets/glossy/frames/fluff/worried.png',
+  'assets/glossy/frames/frog/blink.png',
+  'assets/glossy/frames/frog/flip.png',
+  'assets/glossy/frames/frog/idle.png',
+  'assets/glossy/frames/frog/react.png',
+  'assets/glossy/frames/frog/sad.png',
+  'assets/glossy/frames/frog/sleep.png',
+  'assets/glossy/frames/frog/think.png',
+  'assets/glossy/frames/frog/worried.png',
+  'assets/glossy/frames/listik/blink.png',
+  'assets/glossy/frames/listik/flip.png',
+  'assets/glossy/frames/listik/idle.png',
+  'assets/glossy/frames/listik/react.png',
+  'assets/glossy/frames/listik/sad.png',
+  'assets/glossy/frames/listik/sleep.png',
+  'assets/glossy/frames/listik/think.png',
+  'assets/glossy/frames/listik/worried.png',
+  'assets/glossy/frames/mouse/blink.png',
+  'assets/glossy/frames/mouse/flip.png',
+  'assets/glossy/frames/mouse/idle.png',
+  'assets/glossy/frames/mouse/react.png',
+  'assets/glossy/frames/mouse/sad.png',
+  'assets/glossy/frames/mouse/sleep.png',
+  'assets/glossy/frames/mouse/think.png',
+  'assets/glossy/frames/mouse/worried.png',
+  'assets/glossy/frames/octopus/blink.png',
+  'assets/glossy/frames/octopus/flip.png',
+  'assets/glossy/frames/octopus/idle.png',
+  'assets/glossy/frames/octopus/react.png',
+  'assets/glossy/frames/octopus/sad.png',
+  'assets/glossy/frames/octopus/sleep.png',
+  'assets/glossy/frames/octopus/think.png',
+  'assets/glossy/frames/octopus/worried.png',
+  'assets/glossy/frames/one_eye/blink.png',
+  'assets/glossy/frames/one_eye/flip.png',
+  'assets/glossy/frames/one_eye/idle.png',
+  'assets/glossy/frames/one_eye/react.png',
+  'assets/glossy/frames/one_eye/sad.png',
+  'assets/glossy/frames/one_eye/sleep.png',
+  'assets/glossy/frames/one_eye/think.png',
+  'assets/glossy/frames/one_eye/worried.png',
+  'assets/glossy/frames/puff/blink.png',
+  'assets/glossy/frames/puff/flip.png',
+  'assets/glossy/frames/puff/idle.png',
+  'assets/glossy/frames/puff/react.png',
+  'assets/glossy/frames/puff/sad.png',
+  'assets/glossy/frames/puff/sleep.png',
+  'assets/glossy/frames/puff/think.png',
+  'assets/glossy/frames/puff/worried.png',
+  'assets/glossy/frames/puhlik/blink.png',
+  'assets/glossy/frames/puhlik/flip.png',
+  'assets/glossy/frames/puhlik/idle.png',
+  'assets/glossy/frames/puhlik/react.png',
+  'assets/glossy/frames/puhlik/sad.png',
+  'assets/glossy/frames/puhlik/sleep.png',
+  'assets/glossy/frames/puhlik/think.png',
+  'assets/glossy/frames/puhlik/worried.png',
+  'assets/glossy/frames/rat/blink.png',
+  'assets/glossy/frames/rat/flip.png',
+  'assets/glossy/frames/rat/idle.png',
+  'assets/glossy/frames/rat/react.png',
+  'assets/glossy/frames/rat/sad.png',
+  'assets/glossy/frames/rat/sleep.png',
+  'assets/glossy/frames/rat/think.png',
+  'assets/glossy/frames/rat/worried.png',
+  'assets/glossy/frames/rozhastik/blink.png',
+  'assets/glossy/frames/rozhastik/flip.png',
+  'assets/glossy/frames/rozhastik/idle.png',
+  'assets/glossy/frames/rozhastik/react.png',
+  'assets/glossy/frames/rozhastik/sad.png',
+  'assets/glossy/frames/rozhastik/sleep.png',
+  'assets/glossy/frames/rozhastik/think.png',
+  'assets/glossy/frames/rozhastik/worried.png',
+  'assets/glossy/frames/rozhok/blink.png',
+  'assets/glossy/frames/rozhok/flip.png',
+  'assets/glossy/frames/rozhok/idle.png',
+  'assets/glossy/frames/rozhok/react.png',
+  'assets/glossy/frames/rozhok/sad.png',
+  'assets/glossy/frames/rozhok/sleep.png',
+  'assets/glossy/frames/rozhok/think.png',
+  'assets/glossy/frames/rozhok/worried.png',
+  'assets/glossy/frames/skel/blink.png',
+  'assets/glossy/frames/skel/flip.png',
+  'assets/glossy/frames/skel/idle.png',
+  'assets/glossy/frames/skel/react.png',
+  'assets/glossy/frames/skel/sad.png',
+  'assets/glossy/frames/skel/sleep.png',
+  'assets/glossy/frames/skel/think.png',
+  'assets/glossy/frames/skel/worried.png',
+  'assets/glossy/frames/skelf/blink.png',
+  'assets/glossy/frames/skelf/flip.png',
+  'assets/glossy/frames/skelf/idle.png',
+  'assets/glossy/frames/skelf/react.png',
+  'assets/glossy/frames/skelf/sad.png',
+  'assets/glossy/frames/skelf/sleep.png',
+  'assets/glossy/frames/skelf/think.png',
+  'assets/glossy/frames/skelf/worried.png',
+  'assets/glossy/frames/slime/blink.png',
+  'assets/glossy/frames/slime/flip.png',
+  'assets/glossy/frames/slime/idle.png',
+  'assets/glossy/frames/slime/react.png',
+  'assets/glossy/frames/slime/sad.png',
+  'assets/glossy/frames/slime/sleep.png',
+  'assets/glossy/frames/slime/think.png',
+  'assets/glossy/frames/slime/worried.png',
+  'assets/glossy/frames/straw/blink.png',
+  'assets/glossy/frames/straw/flip.png',
+  'assets/glossy/frames/straw/idle.png',
+  'assets/glossy/frames/straw/react.png',
+  'assets/glossy/frames/straw/sad.png',
+  'assets/glossy/frames/straw/sleep.png',
+  'assets/glossy/frames/straw/think.png',
+  'assets/glossy/frames/straw/worried.png',
+  'assets/glossy/frames/tonguey/blink.png',
+  'assets/glossy/frames/tonguey/flip.png',
+  'assets/glossy/frames/tonguey/idle.png',
+  'assets/glossy/frames/tonguey/react.png',
+  'assets/glossy/frames/tonguey/sad.png',
+  'assets/glossy/frames/tonguey/sleep.png',
+  'assets/glossy/frames/tonguey/think.png',
+  'assets/glossy/frames/tonguey/worried.png',
+  'assets/glossy/frames/ushastik/blink.png',
+  'assets/glossy/frames/ushastik/flip.png',
+  'assets/glossy/frames/ushastik/idle.png',
+  'assets/glossy/frames/ushastik/react.png',
+  'assets/glossy/frames/ushastik/sad.png',
+  'assets/glossy/frames/ushastik/sleep.png',
+  'assets/glossy/frames/ushastik/think.png',
+  'assets/glossy/frames/ushastik/worried.png',
+  'assets/magic/backgrounds/clouddream.webp',
+  'assets/magic/backgrounds/crystal.webp',
+  'assets/magic/backgrounds/forest.webp',
+  'assets/magic/backgrounds/kingdom.webp',
+  'assets/magic/backgrounds/observatory.webp',
+  'assets/magic/backgrounds/picnic.webp',
+  'assets/magic/backgrounds/greenhouse.webp',
+  'assets/magic/backgrounds/cozy.webp',
+  'assets/magic/backgrounds/starvalley.webp',
+  'assets/magic/backgrounds/wizard.webp',
+  'assets/magic/icons/about.webp',
+  'assets/magic/icons/accounts.webp',
+  'assets/magic/icons/add.webp',
+  'assets/magic/icons/analysis.webp',
+  'assets/magic/icons/appearance.webp',
+  'assets/magic/icons/backup.webp',
+  'assets/magic/icons/beauty.webp',
+  'assets/magic/icons/bell.webp',
+  'assets/magic/icons/budget.webp',
+  'assets/magic/icons/cafe.webp',
+  'assets/magic/icons/cards.webp',
+  'assets/magic/icons/chest.webp',
+  'assets/magic/icons/chestBeauty.webp',
+  'assets/magic/icons/chestFund.webp',
+  'assets/magic/icons/chestHair.webp',
+  'assets/magic/icons/chestMoon.webp',
+  'assets/magic/icons/crystal.webp',
+  'assets/magic/icons/debts.webp',
+  'assets/magic/icons/deposit.webp',
+  'assets/magic/icons/erase.webp',
+  'assets/magic/icons/expense.webp',
+  'assets/magic/icons/export.webp',
+  'assets/magic/icons/food.webp',
+  'assets/magic/icons/furniture.webp',
+  'assets/magic/icons/gift.webp',
+  'assets/magic/icons/health.webp',
+  'assets/magic/icons/help.webp',
+  'assets/magic/icons/history.webp',
+  'assets/magic/icons/home.webp',
+  'assets/magic/icons/household.webp',
+  'assets/magic/icons/housing.webp',
+  'assets/magic/icons/import.webp',
+  'assets/magic/icons/importExport.webp',
+  'assets/magic/icons/income.webp',
+  'assets/magic/icons/incomeBag.webp',
+  'assets/magic/icons/money.webp',
+  'assets/magic/icons/payments.webp',
+  'assets/magic/icons/pets.webp',
+  'assets/magic/icons/piggy.webp',
+  'assets/magic/icons/plan.webp',
+  'assets/magic/icons/prediction.webp',
+  'assets/magic/icons/settings.webp',
+  'assets/magic/icons/sport.webp',
+  'assets/magic/icons/sync.webp',
+  'assets/magic/icons/tags.webp',
+  'assets/magic/icons/transfer.webp',
+  'assets/magic/icons/transport.webp',
+  'assets/magic/icons/travel.webp',
+  'assets/magic/icons/vacation.webp',
+  'assets/magic/icons/wallet.webp',
+  'assets/magic/icons/withdraw.webp',
+  'assets/magic/manifest.json'
+];
+const resources = new Set(files.map(file => new URL(file, scope).href));
+const cleanup = new URL('.shell-cleanup', scope);
+const isOldCache = key => key === 'sch-v1' || (key.startsWith(cachePrefix) && key !== cacheName);
+
+async function prepareShell() {
+  const old = (await caches.keys()).filter(isOldCache);
+  const cache = await caches.open(cacheName);
+  const downloads = await Promise.allSettled(Array.from(resources, async resource => {
+    const url = new URL(resource);
+    url.searchParams.set('sch-build', BUILD);
+    const response = await fetch(url, { cache: 'reload' });
+    if (!response.ok) throw new Error(`Could not cache ${url.pathname}`);
+    if (resource === entry.href && !(await response.clone().text()).includes(`<meta name="app-build" content="${BUILD}">`)) {
+      throw new Error('The app shell and service worker have different builds');
+    }
+    await cache.put(resource, response);
+  }));
+  const failed = downloads.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
+  await cache.put(cleanup, new Response(JSON.stringify(old)));
+  return old;
+}
+
+self.addEventListener('install', event => {
+  // Первая установка активируется сама. В открытом приложении ждём согласия на обновление.
+  event.waitUntil(prepareShell());
+});
+
+self.addEventListener('message', event => {
+  if (event.data?.type === 'sch-build') event.ports[0]?.postMessage(BUILD);
+  if (event.data?.type === 'sch-activate' && event.data.version === BUILD) {
+    event.waitUntil(self.skipWaiting());
+  }
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const cleanupList = await caches.match(cleanup, { cacheName });
+    // Предыдущая версия приложения могла удалить кеш при переходе на этот worker.
+    const old = cleanupList ? await cleanupList.json() : await prepareShell();
+    await Promise.all(old.map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || !url.href.startsWith(scope.href) ||
+      url.pathname === new URL('version.txt', scope).pathname) return;
+
+  const appEntry = request.mode === 'navigate' && (url.pathname === scope.pathname || url.pathname === entry.pathname);
+  const resource = appEntry ? entry.href : url.href;
+  if (!resources.has(resource)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(cacheName);
+    return await cache.match(resource) || fetch(request);
+  })());
+});

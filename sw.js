@@ -268,21 +268,256 @@ const resources = new Set(files.map(file => new URL(file, scope).href));
 const cleanup = new URL('.shell-cleanup', scope);
 const isOldCache = key => key === 'sch-v1' || (key.startsWith(cachePrefix) && key !== cacheName);
 
-async function prepareShell() {
-  const old = (await caches.keys()).filter(isOldCache);
-  const cache = await caches.open(cacheName);
-  const downloads = await Promise.allSettled(Array.from(resources, async resource => {
-    const url = new URL(resource);
-    url.searchParams.set('sch-build', BUILD);
-    const response = await fetch(url, { cache: 'reload' });
-    if (!response.ok) throw new Error(`Could not cache ${url.pathname}`);
-    if (resource === entry.href && !(await response.clone().text()).includes(`<meta name="app-build" content="${BUILD}">`)) {
-      throw new Error('The app shell and service worker have different builds');
-    }
-    await cache.put(resource, response);
+async function sha256Hex(buffer) {
+  const hash = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function assertManifest(manifest) {
+  if (!manifest || manifest.build !== BUILD || !manifest.files || typeof manifest.files !== 'object') {
+    throw new Error('The app shell and service worker have different builds');
+  }
+  for (const file of files) {
+    if (!/^[0-9a-f]{64}$/.test(manifest.files[file] || '')) throw new Error(`Missing hash for ${file}`);
+  }
+  return manifest;
+}
+
+async function loadManifest() {
+  const url = new URL('shell-manifest.json', scope);
+  url.searchParams.set('sch-build', BUILD);
+  const response = await fetch(url, { cache: 'reload' });
+  if (!response.ok) throw new Error('Could not load shell manifest');
+  return assertManifest(await response.json());
+}
+
+const fallbackMarker = new URL('.shell-fallback', scope);
+let shellReady = false;
+
+async function storeManifest(cache, manifest) {
+  await cache.put(new URL('shell-manifest.json', scope), new Response(JSON.stringify(manifest), {
+    headers: { 'Content-Type': 'application/json' },
   }));
+}
+
+async function loadStoredManifest(cache) {
+  const hit = await cache.match(new URL('shell-manifest.json', scope));
+  if (hit) {
+    try {
+      return assertManifest(await hit.clone().json());
+    } catch (_) {
+      // Recover only from the manifest of this same BUILD.
+    }
+  }
+  const manifest = await loadManifest();
+  await storeManifest(cache, manifest);
+  return manifest;
+}
+
+async function cachedMatch(resource) {
+  for (const key of await caches.keys()) {
+    if (key === cacheName) continue;
+    if (!(key === 'sch-v1' || key.startsWith(cachePrefix))) continue;
+    const hit = await (await caches.open(key)).match(resource);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function hasExpectedBuild(body) {
+  return new TextDecoder().decode(body).includes(`<meta name="app-build" content="${BUILD}">`);
+}
+
+function fileFromResource(resource) {
+  const path = new URL(resource).pathname;
+  return path.slice(scope.pathname.length) || 'index.html';
+}
+
+async function responseMatches(response, file, expected) {
+  const body = await response.clone().arrayBuffer();
+  if (await sha256Hex(body) !== expected) return false;
+  return file !== 'index.html' || hasExpectedBuild(body);
+}
+
+async function putOriginal(cache, resource, response) {
+  await cache.put(resource, response.clone());
+}
+
+async function fillFile(cache, file, expected) {
+  const resource = new URL(file, scope).href;
+  const current = await cache.match(resource);
+  if (current && await responseMatches(current, file, expected)) return;
+  const reused = await cachedMatch(resource);
+  if (reused && await responseMatches(reused, file, expected)) {
+    await putOriginal(cache, resource, reused);
+    return;
+  }
+  const url = new URL(resource);
+  url.searchParams.set('sch-build', BUILD);
+  const response = await fetch(url, { cache: 'reload' });
+  if (!response.ok) throw new Error(`Could not cache ${url.pathname}`);
+  if (!await responseMatches(response, file, expected)) {
+    throw new Error(file === 'index.html' ? 'The app shell and service worker have different builds' : `Hash mismatch for ${file}`);
+  }
+  await putOriginal(cache, resource, response);
+}
+
+async function verifyShell(cache, manifest) {
+  for (const file of files) {
+    const hit = await cache.match(new URL(file, scope));
+    if (!hit) throw new Error(`Incomplete shell cache for ${file}`);
+    if (!await responseMatches(hit, file, manifest.files[file])) {
+      throw new Error(`Hash mismatch for ${file}`);
+    }
+  }
+}
+
+async function ensureReady({ restore }) {
+  const cache = await caches.open(cacheName);
+  const manifest = await loadStoredManifest(cache);
+  if (restore) {
+    const repairs = await Promise.allSettled(files.map(file => fillFile(cache, file, manifest.files[file])));
+    const failed = repairs.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+  await verifyShell(cache, manifest);
+  await storeManifest(cache, manifest);
+  shellReady = true;
+  return (await caches.keys()).filter(isOldCache);
+}
+
+async function cacheHasAllFiles(key) {
+  const cache = await caches.open(key);
+  for (const file of files) {
+    if (!await cache.match(new URL(file, scope))) return false;
+  }
+  return true;
+}
+
+async function findPreviousShell() {
+  const keys = (await caches.keys()).filter(isOldCache);
+  for (const key of keys.reverse()) {
+    if (await cacheHasAllFiles(key)) return key;
+  }
+  return null;
+}
+
+// Persist document-to-shell routing in CacheStorage: a service worker may
+// be suspended while both fallback and recovered documents are still open.
+let fallbackQueue = Promise.resolve();
+function withFallback(fn) {
+  const operation = fallbackQueue.then(fn, fn);
+  fallbackQueue = operation.catch(() => {});
+  return operation;
+}
+
+function validPrevious(name) {
+  return typeof name === 'string' && name !== cacheName &&
+    (name === 'sch-v1' || name.startsWith(cachePrefix));
+}
+
+async function writeFallback(state) {
+  const cache = await caches.open(cacheName);
+  await cache.put(fallbackMarker, new Response(JSON.stringify(state)));
+}
+
+async function keepPreviousShell() {
+  shellReady = false;
+  const previous = await findPreviousShell();
+  if (!previous) throw new Error('No complete previous shell');
+  await writeFallback({ previous, pins: {} });
+  return previous;
+}
+
+async function dropPreviousShells() {
+  const cache = await caches.open(cacheName);
+  await cache.delete(fallbackMarker);
+  const old = (await caches.keys()).filter(isOldCache);
+  await Promise.all(old.map(key => caches.delete(key)));
+}
+
+async function activeFallback() {
+  const cache = await caches.open(cacheName);
+  const hit = await cache.match(fallbackMarker);
+  if (!hit) return null;
+  const body = (await hit.text()).trim();
+  let state;
+  try { state = JSON.parse(body); }
+  catch (_) { state = { previous: body, pins: {} }; }
+  if (!state || !validPrevious(state.previous)) return null;
+  state.pins = Object.assign(Object.create(null), state.pins || {});
+  return state;
+}
+
+async function routeFallback(event, appEntry) {
+  return withFallback(async () => {
+    const state = await activeFallback();
+    if (!state) return null;
+    // On a navigation the resulting document, not the initiating document,
+    // owns the response. Persist its routing before returning the HTML.
+    const clientId = appEntry ? (event.resultingClientId || event.clientId) : event.clientId;
+    if (appEntry) {
+      let chosen = 'old';
+      try {
+        await ensureReady({ restore: true });
+        chosen = 'new';
+      } catch (_) {}
+      if (event.replacesClientId && event.replacesClientId !== clientId) {
+        delete state.pins[event.replacesClientId];
+      }
+      if (clientId) state.pins[clientId] = chosen;
+      // Do not infer death from a missing clients.matchAll entry: a navigation
+      // may not have committed yet. Keep old pins until replacement is proven.
+      const hasOld = Object.values(state.pins).some(pin => pin === 'old');
+      if (chosen === 'new' && clientId && !hasOld) await dropPreviousShells();
+      else await writeFallback(state);
+      return chosen === 'old' ? state.previous : cacheName;
+    }
+    const chosen = clientId && state.pins[clientId] === 'new' ? 'new' : 'old';
+    if (clientId && !state.pins[clientId]) {
+      state.pins[clientId] = chosen;
+      await writeFallback(state);
+    }
+    return chosen === 'old' ? state.previous : cacheName;
+  });
+}
+
+async function serveFromCache(key, resource) {
+  return (await caches.open(key)).match(resource);
+}
+
+async function serveNewShell(file, resource) {
+  const cache = await caches.open(cacheName);
+  let expected = '';
+  try {
+    expected = (await loadStoredManifest(cache)).files[file] || '';
+  } catch (_) {}
+  const hit = await cache.match(resource);
+  if (hit && expected && await responseMatches(hit, file, expected)) return hit;
+  if (expected) {
+    try {
+      const fresh = new URL(resource);
+      fresh.searchParams.set('sch-build', BUILD);
+      const response = await fetch(fresh, { cache: 'reload' });
+      if (response.ok && await responseMatches(response, file, expected)) {
+        await putOriginal(cache, resource, response);
+        return response;
+      }
+    } catch (_) {}
+  }
+  return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
+}
+
+async function prepareShell() {
+  const cache = await caches.open(cacheName);
+  const manifest = await loadManifest();
+  await storeManifest(cache, manifest);
+  const downloads = await Promise.allSettled(files.map(file => fillFile(cache, file, manifest.files[file])));
   const failed = downloads.find(result => result.status === 'rejected');
   if (failed) throw failed.reason;
+  await verifyShell(cache, manifest);
+  shellReady = true;
+  const old = (await caches.keys()).filter(isOldCache);
   await cache.put(cleanup, new Response(JSON.stringify(old)));
   return old;
 }
@@ -295,16 +530,29 @@ self.addEventListener('install', event => {
 self.addEventListener('message', event => {
   if (event.data?.type === 'sch-build') event.ports[0]?.postMessage(BUILD);
   if (event.data?.type === 'sch-activate' && event.data.version === BUILD) {
-    event.waitUntil(self.skipWaiting());
+    event.waitUntil((async () => {
+      try {
+        // Marker .shell-cleanup is not proof: waiting cache may have been damaged after install.
+        await ensureReady({ restore: true });
+        event.ports[0]?.postMessage({ ok: true });
+        await self.skipWaiting();
+      } catch (_) {
+        event.ports[0]?.postMessage({ ok: false });
+      }
+    })());
   }
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    const cleanupList = await caches.match(cleanup, { cacheName });
-    // Предыдущая версия приложения могла удалить кеш при переходе на этот worker.
-    const old = cleanupList ? await cleanupList.json() : await prepareShell();
-    await Promise.all(old.map(key => caches.delete(key)));
+    try {
+      await ensureReady({ restore: true });
+      await dropPreviousShells();
+    } catch (_) {
+      // Auto-activation can run with a damaged waiting cache and no network.
+      // Keep one complete previous shell instead of serving a mixed cache.
+      await keepPreviousShell();
+    }
     await self.clients.claim();
   })());
 });
@@ -319,7 +567,19 @@ self.addEventListener('fetch', event => {
   const resource = appEntry ? entry.href : url.href;
   if (!resources.has(resource)) return;
   event.respondWith((async () => {
-    const cache = await caches.open(cacheName);
-    return await cache.match(resource) || fetch(request);
+    const file = fileFromResource(resource);
+    const selected = await routeFallback(event, appEntry);
+    if (selected && selected !== cacheName) {
+      const hit = await serveFromCache(selected, resource);
+      if (hit) return hit;
+      return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
+    }
+    if (selected === cacheName) return serveNewShell(file, resource);
+    if (!shellReady) {
+      try {
+        await ensureReady({ restore: true });
+      } catch (_) {}
+    }
+    return serveNewShell(file, resource);
   })());
 });

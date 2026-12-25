@@ -10,7 +10,7 @@ module.exports = defineConfig({
   workers: process.env.CI ? 3 : Math.max(1, Math.min(2, os.cpus().length)),
   fullyParallel: true,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  webServer: { command: 'python3 tests/serve.py', url: 'http://localhost:8765/index.html', reuseExistingServer: true },
+  webServer: { command: 'python3 .github/write-shell-manifest.py && python3 tests/serve.py', url: 'http://localhost:8765/index.html', reuseExistingServer: true },
   use: {
     baseURL: 'http://localhost:8765',
     viewport: { width: 360, height: 740 },

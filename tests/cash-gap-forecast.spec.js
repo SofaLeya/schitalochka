@@ -106,7 +106,8 @@ test('зарплата 10 января пришла 30 декабря: разр�
   const inc=f.walk.events.filter(e=>e&&e.date>='2026-12-30'&&e.date<=cutoff&&e.kind==='in'&&!e.uncertain&&+e.amt>0).reduce((sum,e)=>sum+(+e.amt||0),0);
   const expected=await page.evaluate(values=>values.map(v=>window.__CG.money(v)),[f.walk.start,inc,f.walk.start+inc-endBal,Math.abs(endBal)]);
   await expect(blocks.locator('.cash-gap-explain-amount')).toHaveText(expected);
-  for(const name of ['Есть сейчас','Придёт','Уйдёт',endBal<0?'Не хватит к концу дня':'Останется к концу дня']) await expect(blocks.getByText(name,{exact:true})).toBeVisible();
+  const dateLabel=await page.evaluate(d=>window.__CG.dateLabel(d),cutoff);
+  for(const name of ['Есть сейчас','Придёт','Уйдёт',(endBal<0?'Не хватит ':'Останется ')+dateLabel]) await expect(blocks.getByText(name,{exact:true})).toBeVisible();
   if(endBal>=0) await expect(dialog).toContainText('деньги могут закончиться раньше');
   else await expect(dialog).not.toContainText('Даже если в конце плюс');
   await expect(dialog.locator('details')).toHaveCount(0);
@@ -258,7 +259,7 @@ test('временный лимит только после подтвержде
   expect(parts.bills+parts.saves+parts.life).toBeCloseTo(f.walk.start+inc-endBal,2);
   const expected=await page.evaluate(v=>v.map(x=>window.__CG.money(x)),[f.walk.start,inc,f.walk.start+inc-endBal,Math.abs(endBal),parts.bills,parts.saves,parts.life]);
   await expect(dialog.locator('.cash-gap-explain-amount')).toHaveText(expected.slice(0,4));
-  await expect(dialog).toContainText('До '+await page.evaluate(d=>window.__CG.dateLabel(d),rec.until)+' · проверены 60 дней');
+  await expect(dialog.locator('.cash-gap-explain > p.fine').first()).toHaveText('До '+await page.evaluate(d=>window.__CG.dateLabel(d),rec.until));
   await expect(dialog).toContainText('Платежи '+expected[4]+' · Копилки '+expected[5]+' · На жизнь '+expected[6]);
   await dialog.getByRole('button',{name:'Закрыть'}).click();
   const before = await page.evaluate(() => window.__CG.snap());
@@ -280,6 +281,18 @@ test('временный лимит только после подтвержде
   expect(await page.evaluate(() => window.__CG.limit())).toBe(temp.v);
   await openPlan(page);
   await expect(page.getByRole('region', { name: 'Хватит ли денег' })).toContainText('временный лимит');
+  const current=await page.evaluate(()=>window.__CG.forecast());
+  expect(current.gap).toBeFalsy();expect(temp.until<current.walk.end).toBeTruthy();
+  await page.getByRole('button',{name:'Как посчитано'}).click();
+  const activeDialog=page.getByRole('dialog'),endAt=current.walk.at[temp.until];
+  const activeInc=current.walk.events.filter(e=>e.kind==='in'&&!e.uncertain&&e.date>='2026-12-30'&&e.date<=temp.until&&+e.amt>0).reduce((a,e)=>a+e.amt,0);
+  expect(current.walk.events.some(e=>e.kind==='in'&&!e.uncertain&&e.date>temp.until&&e.date<=current.walk.end)).toBeTruthy();
+  const activeAmounts=await page.evaluate(v=>v.map(x=>window.__CG.money(x)),[current.walk.start,activeInc,current.walk.start+activeInc-endAt,Math.abs(endAt)]);
+  await expect(activeDialog.locator('.cash-gap-explain-amount')).toHaveText(activeAmounts);
+  const activeDate=await page.evaluate(d=>window.__CG.dateLabel(d),temp.until);
+  await expect(activeDialog).toContainText('До '+activeDate+' · конец временного лимита');
+  await expect(activeDialog.getByText((endAt<0?'Не хватит ':'Останется ')+activeDate,{exact:true})).toBeVisible();
+  await activeDialog.getByRole('button',{name:'Закрыть'}).click();
   await page.clock.setFixedTime(new Date(temp.until + 'T12:00:00'));
   await page.reload();
   await page.waitForFunction(() => window.__CG);
@@ -619,7 +632,7 @@ test('Как посчитано: повторно не считает; snapshot 
   await page.clock.setFixedTime(new Date('2026-12-31T12:00:00'));
   await card.getByRole('button',{name:'Как посчитано'}).click();
   expect(await page.evaluate(()=>window.__CG.date())).toBe('2026-12-31');
-  await expect(dialog).toContainText('проверены 60 дней');
+  await expect(dialog.locator('.cash-gap-explain > p.fine').first()).toHaveText(/^До /);
   await dialog.getByRole('button',{name:'Закрыть'}).click();
   await page.reload();
   await page.waitForFunction(()=>window.__CG);

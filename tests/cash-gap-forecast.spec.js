@@ -1089,3 +1089,87 @@ test('нет курса после выбранной короткой даты:
   await dialog.getByRole('button',{name:'Оставить старый'}).click();
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp.until)).toBe('2027-01-31');
 });
+
+/* Synthetic future cycles: no user's personal amounts or records. */
+const futureToday='2026-12-25',futureUntil='2027-02-09';
+function futureCycles(extra={}){
+  const pay=(id,amt,day,scheduled,sourceYM)=>({id,name:id,amt,day,scheduled,sourceYM:sourceYM||scheduled.slice(0,7),acc:'main'});
+  const bill=(id,amt,first)=>({id,name:id,amt,day:+first.slice(8),repeat:{n:1,unit:'year',first},acc:'main',cat:'other'});
+  return isolated({simple:false,rare:[],planFrom:'2027-02-01',dayLimit:3800,
+    accounts:[{id:'main',name:'Карта',type:'main',start:70000},{id:'save',name:'Копилка',type:'save',start:0}],
+    incomes:[pay('salary-a',10000,10,'2027-02-10'),pay('all-save',2000,15,'2027-02-15'),pay('salary-b',5000,20,'2027-02-20'),pay('tail-pay',6000,2,'2027-03-02')],
+    rules:[{id:'save-a',name:'Копилка А',amt:2000,day:10,acc:'save'},{id:'save-b',name:'Копилка Б',amt:1000,day:15,acc:'save'}],
+    payoutPrefs:{'day:15':{mode:'all',allRest:'rules'}},
+    recur:[bill('payment-a',1000,'2027-02-12'),bill('payment-b',1000,'2027-02-21')],
+    dayLimitTemp:{v:1461,from:futureToday,until:futureUntil,ordinary:3800},...extra});
+}
+const periodsOf=async page=>(await page.evaluate(()=>window.__CG.forecast())).later.periods.filter(p=>!p.bridge);
+for(const width of [320,390])test('после лимита бюджет по полным циклам выплат, без обрезания хвоста '+width,async({page})=>{
+  const st=futureCycles();
+  st.incomes.unshift({id:'dec-pay',name:'Декабрьская выплата',amt:120040,day:25,scheduled:futureToday,sourceYM:'2026-12',acc:'main'});
+  st.entries.push({id:'dec-paid',type:'i',cat:'salary',amt:120040,date:futureToday,acc:'main',iid:'dec-pay',payYm:'2026-12',nobal:true});
+  await openApp(page,st,{clock:futureToday,width});
+  const before=await page.evaluate(()=>window.__CG.snap());
+  const f=await page.evaluate(()=>window.__CG.forecast());
+  expect(f.ordinary).toBe(3800);
+  expect(f.gap).toBeFalsy();expect(f.walk.partsAt[futureUntil].life).toBe(47*1461);
+  expect(f.later.periods).toEqual([
+    expect.objectContaining({from:'2027-02-10',until:'2027-02-19',days:10,income:12000,bills:1000,saves:4000,rate:700}),
+    expect.objectContaining({from:'2027-02-20',until:'2027-03-01',days:10,income:5000,bills:1000,saves:0,rate:400}),
+  ]);
+  expect(f.walk.end).toBe('2027-02-23');
+  expect(f.walk.partsAt['2027-02-19'].life-f.walk.partsAt[futureUntil].life).toBe(7000);
+  expect(f.walk.partsAt['2027-02-23'].life-f.walk.partsAt['2027-02-19'].life).toBe(1600);
+  expect(f.later.gap).toBeFalsy();
+  await openPlan(page);const card=page.getByRole('region',{name:'Хватит ли денег'});
+  await expect(card).toContainText('700 ₽/день');await expect(card).toContainText('400 ₽/день');
+  await card.locator('.cash-gap-future-period').first().locator('summary').click();
+  await expect(card).toContainText('Поступит 12 000 ₽');await expect(card).toContainText('копилки 4 000 ₽');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
+  const raw=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
+  expect(raw.dayLimitTemp).toEqual(st.dayLimitTemp);expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  await page.reload();await page.waitForFunction(()=>window.__CG);
+  expect((await periodsOf(page)).map(p=>p.rate)).toEqual([700,400]);
+});
+test('частичная досрочная выплата и пропорциональный резерв редких трат не раздувают будущую ставку',async({page})=>{
+  await openApp(page,futureCycles({entries:[{id:'partial',type:'i',cat:'salary',amt:3000,date:futureToday,acc:'main',iid:'salary-a',payYm:'2027-02'}],rare:[{id:'rare',name:'Резерв',amt:36480,cat:'other'}]}),{clock:futureToday});
+  const periods=await periodsOf(page);
+  expect(periods[0]).toMatchObject({income:9000,bills:1000,saves:4000,rate:300,days:10});
+  expect(periods[0].rare).toBeCloseTo(1000,5);
+  expect(periods[1]).toMatchObject({rate:300,days:10});
+});
+test('нулевой будущий бюджет и обязательный платёж показываются отдельно от срока активного лимита',async({page})=>{
+  const st=futureCycles();st.accounts[0].start=47*1461;st.recur[0].amt=9000;
+  await openApp(page,st,{clock:futureToday});
+  const f=await page.evaluate(()=>window.__CG.forecast());
+  expect(f.gap).toBeFalsy();expect(f.later.periods[0].rate).toBe(0);
+  expect(f.later).toMatchObject({gap:true,gapDate:'2027-02-12',firstNeed:1000});
+  await openPlan(page);const card=page.getByRole('region',{name:'Хватит ли денег'});
+  await expect(card).toContainText('на жизнь не остаётся');await expect(card).toContainText('1 000 ₽');
+  await expect(card).not.toContainText('свободных денег хватит');
+  expect((await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')))).dayLimitTemp).toEqual(st.dayLimitTemp);
+});
+test('платёж утром в день зарплаты не прячется за будущим средним бюджетом',async({page})=>{
+  const st=futureCycles();st.accounts[0].start=47*1461;st.recur[0].repeat.first='2027-02-10';st.recur[0].day=10;
+  await openApp(page,st,{clock:futureToday});
+  const f=await page.evaluate(()=>window.__CG.forecast());
+  expect(f.later.periods[0].rate).toBe(700);
+  expect(f.later).toMatchObject({gap:true,gapDate:'2027-02-10',firstNeed:1000});
+});
+test('расчёт цикла использует реальные даты сдвинутых выплат, даже если конец лимита внутри цикла',async({page})=>{
+  const st=futureCycles({rules:[],recur:[],incomes:[{id:'early',name:'Раньше',amt:11000,day:10,scheduled:'2027-02-08',sourceYM:'2027-02',acc:'main'},{id:'holiday',name:'Сдвиг',amt:11000,day:20,scheduled:'2027-02-19',sourceYM:'2027-02',acc:'main'},{id:'tail',name:'Следующая',amt:7000,day:2,scheduled:'2027-03-02',sourceYM:'2027-03',acc:'main'}]});
+  await openApp(page,st,{clock:futureToday});
+  const f=await page.evaluate(()=>window.__CG.forecast());
+  expect(f.later.periods[0]).toMatchObject({from:'2027-02-08',visibleFrom:'2027-02-10',until:'2027-02-18',days:11,rate:1000});
+  expect(f.later.periods[1]).toMatchObject({from:'2027-02-19',until:'2027-03-01',days:11,rate:1000});
+  const p=await page.evaluate(()=>window.__CG.term('2027-02-12'));
+  expect(p.later.periods[0]).toMatchObject({from:'2027-02-08',visibleFrom:'2027-02-13',rate:1000});
+});
+test('нет курса у платежа внутри полного хвостового цикла за пределом 60 дней — его ставка неполна',async({page})=>{
+  const st=futureCycles();st.recur.push({id:'fx-tail',name:'Валютный платёж',amt:100,day:28,cur:'EUR',acc:'main',repeat:{n:1,unit:'year',first:'2027-02-28'},cat:'other'});
+  await openApp(page,st,{clock:futureToday});
+  expect(await page.evaluate(()=>window.__CG.missingRate('EUR'))).toBeTruthy();
+  const f=await page.evaluate(()=>window.__CG.forecast());
+  expect(f.scopeFx).toBeFalsy();expect(f.later.fxGap).toBeTruthy();expect(f.later.periods[1].fxGap).toBeTruthy();
+  await openPlan(page);await expect(page.getByRole('region',{name:'Хватит ли денег'}).locator('.cash-gap-later')).toContainText('нет курса валюты');
+});

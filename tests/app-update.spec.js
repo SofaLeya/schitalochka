@@ -71,6 +71,17 @@ async function mockWeb(page) {
   });
 }
 
+function cloudUpdateProbe(file,body){
+  if(file!=='index.html')return body;
+  const marker='})();\n/* Новая версия на сайте:';
+  const code=`window.__cloudUpdateTest={
+    enter(dirty){ydSet({tok:'test-token',chg:dirty?2:1,sent:1});YD.busy=true;YD.st='wait';YD.again=false},
+    leave(error,change){YD.busy=false;YD.st=error?'err':'ok';if(!error)ydSet({sent:ydGet().chg});if(change){S.dayLimit=777;saveLocal()}},
+    guard(){return !window.dispatchEvent(new Event('beforeunload',{cancelable:true}))}
+  };\n`;
+  return Buffer.from(body.toString().replace(marker,code+marker));
+}
+
 async function waitForSavedProgress(page) {
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).planHistRestored)).toBe(1);
 }
@@ -352,7 +363,7 @@ test.describe('установка PWA', () => {
       const file = location.pathname.slice('/schitalochka/'.length) || 'index.html';
       const build = publish;
       try {
-        const options = { shell, sw: build, tagTgbk: true };
+        const options = { shell, sw: build, tagTgbk: true, mutate: cloudUpdateProbe };
         let body;
         if (file === 'shell-manifest.json') {
           const key = `${build}:${shell}`;
@@ -402,9 +413,25 @@ test.describe('установка PWA', () => {
       expect(await page.evaluate(name => caches.delete(name), nextCache)).toBe(true);
       await checkButton(page).click();
       await expect(about.getByRole('button', { name: 'Обновить' })).toBeVisible();
+      await page.evaluate(()=>{
+        const original=ServiceWorker.prototype.postMessage;
+        ServiceWorker.prototype.postMessage=function(message,...args){
+          if(message?.type==='sch-activate')window.__cloudUpdateTest.enter(true);
+          return original.call(this,message,...args);
+        };
+      });
+      const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.type());await d.dismiss()});
       await notice(page).getByRole('button', { name: 'Обновить' }).click();
+      await expect(notice(page).getByRole('status')).toContainText('Жду синхронизацию с Диском');
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      await page.evaluate(()=>window.__cloudUpdateTest.leave(false,true));
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
       await expect(notice(page)).toBeHidden();
+      expect(dialogs).toEqual([]);
+      const checkpoint=await page.evaluate(()=>new Promise((resolve,reject)=>{
+        const r=indexedDB.open('schitalochka-snaps');r.onsuccess=()=>{const req=r.result.transaction('kv').objectStore('kv').get('before-update');req.onsuccess=()=>resolve(req.result);req.onerror=reject};r.onerror=reject;
+      }));
+      expect(JSON.parse(checkpoint[0].raw).dayLimit).toBe(777);
       const keys = await page.evaluate(() => caches.keys());
       expect(keys.sort()).toEqual(['other-app', nextCache]);
 
@@ -732,4 +759,63 @@ test('три независимых слота: пустая история, д�
   const rows=await get();expect(rows.map(x=>x.target).slice(0,2)).toEqual(['4','3']);expect(['1','2']).toContain(rows[2].target);expect(JSON.parse(rows[0].raw).entries).toEqual([]);
   expect(await page.evaluate(async()=>{localStorage.setItem('podkopka-v1','{');try{await window.schBeforeUpdate('0','5');return false}catch{return true}})).toBe(true);
   expect(await get()).toEqual(rows);
+});
+
+for(const failed of [false,true])test('обновление без SW дожидается Диска; '+(failed?'ошибка отправки не губит локальную копию':'синхронизация завершена'),async({page})=>{
+  await prepare(page);
+  await page.addInitScript(()=>{delete Navigator.prototype.serviceWorker});
+  await page.route('**/index.html',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,body:cloudUpdateProbe('index.html',Buffer.from((await response.text()).replace('__BUILD__',CURRENT)))});
+  });
+  await page.route('**/version.txt?*',r=>r.fulfill({body:NEXT}));
+  await page.route('**/index.html?sch-refresh=*',r=>r.fulfill({contentType:'text/html',body:'<meta name="app-build" content="'+NEXT+'">'}));
+  await page.goto('/index.html');await waitForSavedProgress(page);
+  await page.evaluate(()=>window.__cloudUpdateTest.enter(true));
+  expect(await page.evaluate(()=>window.__cloudUpdateTest.guard())).toBe(true);
+  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.type());await d.dismiss()});
+  const button=notice(page).getByRole('button',{name:'Обновить'});
+  await button.click();
+  await expect(notice(page).getByRole('status')).toContainText('Жду синхронизацию с Диском');
+  await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',CURRENT);
+  const raw=await page.evaluate(failed=>{window.__cloudUpdateTest.leave(failed,true);return localStorage.getItem('podkopka-v1')},failed);
+  expect(await page.evaluate(()=>window.__cloudUpdateTest.guard())).toBe(false); // ordinary clean/error guard unchanged
+  await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',NEXT);
+  expect(dialogs).toEqual([]);
+  expect(await page.evaluate(()=>localStorage.getItem('podkopka-v1'))).toBe(raw);
+});
+test('зависший Диск откладывает обновление и оставляет повтор доступным',async({page})=>{
+  await prepare(page);await page.clock.install();
+  await page.addInitScript(()=>{delete Navigator.prototype.serviceWorker});
+  await page.route('**/index.html',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,body:cloudUpdateProbe('index.html',Buffer.from((await response.text()).replace('__BUILD__',CURRENT)))});
+  });
+  await page.route('**/version.txt?*',r=>r.fulfill({body:NEXT}));
+  await page.route('**/index.html?sch-refresh=*',r=>r.fulfill({contentType:'text/html',body:'<meta name="app-build" content="'+NEXT+'">'}));
+  await page.goto('/index.html');await waitForSavedProgress(page);
+  await page.evaluate(()=>window.__cloudUpdateTest.enter(false));
+  const button=notice(page).getByRole('button',{name:'Обновить'});
+  await button.click();
+  await expect(notice(page).getByRole('status')).toContainText('Жду синхронизацию с Диском');
+  await page.clock.fastForward(31000);
+  await expect(notice(page).getByRole('status')).toContainText('Диск ещё синхронизируется');
+  await expect(button).toBeEnabled();await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',CURRENT);
+  await page.evaluate(()=>window.__cloudUpdateTest.leave(false,false));
+  await button.click();await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',NEXT);
+});
+
+test('если навигация была отменена системным диалогом, кнопка появляется снова',async({page})=>{
+  await prepare(page);await mockWeb(page);await page.addInitScript(()=>{delete Navigator.prototype.serviceWorker});
+  await page.route('**/version.txt?*',r=>r.fulfill({body:NEXT}));
+  await page.route('**/index.html?sch-refresh=*',r=>r.fulfill({contentType:'text/html',body:'<meta name="app-build" content="'+NEXT+'">'}));
+  await page.goto('/index.html');await waitForSavedProgress(page);
+  await page.evaluate(()=>window.addEventListener('beforeunload',event=>{event.preventDefault();event.returnValue=''}, {once:true}));
+  const dialogs=[];page.on('dialog',async d=>{dialogs.push(d.type());await d.dismiss()});
+  const button=notice(page).getByRole('button',{name:'Обновить'});
+  await button.click();
+  await expect(notice(page).getByRole('status')).toContainText('Обновление отложено');
+  await expect(button).toBeEnabled();await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',CURRENT);
+  expect(dialogs).toEqual(['beforeunload']);
+  await button.click();await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content',NEXT);
 });

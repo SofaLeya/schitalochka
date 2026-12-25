@@ -359,7 +359,7 @@ test.describe('установка PWA', () => {
       await expect(notice(page).getByRole('button', { name: 'Обновить' })).toBeVisible();
       // Метаданные и worker уже опубликованы, но сервер ещё отдаёт старый HTML.
       await about.getByRole('button', { name: 'Обновить' }).click();
-      await expect(status(page)).toContainText('Не удалось установить обновление', { timeout: 25000 });
+      await expect(status(page)).toContainText('Ой, магия споткнулась!', { timeout: 25000 });
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
       shell = NEXT;
       await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().then(() => {}));
@@ -400,13 +400,100 @@ test.describe('установка PWA', () => {
       await new Promise(resolve => server.close(resolve));
     }
   });
+  for (const alreadyWaiting of [false, true]) {
+  test(alreadyWaiting
+    ? 'готовый ожидающий worker устарел после проверки версии: один клик устанавливает последнюю'
+    : 'медленная подготовка файлов более 20 секунд завершается с одного нажатия даже при новой выкладке', async ({ page, context }) => {
+    test.setTimeout(80000);
+    const newest = 'c'.repeat(40);
+    let publish = CURRENT, requested = false, releaseFile;
+    const held = new Promise(resolve => { releaseFile = resolve; });
+    const types = { '.html': 'text/html', '.js': 'application/javascript', '.txt': 'text/plain' };
+    const server = createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://localhost');
+      if (!url.pathname.startsWith('/schitalochka/')) return res.writeHead(404).end();
+      const file = url.pathname.slice('/schitalochka/'.length) || 'index.html';
+      const build = publish;
+      try {
+        let body = file === 'version.txt' ? build : await fs.readFile(path.join(root, file));
+        if (file === 'index.html' || file === 'sw.js') body = body.toString().replace('__BUILD__', build);
+        if (file === 'tgbk.js') body = `${body}\n// fixture asset ${build}`;
+        // Actual worker network request, not a mock window timer. Hold just one
+        // asset while the other files are being prepared in the new cache.
+        if (!alreadyWaiting && file === 'assets/magic/manifest.json' && url.searchParams.get('sch-build') === NEXT) {
+          requested = true;
+          await held;
+        }
+        res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream',
+          'Cache-Control': 'no-store' }).end(body);
+      } catch (_) {
+        res.writeHead(404).end();
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const app = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    const shellCache = b => `schitalochka-shell:/schitalochka/:${b}`;
+    try {
+      await prepare(page);
+      await page.goto(app);
+      await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 15000 }).toBe(true);
+      await waitForSavedProgress(page);
+      const initial = await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')));
+      const about = await openAbout(page);
+      publish = NEXT;
+      await checkButton(page).click();
+      await expect(status(page)).toContainText('Доступно обновление.');
+      // Start the exact version in the banner in the background before the click.
+      await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); void r.update(); });
+      if (alreadyWaiting) {
+        await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting), { timeout: 15000 }).toBe(true);
+        // A newer deployment appears after the waiting worker has finished.
+        publish = newest;
+      } else {
+        await expect.poll(() => requested, { timeout: 15000 }).toBe(true);
+      }
+      await about.getByRole('button', { name: 'Обновить' }).click();
+      if (!alreadyWaiting) {
+        await expect(status(page)).toHaveText('Загружаю обновление…');
+        await expect(status(page)).toHaveText('Загрузка файлов может занять несколько минут…', { timeout: 25000 });
+        // Old code already failed at 20s, despite the worker still installing.
+        await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+        await expect(checkButton(page)).toBeDisabled();
+        await expect(notice(page).locator('.update-loader')).toBeVisible();
+        expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).installing?.state)).toBe('installing');
+        expect(await page.evaluate(name => caches.has(name), shellCache(CURRENT))).toBe(true);
+        // After the other requests have finished, switch the server before the
+        // held asset is released. The worker matching the banner is now stale.
+        publish = newest;
+      }
+      releaseFile();
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', newest, { timeout: 25000 });
+      await expect(notice(page)).toBeHidden();
+      expect((await page.evaluate(() => caches.keys())).sort()).toEqual([shellCache(newest)]);
+      await context.setOffline(true);
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
+      const asset = await page.evaluate(async () => (await fetch('tgbk.js')).text());
+      expect(asset).toContain(`// fixture asset ${newest}`);
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')));
+      for (const key of ['entries', 'accounts', 'manual', 'pet', 'g2Stars', 'g2L']) expect(saved[key], key).toEqual(initial[key]);
+    } finally {
+      releaseFile();
+      await context.setOffline(false);
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+  }
+
 });
 
 for (const width of [320, 390]) {
   test(`при загрузке вместо кнопки крутится монстрик из Android-плитки на ${width} px`, async ({ page }) => {
     await prepare(page);
     await mockWeb(page);
-    await page.setViewportSize({ width, height: 740 });
+    await page.setViewportSize({ width, height: width === 320 ? 600 : 740 });
+    await page.clock.install();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
       delete Navigator.prototype.serviceWorker;
@@ -432,6 +519,19 @@ for (const width of [320, 390]) {
     await expect(loader).toBeVisible();
     await expect(loader).toHaveCSS('animation-name', 'update-monster-spin');
     await expect(loader).toHaveAttribute('aria-hidden', 'true');
+    const magic = banner.locator('.update-magic');
+    const whisper = magic.locator('.update-magic-phrase');
+    const sweep = magic.locator('.update-magic-sweep');
+    await expect(magic).toBeVisible();
+    await expect(magic).toHaveAttribute('aria-hidden', 'true');
+    await expect(sweep).toHaveCSS('animation-name', 'update-magic-sweep');
+    await expect(whisper).toHaveText('Колдую над обновлением…');
+    await page.clock.fastForward(4100);
+    await expect(whisper).toHaveText('Собираю искорки…');
+    await expect(banner.getByRole('status')).toHaveText('Загружаю обновление…');
+    await page.clock.fastForward(4100);
+    await expect(whisper).toHaveText('Шуршу заклинаниями…');
+    await expect(banner.getByRole('status')).toHaveText('Загружаю обновление…');
     const tile = await fs.readFile(path.join(root, 'android/app/src/main/res/drawable/ic_qs_fluff.xml'), 'utf8');
     const paths = [...tile.matchAll(/android:pathData="([^"]+)"/g)].map(match => match[1]);
     expect(await loader.locator('path').evaluateAll(nodes => nodes.map(node => node.getAttribute('d')))).toEqual(paths);
@@ -441,15 +541,31 @@ for (const width of [320, 390]) {
     expect(await banner.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(loader).toHaveCSS('animation-name', 'none');
+    await expect(sweep).toHaveCSS('animation-name', 'none');
+    await expect(magic).toBeVisible();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.locator('html').evaluate(node => node.classList.add('ux-motion-off'));
     await expect(loader).toHaveCSS('animation-name', 'none');
+    await expect(sweep).toHaveCSS('animation-name', 'none');
 
     await expect.poll(() => !!failDownload).toBe(true);
     failDownload();
-    await expect(banner.getByRole('status')).toContainText('Не удалось установить обновление');
+    await expect(banner.getByRole('status')).toContainText('Ой, магия споткнулась!');
     await expect(loader).toBeHidden();
     await expect(button).toBeVisible();
+    await expect(button).toBeEnabled();
+    await expect(magic).toBeHidden();
+    const stopped = await whisper.textContent();
+    await page.clock.fastForward(5000);
+    expect(await whisper.textContent()).toBe(stopped);
+    // Retry really restarts the single animation and phase from the beginning.
+    failDownload = null;
+    await button.click();
+    await expect(whisper).toHaveText('Колдую над обновлением…');
+    await expect(magic).toBeVisible();
+    await expect.poll(() => !!failDownload).toBe(true);
+    failDownload();
+    await expect(magic).toBeHidden();
     await expect(button).toBeEnabled();
   });
 }

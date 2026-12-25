@@ -402,27 +402,68 @@ async function findPreviousShell() {
   return null;
 }
 
-async function readFallbackName() {
-  const cache = await caches.open(cacheName);
-  const hit = await cache.match(fallbackMarker);
-  if (hit) return hit.text();
-  return findPreviousShell();
-}
+const pinnedClients = new Set();
+let fallbackName = '';
 
 async function keepPreviousShell() {
   shellReady = false;
   const previous = await findPreviousShell();
   if (!previous) throw new Error('No complete previous shell');
+  fallbackName = previous;
   const cache = await caches.open(cacheName);
   await cache.put(fallbackMarker, new Response(previous));
   return previous;
 }
 
 async function dropPreviousShells() {
+  fallbackName = '';
+  pinnedClients.clear();
   const cache = await caches.open(cacheName);
   await cache.delete(fallbackMarker);
   const old = (await caches.keys()).filter(isOldCache);
   await Promise.all(old.map(key => caches.delete(key)));
+}
+
+async function activeFallback() {
+  const cache = await caches.open(cacheName);
+  const hit = await cache.match(fallbackMarker);
+  if (!hit) {
+    fallbackName = '';
+    return '';
+  }
+  const previous = (await hit.text()).trim();
+  if (previous && previous !== cacheName) {
+    fallbackName = previous;
+    return fallbackName;
+  }
+  fallbackName = '';
+  return '';
+}
+
+async function serveFromCache(key, resource) {
+  return (await caches.open(key)).match(resource);
+}
+
+async function serveNewShell(file, resource) {
+  const cache = await caches.open(cacheName);
+  let expected = '';
+  try {
+    expected = (await loadStoredManifest(cache)).files[file] || '';
+  } catch (_) {}
+  const hit = await cache.match(resource);
+  if (hit && expected && await responseMatches(hit, file, expected)) return hit;
+  if (expected) {
+    try {
+      const fresh = new URL(resource);
+      fresh.searchParams.set('sch-build', BUILD);
+      const response = await fetch(fresh, { cache: 'reload' });
+      if (response.ok && await responseMatches(response, file, expected)) {
+        await putOriginal(cache, resource, response);
+        return response;
+      }
+    } catch (_) {}
+  }
+  return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
 }
 
 async function prepareShell() {
@@ -485,38 +526,37 @@ self.addEventListener('fetch', event => {
   if (!resources.has(resource)) return;
   event.respondWith((async () => {
     const file = fileFromResource(resource);
+    const previous = await activeFallback();
+    if (previous) {
+      const clientId = event.clientId || event.resultingClientId;
+      if (appEntry) {
+        // Promote only on navigation. A single asset request must not mix builds
+        // into the already open CURRENT document.
+        try {
+          await ensureReady({ restore: true });
+          if (event.clientId) pinnedClients.delete(event.clientId);
+          if (event.resultingClientId) pinnedClients.delete(event.resultingClientId);
+          if (pinnedClients.size === 0) await dropPreviousShells();
+          return serveNewShell(file, resource);
+        } catch (_) {
+          if (clientId) pinnedClients.add(clientId);
+          const hit = await serveFromCache(previous, resource);
+          if (hit) return hit;
+          return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
+        }
+      }
+      if (!clientId || pinnedClients.has(clientId) || pinnedClients.size === 0) {
+        if (clientId) pinnedClients.add(clientId);
+        const hit = await serveFromCache(previous, resource);
+        if (hit) return hit;
+        return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
+      }
+    }
     if (!shellReady) {
       try {
         await ensureReady({ restore: true });
-        await dropPreviousShells();
       } catch (_) {}
     }
-    if (shellReady) {
-      const cache = await caches.open(cacheName);
-      let expected = '';
-      try {
-        expected = (await loadStoredManifest(cache)).files[file] || '';
-      } catch (_) {}
-      const hit = await cache.match(resource);
-      if (hit && expected && await responseMatches(hit, file, expected)) return hit;
-      if (expected) {
-        try {
-          const fresh = new URL(resource);
-          fresh.searchParams.set('sch-build', BUILD);
-          const response = await fetch(fresh, { cache: 'reload' });
-          if (response.ok && await responseMatches(response, file, expected)) {
-            await putOriginal(cache, resource, response);
-            return response;
-          }
-        } catch (_) {}
-      }
-      return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
-    }
-    const previous = await readFallbackName();
-    if (previous && previous !== cacheName) {
-      const hit = await (await caches.open(previous)).match(resource);
-      if (hit) return hit;
-    }
-    return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
+    return serveNewShell(file, resource);
   })());
 });

@@ -27,6 +27,7 @@ async function publishedFile(file, build, extras = {}) {
   let body = file === 'version.txt' ? Buffer.from(build) : await fs.readFile(path.join(root, file));
   if (file === 'index.html' || file === 'sw.js') body = Buffer.from(body.toString().replace('__BUILD__', build));
   if (extras.changeTgbk && file === 'tgbk.js') body = Buffer.from(`${body}\n// changed asset ${build}`);
+  if (extras.changeAppUpdate && file === 'app-update.js') body = Buffer.from(`${body}\n// changed update ${build}`);
   if (extras.deleteFile && file === extras.deleteFile) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
   if (extras.corruptNetwork && file === extras.corruptNetwork) body = Buffer.from(`${body}\n// corrupt-network`);
   return Buffer.from(body);
@@ -463,6 +464,7 @@ test.describe('выборочное обновление оболочки', () =
 
       state.legacy = false;
       state.build = NEXT;
+      state.extras = { changeAppUpdate: true };
       await updateToWaiting(page);
       await page.evaluate(async next => {
         const cache = await caches.open(`schitalochka-shell:/schitalochka/:${next}`);
@@ -490,8 +492,32 @@ test.describe('выборочное обновление оболочки', () =
 
       await context.setOffline(false);
       state.offline = false;
+      const currentUpdateHash = crypto.createHash('sha256')
+        .update(await publishedFile('app-update.js', CURRENT)).digest('hex');
+      const liveHash = await reopened.evaluate(async () => {
+        const body = await (await fetch('app-update.js')).arrayBuffer();
+        return [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))]
+          .map(byte => byte.toString(16).padStart(2, '0')).join('');
+      });
+      expect(liveHash).toBe(currentUpdateHash);
+      await expect(reopened.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      await reopened.locator('.tabs .plus').click();
+      await reopened.locator('#f_amt').fill('1200');
+      await reopened.locator('#f_note').fill('Такси');
+      await expect(reopened.locator('#f_amt')).toHaveValue('1200');
+      await expect(reopened.locator('#f_note')).toHaveValue('Такси');
+      expect(await reopened.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries[0].note)).toBe('Книга');
       await reopened.reload();
       await expect(reopened.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+      const nextUpdateHash = crypto.createHash('sha256')
+        .update(await publishedFile('app-update.js', NEXT, { changeAppUpdate: true })).digest('hex');
+      const nextLiveHash = await reopened.evaluate(async () => {
+        const body = await (await fetch('app-update.js')).arrayBuffer();
+        return [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))]
+          .map(byte => byte.toString(16).padStart(2, '0')).join('');
+      });
+      expect(nextLiveHash).toBe(nextUpdateHash);
+      expect(await reopened.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries[0].note)).toBe('Книга');
       await context.setOffline(true);
       state.offline = true;
       await reopened.reload();

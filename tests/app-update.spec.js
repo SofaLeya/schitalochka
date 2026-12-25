@@ -456,6 +456,8 @@ test.describe('установка PWA', () => {
       if (!alreadyWaiting) {
         await expect(status(page)).toHaveText('Загружаю обновление…');
         await expect(status(page)).toHaveText('Загрузка файлов может занять несколько минут…', { timeout: 25000 });
+        await expect(notice(page).getByRole('status')).toHaveCSS('clip-path', 'none');
+        await expect(notice(page).locator('.update-copy .update-magic-phrase')).toBeVisible();
         // Old code already failed at 20s, despite the worker still installing.
         await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
         await expect(checkButton(page)).toBeDisabled();
@@ -520,17 +522,25 @@ for (const width of [320, 390]) {
     await expect(loader).toHaveCSS('animation-name', 'update-monster-spin');
     await expect(loader).toHaveAttribute('aria-hidden', 'true');
     const magic = banner.locator('.update-magic');
-    const whisper = magic.locator('.update-magic-phrase');
+    const whisper = banner.locator('.update-copy .update-magic-phrase');
+    const orbit = banner.locator('.update-orbit');
     const sweep = magic.locator('.update-magic-sweep');
     await expect(magic).toBeVisible();
     await expect(magic).toHaveAttribute('aria-hidden', 'true');
     await expect(sweep).toHaveCSS('animation-name', 'update-magic-sweep');
+    await expect(whisper).toBeVisible();
+    await expect(whisper).toHaveAttribute('aria-hidden', 'true');
     await expect(whisper).toHaveText('Колдую над обновлением…');
+    await expect(magic.locator('.update-magic-phrase')).toHaveCount(0);
+    await expect(banner.getByRole('status')).toHaveCSS('clip-path','inset(50%)');
+    await expect(orbit).toBeVisible();
+    await expect(orbit).toHaveAttribute('aria-hidden','true');
+    await expect(orbit).toHaveCSS('animation-name','update-spark-orbit');
     await page.clock.fastForward(4100);
     await expect(whisper).toHaveText('Собираю искорки…');
     await expect(banner.getByRole('status')).toHaveText('Загружаю обновление…');
     await page.clock.fastForward(4100);
-    await expect(whisper).toHaveText('Шуршу заклинаниями…');
+    await expect(whisper).toHaveText('Взбалтываю магию…');
     await expect(banner.getByRole('status')).toHaveText('Загружаю обновление…');
     const tile = await fs.readFile(path.join(root, 'android/app/src/main/res/drawable/ic_qs_fluff.xml'), 'utf8');
     const paths = [...tile.matchAll(/android:pathData="([^"]+)"/g)].map(match => match[1]);
@@ -542,11 +552,13 @@ for (const width of [320, 390]) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(loader).toHaveCSS('animation-name', 'none');
     await expect(sweep).toHaveCSS('animation-name', 'none');
+    await expect(orbit).toHaveCSS('animation-name', 'none');
     await expect(magic).toBeVisible();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.locator('html').evaluate(node => node.classList.add('ux-motion-off'));
     await expect(loader).toHaveCSS('animation-name', 'none');
     await expect(sweep).toHaveCSS('animation-name', 'none');
+    await expect(orbit).toHaveCSS('animation-name', 'none');
 
     await expect.poll(() => !!failDownload).toBe(true);
     failDownload();
@@ -555,6 +567,9 @@ for (const width of [320, 390]) {
     await expect(button).toBeVisible();
     await expect(button).toBeEnabled();
     await expect(magic).toBeHidden();
+    await expect(whisper).toBeHidden();
+    await expect(orbit).toBeHidden();
+    await expect(banner.getByRole('status')).toHaveCSS('clip-path','none');
     const stopped = await whisper.textContent();
     await page.clock.fastForward(5000);
     expect(await whisper.textContent()).toBe(stopped);

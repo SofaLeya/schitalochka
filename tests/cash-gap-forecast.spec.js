@@ -14,7 +14,8 @@ async function openApp(page, state, { width = 390, clock = '2026-12-30' } = {}) 
     const probe = `var cgCounters={forecast:0,collect:0,ordinary:0};\n    var originalForecast=cashGapForecast,originalCollect=cashGapCollect,originalOrdinary=cashGapOrdinaryLimit;\n    cashGapForecast=function(){cgCounters.forecast++;return originalForecast.apply(this,arguments)};\n    cashGapCollect=function(){cgCounters.collect++;return originalCollect.apply(this,arguments)};\n    cashGapOrdinaryLimit=function(){cgCounters.ordinary++;return originalOrdinary.apply(this,arguments)};\n    window.__CG={\n      counts(){return {...cgCounters}},\n      resetCounts(){cgCounters={forecast:0,collect:0,ordinary:0}},\n      adopt(state){var raw=JSON.stringify(state);localStorage.setItem(KEY,raw);window.dispatchEvent(new StorageEvent('storage',{key:KEY,newValue:raw}))},
       forecast(){return cashGapForecast()},
       recalc(){return cashGapRecalcProposal()},
-      testLimit(v,until){return cashGapWalk({from:T,until,v}).min},
+      term(d){var f=cashGapForecast();return cashGapTermProposal(d,f.temp,f.temp?null:f.rec)},
+      testLimit(v,until,stopAt){var c=cashGapContext();return cashGapWalk({from:T,until,v},stopAt?cashGapScopeContext(c,stopAt):c).min},
       missingRate(c){CUR[c][2]=0;RT=null;if(S.mrate)delete S.mrate[c];render();return recurRateMissing(c)},
       date(){return T},
       cutoff(f){return cashGapExplanationCutoff(f)},
@@ -110,8 +111,9 @@ test('зарплата 10 января пришла 30 декабря: разр�
   for(const name of ['Есть сейчас','Придёт','Уйдёт',(endBal<0?'Не хватит ':'Останется ')+dateLabel]) await expect(blocks.getByText(name,{exact:true})).toBeVisible();
   if(endBal>=0) await expect(dialog).toContainText('деньги могут закончиться раньше');
   else await expect(dialog).not.toContainText('Даже если в конце плюс');
-  await expect(dialog.locator('details')).toHaveCount(0);
-  await expect(dialog).not.toContainText('Аренда');
+  await expect(dialog.locator('details.cash-gap-break')).toHaveCount(3);
+  await expect(dialog.locator('details[open]')).toHaveCount(0);
+  await expect(dialog.getByText('Аренда',{exact:false}).first()).toBeHidden();
   await expect(dialog).not.toContainText('Резерв и снижение лимита');
   await expect(dialog.locator('.cash-gap-explain-help')).toContainText('Деньги закончатся');
   await dialog.getByRole('button',{name:'Закрыть'}).click();
@@ -260,7 +262,7 @@ test('временный лимит только после подтвержде
   const expected=await page.evaluate(v=>v.map(x=>window.__CG.money(x)),[f.walk.start,inc,f.walk.start+inc-endBal,Math.abs(endBal),parts.bills,parts.saves,parts.life]);
   await expect(dialog.locator('.cash-gap-explain-amount')).toHaveText(expected.slice(0,4));
   await expect(dialog.locator('.cash-gap-explain > p.fine').first()).toHaveText('До '+await page.evaluate(d=>window.__CG.dateLabel(d),rec.until));
-  await expect(dialog).toContainText('Платежи '+expected[4]+' · Копилки '+expected[5]+' · На жизнь '+expected[6]);
+  await expect(dialog.locator('.cash-gap-break > summary')).toHaveText(['Платежи '+expected[4],'Копилки '+expected[5],'На жизнь '+expected[6]]);
   await dialog.getByRole('button',{name:'Закрыть'}).click();
   const before = await page.evaluate(() => window.__CG.snap());
   const ordinaryLive = await page.evaluate(() => window.__CG.limit());
@@ -321,7 +323,8 @@ test('мобильный экран 320: текст разрыва читает�
   await card.getByRole('button',{name:'Как посчитано'}).click();
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByText('Есть сейчас',{exact:true})).toBeVisible();
-  await expect(dialog.locator('details')).toHaveCount(0);
+  await expect(dialog.locator('details.cash-gap-break')).toHaveCount(3);
+  await expect(dialog.locator('details[open]')).toHaveCount(0);
   expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
   await dialog.getByRole('button',{name:'Закрыть'}).click();
   const box = await card.boundingBox();
@@ -567,7 +570,8 @@ for(const width of [320,390]){
     await expect(card.getByRole('button',{name:'Применить лимит'})).toHaveCount(0);
     await card.getByRole('button',{name:'Как посчитано'}).click();
     const dialog=page.getByRole('dialog');
-    await expect(dialog.locator('details')).toHaveCount(0);
+    await expect(dialog.locator('details.cash-gap-break')).toHaveCount(3);
+  await expect(dialog.locator('details[open]')).toHaveCount(0);
     const amounts=await dialog.locator('.cash-gap-explain-amount').allTextContents();
     expect(amounts).toHaveLength(4);
     expect(amounts.every(value=>value.endsWith('\u00a0₽'))).toBeTruthy();
@@ -577,7 +581,7 @@ for(const width of [320,390]){
     await expect(dialog.getByText('Не учтено:',{exact:true})).toBeVisible();
     await expect(dialog).toContainText(await page.evaluate(()=>window.__CG.money(window.__CG.forecast().uncertain[0].amt)));
     await expect(dialog).toContainText('Подработка с очень длинным названием');
-    await expect(dialog).not.toContainText('Обязательный платёж с очень длинным названием');
+    await expect(dialog.getByText('Обязательный платёж с очень длинным названием',{exact:false}).first()).toBeHidden();
     expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
     await dialog.getByRole('button',{name:'Закрыть'}).click();
     await expect(dialog).toHaveCount(0);
@@ -725,7 +729,7 @@ test('пересчёт активного лимита после перевод
   const state=isolated({
     simple:false,dayLimit:1000,rare:[],
     dayLimitTemp:{v:100,from:today,until,ordinary:1000},
-    accounts:[{id:'main',name:'Карта',type:'main',start:46000},{id:'save',name:'Копилка',type:'save',start:20000}],
+    accounts:[{id:'main',name:'Карта',type:'main',start:2000},{id:'save',name:'Копилка',type:'save',start:20000}],
     entries:[{id:'food',type:'e',amt:200,date:today,cat:'food',acc:'main',note:'Покупка'}],
     planDayHistory:{'2026-12-29':777},
   });
@@ -746,8 +750,8 @@ test('пересчёт активного лимита после перевод
   const before=await read(),balanceBefore=await page.evaluate(()=>window.__CG.bal());
   const p=await page.evaluate(()=>window.__CG.recalc());
   expect(p.status).toBe('change');expect(p.limit).toBe(470);expect(p.until).toBe(until);
-  expect(await page.evaluate(p=>window.__CG.testLimit(p.limit,p.until),p)).toBeGreaterThanOrEqual(-0.5);
-  expect(await page.evaluate(p=>window.__CG.testLimit(p.limit+1,p.until),p)).toBeLessThan(-0.5);
+  expect(await page.evaluate(p=>window.__CG.testLimit(p.limit,p.until,p.until),p)).toBeGreaterThanOrEqual(-0.5);
+  expect(await page.evaluate(p=>window.__CG.testLimit(p.limit+1,p.until,p.until),p)).toBeLessThan(-0.5);
   await recalc.click();
   const dialog=page.getByRole('dialog');
   await expect(dialog).toContainText('Сейчас: 100 ₽');
@@ -780,24 +784,30 @@ test('пересчёт активного лимита после перевод
   expect(restored.dayLimit).toBe(1000);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });
-test('пересчёт учитывает нехватку после старого срока, может продлить и снизить лимит',async({page})=>{
+test('нехватка после срока не продлевает текущий лимит и не запрещает восстановить обычный',async({page})=>{
+  const today='2026-12-30',until='2027-01-02';
   const state=isolated({simple:false,dayLimit:1000,rare:[],accounts:[{id:'main',name:'Карта',type:'main',start:20000}],
-    dayLimitTemp:{v:700,from:'2026-12-30',until:'2027-01-02',ordinary:1000}});
+    dayLimitTemp:{v:700,from:today,until,ordinary:1000}});
   await openApp(page,state);
   await openPlan(page);
   const p=await page.evaluate(()=>window.__CG.recalc());
-  expect(p.status).toBe('change');expect(p.limit).toBe(327);expect(p.until).toBe('2027-02-28');
-  expect(await page.evaluate(p=>window.__CG.testLimit(0,p.oldUntil),p)).toBeLessThan(-0.5);
-  expect(await page.evaluate(p=>window.__CG.testLimit(p.limit,p.until),p)).toBeGreaterThanOrEqual(-0.5);
-  expect(await page.evaluate(p=>window.__CG.testLimit(p.limit+1,p.until),p)).toBeLessThan(-0.5);
+  expect(p.status).toBe('restore');expect(p.end).toBe(until);expect(p.limit).toBe(1000);
+  expect(p.later.need).toBeGreaterThan(0);
   const card=page.getByRole('region',{name:'Хватит ли денег'});
+  await expect(card).toContainText('После временного лимита');
   await card.getByRole('button',{name:'Пересчитать лимит'}).click();
   const dialog=page.getByRole('dialog');
-  await expect(dialog).toContainText('Срок надо продлить');
-  await dialog.getByRole('button',{name:'Применить',exact:true}).click();
-  const raw=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
-  expect(raw.dayLimitTemp.v).toBe(327);expect(raw.dayLimitTemp.until).toBe('2027-02-28');
-  expect(raw.dayLimit).toBe(1000);expect(await page.evaluate(()=>window.__CG.bal())).toBe(20000);
+  await expect(dialog).toContainText('До 2 января включительно');
+  await expect(dialog).toContainText('Это отдельный период');
+  await expect(dialog).not.toContainText('Срок надо продлить');
+  await dialog.getByRole('button',{name:'Оставить старый'}).click();
+  let raw=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
+  expect(raw.dayLimitTemp).toEqual(state.dayLimitTemp);
+  await card.getByRole('button',{name:'Пересчитать лимит'}).click();
+  await dialog.getByRole('button',{name:'Вернуть обычный'}).click();
+  raw=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
+  expect(raw.dayLimitTemp).toBeFalsy();expect(raw.dayLimit).toBe(1000);
+  expect(await page.evaluate(()=>window.__CG.bal())).toBe(20000);
 });
 test('пересчёт: 0 — безопасный действительный лимит, дефицит и истечение не обещают прибавку',async({page})=>{
   const state=isolated({simple:false,dayLimit:1000,rare:[],accounts:[{id:'main',name:'Карта',type:'main',start:0}],
@@ -831,7 +841,7 @@ test('пересчёт не считает неподтверждённый до
   const p=await page.evaluate(()=>window.__CG.recalc());
   expect(p.status).not.toBe('restore');expect(p.uncertain).toBe(1);
   // No unsupported increase: hypothetical limit must be safe excluding this past income.
-  if(p.status==='change')expect(await page.evaluate(p=>window.__CG.testLimit(p.limit,p.until),p)).toBeGreaterThanOrEqual(-0.5);
+  if(p.status==='change')expect(await page.evaluate(p=>window.__CG.testLimit(p.limit,p.until,p.until),p)).toBeGreaterThanOrEqual(-0.5);
   const raw=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
   raw.recur=[{id:'fx',name:'Валютный платёж',amt:100,day:15,cur:'EUR',cat:'other',acc:'main'}];
   await page.evaluate(r=>window.__CG.adopt(r),raw);
@@ -857,11 +867,11 @@ test('полный режим: динамический обычный лими�
   }));
   const p=await page.evaluate(()=>window.__CG.recalc());
   expect(p.actualOrdinary).toBeGreaterThan(p.ordinary);
-  expect(await page.evaluate(p=>window.__CG.testLimit(p.ordinary,p.end),p)).toBeGreaterThanOrEqual(-0.5);
-  expect(await page.evaluate(p=>window.__CG.testLimit(p.actualOrdinary,p.end),p)).toBeLessThan(-0.5);
+  expect(await page.evaluate(p=>window.__CG.testLimit(p.ordinary,p.end,p.end),p)).toBeGreaterThanOrEqual(-0.5);
+  expect(await page.evaluate(p=>window.__CG.testLimit(p.actualOrdinary,p.end,p.end),p)).toBeLessThan(-0.5);
   expect(p.status).toBe('change');expect(p.limit).toBeLessThanOrEqual(p.ordinary);
   expect(p.until).toBe(until);
-  expect(await page.evaluate(p=>window.__CG.testLimit(p.limit,p.until),p)).toBeGreaterThanOrEqual(-0.5);
+  expect(await page.evaluate(p=>window.__CG.testLimit(p.limit,p.until,p.until),p)).toBeGreaterThanOrEqual(-0.5);
   await openPlan(page);
   await page.getByRole('button',{name:'Пересчитать лимит'}).click();
   const dialog=page.getByRole('dialog');
@@ -870,4 +880,212 @@ test('полный режим: динамический обычный лими�
   const raw=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
   expect(raw.dayLimitTemp.v).toBe(p.limit);expect(raw.dayLimitTemp.until).toBe(until);
   expect(await page.evaluate(()=>window.__CG.bal())).toBe(50000);
+});
+
+for(const width of [320,390])test('расшифровка сумм из того же прогноза и до конца лимита '+width+'px',async({page})=>{
+  const today='2026-12-30',until='2027-02-09';
+  await openApp(page,baseState({
+    planFrom:today,dayLimit:1200,dayLimitTemp:{from:today,until,v:600},
+    accounts:[{id:'main',name:'Карта',type:'main',start:500000},{id:'save',name:'Копилка поездок',type:'save',start:10000}],
+    incomes:[{id:'sal',name:'Частичная выплата',amt:10000,day:10,scheduled:'2027-01-10',sourceYM:'2027-01',acc:'main'},{id:'adv',name:'Аванс',amt:5000,day:25,scheduled:'2027-01-25',sourceYM:'2027-01',acc:'main'},{id:'later',name:'Выплата за границей периода',amt:20000,day:10,scheduled:'2027-02-10',sourceYM:'2027-02',acc:'main'}],
+    recur:[{id:'phone',name:'Телефон',amt:410,day:5,cat:'other'},{id:'chat',name:'ИИ',amt:2399,day:20,cat:'other'},{id:'paid',name:'Уже оплачено',amt:700,day:15,cat:'other'},{id:'fromPot',name:'Оплата из копилки',amt:900,day:22,cat:'other',acc:'save'},{id:'skipBill',name:'Пропущенный платёж',amt:200,day:23,cat:'other'}],
+    rules:[{id:'pot',name:'Поездка',amt:1000,day:25,acc:'save'},{id:'skippedPot',name:'Пропущенный взнос',amt:300,day:10,acc:'save'}],
+    entries:[{id:'got',type:'i',iid:'sal',payYm:'2027-01',amt:1000,date:today,acc:'main',cat:'salary'},{id:'bill',type:'e',rid:'paid',payYm:'2027-01',amt:700,date:today,acc:'main',cat:'other'},{id:'life',type:'e',amt:100,date:today,acc:'main',cat:'food'}],
+    markSkip:['r:skipBill:2027-01'],ruleZero:{'skippedPot|2027-01':1},
+    payoutPrefs:{'day:25':{mode:'all',allRest:'save'}},
+    carry:[{id:'carry',acc:'save',amt:500,from:'2026-12-25',toPayKey:'day:25|2027-01',toDate:'2027-01-25',note:'перенос'}]
+  }),{width,clock:today});
+  const f=await page.evaluate(()=>window.__CG.forecast()),cutoff=await page.evaluate(x=>window.__CG.cutoff(x),f);
+  expect(f.gap).toBeFalsy();expect(cutoff).toBe(until);
+  // Compare exact underlying applied rows with the existing totals, before opening anything.
+  const ledger=f.walk.ledger.filter(x=>x.date>=today&&x.date<=until);
+  const sum=kind=>ledger.filter(x=>x.kind===kind).reduce((n,x)=>n+Math.round(x.amt*100),0);
+  const totals=f.walk.partsAt[until];
+  expect(sum('bill')).toBe(321900);
+  expect(sum('bill')).toBe(Math.round(totals.bills*100));
+  expect(sum('save')).toBe(Math.round(totals.saves*100));
+  expect(sum('life')).toBe(Math.round(totals.life*100));
+  expect(ledger.some(x=>x.extra)).toBeTruthy();
+  expect(ledger.some(x=>x.carry)).toBeTruthy();
+  expect(ledger.some(x=>x.partial&&x.kind==='in')).toBeTruthy();
+  expect(ledger.some(x=>['Оплата из копилки','Уже оплачено','Пропущенный платёж','Пропущенный взнос','Выплата за границей периода'].includes(x.name.replace(/^→\s*/,'')))).toBeFalsy();
+  await openPlan(page);
+  await page.getByRole('button',{name:'Как посчитано'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.locator('.cash-gap-break[open]')).toHaveCount(0);
+  await expect(dialog.locator('#cash-gap-in-details')).toBeHidden();
+  const before=await page.evaluate(()=>window.__CG.snap());
+  for(const kind of ['bill','save','life']){
+    const detail=dialog.locator('.cash-gap-break[data-kind="'+kind+'"]');
+    await detail.locator('summary').click();
+    await expect(detail.locator('.cash-gap-break-body')).toBeVisible();
+    const actual=await detail.locator('[data-cents]').evaluateAll(nodes=>nodes.reduce((n,e)=>n+Number(e.dataset.cents),0));
+    expect(actual).toBe(sum(kind));
+    expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+    if(kind==='bill'){
+      await expect(detail).toContainText('Телефон');await expect(detail).toContainText('ИИ');
+      const dates=await detail.locator('[data-date]').evaluateAll(nodes=>nodes.map(e=>e.dataset.date).sort());
+      expect(dates).toEqual(['2027-01-05','2027-01-20','2027-02-05']);
+    }
+    if(kind==='save')await expect(detail).toContainText('Копилка поездок');
+    if(kind==='life')await expect(detail).toContainText('Остаток на сегодня');
+    await detail.locator('summary').click();
+    await expect(detail.locator('.cash-gap-break-body')).toBeHidden();
+  }
+  const done=await page.evaluate(()=>{
+    const before=window.__CG.counts(),button=document.querySelector('[data-a=cashGapBreakIncome]');
+    button.click();return {before,after:window.__CG.counts()}
+  });
+  expect(done.after).toEqual(done.before);
+  const incomeDetails=dialog.locator('#cash-gap-in-details');
+  await expect(incomeDetails).toBeVisible();
+  expect(await incomeDetails.locator('[data-cents]').evaluateAll(nodes=>nodes.reduce((n,e)=>n+Number(e.dataset.cents),0))).toBe(sum('in'));
+  await expect(incomeDetails).toContainText('Частичная выплата');
+  await expect(incomeDetails).not.toContainText('Выплата за границей периода');
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+});
+
+test('47 дней текущего лимита: поздняя нехватка 6867 не уменьшает ставку на 147 ₽',async({page})=>{
+  const today='2026-12-25',until='2027-02-09';
+  await openApp(page,isolated({simple:false,dayLimit:3800,rare:[],planFrom:today,
+    accounts:[{id:'main',name:'Карта',type:'main',start:51141}],
+    entries:[{id:'earlyCash',type:'i',cat:'salary',amt:57420,date:today,acc:'main',note:'Досрочный приход'},{id:'spent',type:'e',cat:'food',amt:527,date:today,acc:'main'}],
+    dayLimitTemp:{v:1324,from:today,until,ordinary:3800}}),{clock:today,width:320});
+  const f=await page.evaluate(()=>window.__CG.forecast());
+  expect(f.walk.start).toBe(108034);expect(f.walk.partsAt[until].life).toBe(61701);
+  expect(f.gap).toBeFalsy();expect(f.later).toMatchObject({gap:true,need:6867,minDate:'2027-02-23'});
+  expect(await page.evaluate(()=>window.__CG.testLimit(1177,'2027-02-09'))).toBeGreaterThanOrEqual(-0.5);
+  expect(await page.evaluate(()=>window.__CG.testLimit(1178,'2027-02-09'))).toBeLessThan(-0.5);
+  const p=await page.evaluate(()=>window.__CG.recalc());
+  expect(p.status).toBe('change');expect(p.limit).toBe(2309);expect(p.until).toBe(until);
+  expect(await page.evaluate(()=>window.__CG.testLimit(2309,'2027-02-09','2027-02-09'))).toBeGreaterThanOrEqual(-0.5);
+  expect(await page.evaluate(()=>window.__CG.testLimit(2310,'2027-02-09','2027-02-09'))).toBeLessThan(-0.5);
+  await openPlan(page);const card=page.getByRole('region',{name:'Хватит ли денег'});
+  await expect(card.locator('.cash-gap-ok')).toContainText('С текущим лимитом свободных денег хватит');
+  await expect(card.locator('.cash-gap-later')).toContainText('6 867 ₽');
+  await card.getByRole('button',{name:'Как посчитано'}).click();
+  const sheet=page.getByRole('dialog');await expect(sheet.locator('.cash-gap-explain > p.fine').first()).toHaveText('До 9 февраля · конец временного лимита');
+  await expect(sheet.locator('.cash-gap-break[data-kind=life] summary')).toContainText('61 701 ₽');
+  await expect(sheet.locator('.cash-gap-later')).toContainText('6 867 ₽');
+  await sheet.getByRole('button',{name:'Закрыть'}).click();
+  const before=await page.evaluate(()=>window.__CG.snap());
+  await card.getByRole('button',{name:'Пересчитать лимит'}).click();
+  await expect(sheet).toContainText('2 309 ₽');
+  await expect(sheet).toContainText('Это отдельный период');
+  await sheet.getByRole('button',{name:'Оставить старый'}).click();
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  await card.getByRole('button',{name:'Пересчитать лимит'}).click();
+  await sheet.getByRole('button',{name:'Применить',exact:true}).click();
+  const raw=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
+  expect(raw.dayLimitTemp).toMatchObject({v:2309,until});
+  expect(await page.evaluate(()=>window.__CG.bal())).toBe(108034);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
+});
+
+test('нехватка внутри текущего срока остаётся видимой в том же периоде',async({page})=>{
+  const today='2026-12-30',until='2027-01-02';
+  await openApp(page,isolated({simple:false,dayLimit:1000,rare:[],accounts:[{id:'main',name:'Карта',type:'main',start:1600}],
+    dayLimitTemp:{v:700,from:today,until,ordinary:1000}}));
+  const f=await page.evaluate(()=>window.__CG.forecast());expect(f.gap).toBeTruthy();expect(f.need).toBe(1200);
+  const p=await page.evaluate(()=>window.__CG.recalc());expect(p.status).toBe('change');expect(p.limit).toBe(400);expect(p.until).toBe(until);
+  await openPlan(page);const card=page.getByRole('region',{name:'Хватит ли денег'});
+  await expect(card.locator('.cash-gap-short').first()).toContainText('не хватит');
+  await card.getByRole('button',{name:'Как посчитано'}).click();
+  await expect(page.getByRole('dialog').locator('.cash-gap-explain > p.fine').first()).toHaveText('До 2 января · конец временного лимита');
+});
+
+for(const width of [320,390])test('ручная дата первого лимита и изменения срока без автоматического сохранения '+width+'px',async({page})=>{
+  const today='2026-12-30';
+  await openApp(page,isolated({simple:false,dayLimit:1000,rare:[],accounts:[{id:'main',name:'Карта',type:'main',start:2600}],
+    entries:[{id:'used',type:'e',cat:'food',amt:400,date:today,acc:'main'}]}),{width});
+  const f=await page.evaluate(()=>window.__CG.forecast());expect(f.rec).toBeTruthy();
+  await openPlan(page);const card=page.getByRole('region',{name:'Хватит ли денег'}),dialog=page.getByRole('dialog');
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
+  const before=await page.evaluate(()=>window.__CG.snap());
+  await card.getByRole('button',{name:'Применить лимит'}).click();
+  const date=dialog.locator('#cash-gap-term-date'),yes=dialog.getByRole('button',{name:'Применить',exact:true});
+  await expect(date).toHaveValue(f.rec.until);
+  await expect(date).toHaveAttribute('min',today);await expect(date).toHaveAttribute('max',f.walk.end);
+  await date.fill('2026-12-29');await expect(yes).toBeDisabled();
+  await expect(dialog).toContainText('Выбери дату');
+  await date.fill('2027-03-01');await expect(yes).toBeDisabled();
+  await date.fill('2026-12-31');await expect(yes).toBeDisabled();
+  await expect(dialog).toContainText('Временный лимит не нужен');
+  await expect(dialog).toContainText('Это отдельный период');
+  await date.fill('2027-01-01');await expect(yes).toBeEnabled();
+  await expect(dialog).toContainText('866 ₽');
+  await date.fill('2027-01-02');await expect(dialog).toContainText('650 ₽');
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  await expect(yes).toBeInViewport();
+  await dialog.getByRole('button',{name:'Отмена'}).click();
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  await card.getByRole('button',{name:'Применить лимит'}).click();await date.fill('2027-01-02');
+  await yes.click();await expect(card).toContainText('650 ₽');
+  expect((await read()).dayLimitTemp).toMatchObject({v:650,until:'2027-01-02'});
+  await card.getByRole('button',{name:'Изменить срок'}).click();
+  await expect(date).toHaveValue('2027-01-02');
+  await date.fill('2027-01-01');await expect(dialog).toContainText('866 ₽');
+  await dialog.getByRole('button',{name:'Оставить старый'}).click();
+  expect((await read()).dayLimitTemp).toMatchObject({v:650,until:'2027-01-02'});
+  await card.getByRole('button',{name:'Изменить срок'}).click();
+  await date.fill('2027-01-03');await expect(dialog).toContainText('520 ₽');
+  expect((await read()).dayLimitTemp.until).toBe('2027-01-02');
+  await yes.click();expect((await read()).dayLimitTemp).toMatchObject({v:520,until:'2027-01-03'});
+  await page.reload();await page.waitForFunction(()=>window.__CG);
+  await openPlan(page);await expect(card).toContainText('520 ₽');
+  await card.getByRole('button',{name:'Как посчитано'}).click();
+  await expect(dialog.locator('.cash-gap-explain > p.fine').first()).toHaveText('До 3 января · конец временного лимита');
+  await dialog.getByRole('button',{name:'Закрыть'}).click();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
+});
+
+test('выбранный срок перепроверяется при изменении баланса и смене даты',async({page})=>{
+  const today='2026-12-30',until='2027-01-02';
+  await openApp(page,isolated({simple:false,dayLimit:1000,rare:[],accounts:[{id:'main',name:'Карта',type:'main',start:2600}],
+    dayLimitTemp:{v:650,from:today,until,ordinary:1000}}));await openPlan(page);
+  const card=page.getByRole('region',{name:'Хватит ли денег'}),dialog=page.getByRole('dialog');
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
+  await card.getByRole('button',{name:'Изменить срок'}).click();
+  await dialog.locator('input[type=date]').fill('2027-01-03');
+  const updated=await read();updated.accounts[0].start=1000;
+  await page.evaluate(r=>window.__CG.adopt(r),updated);
+  await dialog.getByRole('button',{name:'Применить'}).click();
+  await expect(dialog).toHaveCount(0);await expect(page.getByRole('status')).toContainText('Данные изменились');
+  expect((await read()).dayLimitTemp.until).toBe(until);
+  await card.getByRole('button',{name:'Изменить срок'}).click();
+  await dialog.locator('input[type=date]').fill('2027-01-03');
+  await page.clock.setFixedTime(new Date('2026-12-31T12:00:00'));
+  await dialog.getByRole('button',{name:'Применить'}).click();
+  await expect(dialog).toHaveCount(0);expect((await read()).dayLimitTemp.until).toBe(until);
+});
+
+test('при выбранном сроке даже ноль не покрывает обязательный платёж — нельзя применить',async({page})=>{
+  const today='2026-12-30';
+  await openApp(page,isolated({simple:false,dayLimit:1000,rare:[],accounts:[{id:'main',name:'Карта',type:'main',start:100}],
+    dayLimitTemp:{v:0,from:today,until:today,ordinary:1000},recur:[{id:'bill',name:'Платёж',amt:500,day:31,cat:'other',acc:'main'}]}));await openPlan(page);
+  const card=page.getByRole('region',{name:'Хватит ли денег'}),dialog=page.getByRole('dialog');
+  await card.getByRole('button',{name:'Изменить срок'}).click();
+  await dialog.locator('input[type=date]').fill('2026-12-31');
+  await expect(dialog).toContainText('Даже без повседневных трат');
+  await expect(dialog.getByRole('button',{name:'Применить'})).toBeDisabled();
+  await expect(dialog).toContainText('400 ₽');
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp.until)).toBe(today);
+});
+
+test('нет курса после выбранной короткой даты: можно открыть изменение срока',async({page})=>{
+  const today='2026-12-30';
+  await openApp(page,isolated({simple:false,dayLimit:1000,rare:[],accounts:[{id:'main',name:'Карта',type:'main',start:2200}],
+    dayLimitTemp:{v:300,from:today,until:'2027-01-31',ordinary:1000},
+    recur:[{id:'fx',name:'Валютный платёж',amt:100,day:15,cur:'EUR',cat:'other',acc:'main'}]}));
+  expect(await page.evaluate(()=>window.__CG.missingRate('EUR'))).toBeTruthy();await openPlan(page);
+  const card=page.getByRole('region',{name:'Хватит ли денег'}),dialog=page.getByRole('dialog');
+  await expect(card).toContainText('нет курса валюты');
+  await card.getByRole('button',{name:'Изменить срок'}).click();
+  await expect(dialog.getByRole('button',{name:'Применить'})).toBeDisabled();
+  await dialog.locator('input[type=date]').fill('2027-01-02');
+  await expect(dialog.getByRole('button',{name:'Применить'})).toBeEnabled();
+  await expect(dialog).toContainText('550 ₽');
+  await expect(dialog).toContainText('После этого срока нет курса валюты');
+  await dialog.getByRole('button',{name:'Оставить старый'}).click();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).dayLimitTemp.until)).toBe('2027-01-31');
 });

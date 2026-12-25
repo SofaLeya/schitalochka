@@ -268,21 +268,84 @@ const resources = new Set(files.map(file => new URL(file, scope).href));
 const cleanup = new URL('.shell-cleanup', scope);
 const isOldCache = key => key === 'sch-v1' || (key.startsWith(cachePrefix) && key !== cacheName);
 
+async function sha256Hex(buffer) {
+  const hash = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function loadManifest() {
+  const url = new URL('shell-manifest.json', scope);
+  url.searchParams.set('sch-build', BUILD);
+  const response = await fetch(url, { cache: 'reload' });
+  if (!response.ok) throw new Error('Could not load shell manifest');
+  const manifest = await response.json();
+  if (!manifest || manifest.build !== BUILD || !manifest.files || typeof manifest.files !== 'object') {
+    throw new Error('The app shell and service worker have different builds');
+  }
+  for (const file of files) {
+    if (!/^[0-9a-f]{64}$/.test(manifest.files[file] || '')) throw new Error(`Missing hash for ${file}`);
+  }
+  return manifest;
+}
+
+async function cachedMatch(resource) {
+  for (const key of await caches.keys()) {
+    if (key === cacheName) continue;
+    if (!(key === 'sch-v1' || key.startsWith(cachePrefix))) continue;
+    const hit = await (await caches.open(key)).match(resource);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function hasExpectedBuild(body) {
+  return new TextDecoder().decode(body).includes(`<meta name="app-build" content="${BUILD}">`);
+}
+
+async function putVerified(cache, resource, body, headers) {
+  await cache.put(resource, new Response(body, { status: 200, headers }));
+}
+
 async function prepareShell() {
   const old = (await caches.keys()).filter(isOldCache);
   const cache = await caches.open(cacheName);
-  const downloads = await Promise.allSettled(Array.from(resources, async resource => {
+  const manifest = await loadManifest();
+  const downloads = await Promise.allSettled(files.map(async file => {
+    const resource = new URL(file, scope).href;
+    const expected = manifest.files[file];
+    const reused = await cachedMatch(resource);
+    if (reused) {
+      const cachedBody = await reused.clone().arrayBuffer();
+      if (await sha256Hex(cachedBody) === expected && (resource !== entry.href || hasExpectedBuild(cachedBody))) {
+        await putVerified(cache, resource, cachedBody, reused.headers);
+        return;
+      }
+    }
     const url = new URL(resource);
     url.searchParams.set('sch-build', BUILD);
     const response = await fetch(url, { cache: 'reload' });
     if (!response.ok) throw new Error(`Could not cache ${url.pathname}`);
-    if (resource === entry.href && !(await response.clone().text()).includes(`<meta name="app-build" content="${BUILD}">`)) {
+    const body = await response.arrayBuffer();
+    if (await sha256Hex(body) !== expected) throw new Error(`Hash mismatch for ${file}`);
+    if (resource === entry.href && !hasExpectedBuild(body)) {
       throw new Error('The app shell and service worker have different builds');
     }
-    await cache.put(resource, response);
+    await putVerified(cache, resource, body, response.headers);
   }));
   const failed = downloads.find(result => result.status === 'rejected');
   if (failed) throw failed.reason;
+  for (const file of files) {
+    const resource = new URL(file, scope).href;
+    const hit = await cache.match(resource);
+    if (!hit) throw new Error(`Incomplete shell cache for ${file}`);
+    const cachedBody = await hit.arrayBuffer();
+    if (await sha256Hex(cachedBody) !== manifest.files[file]) {
+      throw new Error(`Hash mismatch for ${file}`);
+    }
+    if (file === 'index.html' && !hasExpectedBuild(cachedBody)) {
+      throw new Error('The app shell and service worker have different builds');
+    }
+  }
   await cache.put(cleanup, new Response(JSON.stringify(old)));
   return old;
 }

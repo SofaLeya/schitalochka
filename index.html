@@ -1689,6 +1689,11 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .pot-configured-mode{padding:3px 0;overflow-wrap:anywhere}
 .card.pot-configured-pending,.card.pot-configured-history{padding-block:3px;margin-block:6px}
 .pot-configured-pending>summary,.pot-configured-history>summary{cursor:pointer;min-height:44px;align-items:center}
+.pot-configured-pending>summary{flex-wrap:nowrap;gap:8px}
+.pot-configured-pending>summary .pending-title{flex:1;min-width:0;overflow-wrap:anywhere}
+.pot-configured-pending>summary::after{margin-left:0;flex:none}
+.pot-configured-pending>summary .pending-action{flex:none;min-height:44px;white-space:nowrap;box-shadow:none;padding-inline:12px}
+.pot-configured-pending[open]>summary .pending-action{display:none}
 .pot-configured-history .btn{flex:none;white-space:normal;max-width:45%;min-height:44px}
 .pot-configured-stats{margin-block:8px}
 .pot-overview-row.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 7px;align-items:center}.pot-overview-row .cico{align-self:start;margin-top:6px}.pot-overview-meta{grid-column:2/-1;min-width:0}.pot-overview-row .s+.s{margin-top:3px}.pot-overview-edit{min-height:44px}
@@ -10274,7 +10279,7 @@ function rulesCard(part){
   var doneTitle='Разложено · '+donePo.length,doneTotal=money(donePo.reduce(function(a,p){return a+p.sum},0));
   var doneCard=doneRows?fcard('donePayouts','✅ '+doneTitle,null,doneTotal,doneRows):'';
   if(part==='pend'||part==='configured'){
-    var pending=pend.length?(part==='configured'?'<details class="card fold pot-configured-pending"><summary>Пора разложить · '+pend.length+'</summary>':'<div class="card"><h2>Разложить сейчас</h2>')+pend.map(function(p){
+    var pending=pend.length?(part==='configured'?'<details class="card fold pot-configured-pending"><summary><span class="pending-title">Пора разложить · '+pend.length+'</span><button type="button" class="btn sm pending-action" data-a="applyPending"'+(pend.length>1?' aria-label="Выбрать выплату для раскладки"':'')+'>'+(pend.length===1?'Разложить':'Выбрать')+'</button></summary>':'<div class="card"><h2>Разложить сейчас</h2>')+pend.map(function(p){
       var crs=(S.carry||[]).reduce(function(a,c){return a+(accById(c.acc)?c.amt:0)},0);
       return '<div class="row" style="padding-block:6px"><div class="grow"><div class="t">Выплата '+dlabel(p.date)+'</div><div class="s">'+p.rules.length+' '+plw(p.rules.length,'копилка','копилки','копилок')+' · '+money(p.sum)+(crs>0?' · ↪ + '+money(crs)+' с прошлой':'')+(function(){var x=p.rules.reduce(function(a,r){return a+(bigAcc(r)?0:r.amt)},0);return x&&x!==p.sum?'<br>из них на отдельные счета '+money(x):''})()+'</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm" data-a="applyP" data-id="'+p.day+'" data-k="'+p.ym+'"'+(p.occ?' data-occ="'+esc(p.occ)+'"':'')+'>Разложить</button><button class="fine" data-a="skipP" data-id="'+p.day+'" data-k="'+p.ym+'"'+(p.occ?' data-occ="'+esc(p.occ)+'"':'')+(p.hasLegacy?' data-legacy="1"':'')+' style="text-decoration:underline;background:none;border:0;cursor:pointer">пропустить</button></div></div>'}).join('')+(part==='configured'?'</details>':'</div>'):'';
     if(part==='pend')return pending+doneCard;
@@ -14459,6 +14464,13 @@ document.addEventListener('click',function(ev){
     map[sh.id]=sh.candidate;S.potPlans=map;
     if(!S.planFrom)S.planFrom=T;
     save();if(origin==='account'){render();accountDetails(potId)}else if(origin==='picker'){render();potWizardPick()}else{closeSheet();render()}undoSnap(old,'План копилки сохранён');
+  }
+  else if(a==='applyPending'){
+    ev.preventDefault();
+    var pendingNow=pendingPayouts();
+    if(pendingNow.length===1){var p=pendingNow[0];payoutSheet(p.day,p.ym,false,p.occ||null)}
+    else if(pendingNow.length>1){var fold=b.closest('.pot-configured-pending');if(fold){fold.open=true;var first=fold.querySelector('[data-a="applyP"]');if(first)first.focus()}}
+    else render();
   }
   else if(a==='applyP'){payoutSheet(+id,k,false,b.dataset.occ||null)}
   else if(a==='editP'){payoutSheet(+id,k,true,b.dataset.occ||null)}

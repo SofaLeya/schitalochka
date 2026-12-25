@@ -3254,6 +3254,11 @@ function poIncomeDlg(rows,ym,mode){
     var key=function(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null)}else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();var specs=read();if(specs)done(specs);else toast('Проверь сумму, дату и счёт',true)}};
     d.querySelector('.yes').onclick=function(){var specs=read();if(!specs){toast(rows.length>1?'Отметь пришедшую выплату и проверь сумму, дату и счёт':'Проверь сумму, дату и счёт',true);return}done(specs)};
     d.querySelector('.no').onclick=function(){done(null)};
+    if(wallet)d.addEventListener('change',function(e){
+      var input=e.target;if(!input.checked||!input.matches('.pi_link,.pi_held'))return;
+      var box=input.closest('.po-inc-fields'),other=box&&box.querySelector(input.matches('.pi_link')?'.pi_held':'.pi_link');
+      if(other)other.checked=false;
+    });
     d.addEventListener('click',function(e){if(e.target===d)done(null)});
     d.addEventListener('touchstart',function(e){e.stopPropagation()},{passive:true});
     document.addEventListener('keydown',key,true);document.body.appendChild(d);
@@ -7234,7 +7239,7 @@ function walletMarkPay(){
   dayTick();if(loadCorrupt||S.demo||document.querySelector('.dlg,.ov:not([hidden])'))return;
   var all=walletPendingPayRows(),rows=walletDirectPayRows(all),day=T,ym=day.slice(0,7);
   if(!all.length){render();return}
-  if(!rows.length){if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';itab='inc';incomeViewMonth=ym;window.scrollTo(0,0);render();return}
+  if(!rows.length){if(S.simple){render();return}if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';itab='inc';incomeViewMonth=ym;window.scrollTo(0,0);render();return}
   poIncomeDlg(rows,ym,'wallet').then(function(specs){
     if(!specs)return;dayTick();
     var current=walletDirectPayRows(walletPendingPayRows());
@@ -7257,7 +7262,7 @@ function paydayPet(){
     return x.type==='i'&&x.cat==='salary'&&x.date===T&&!x.demo&&!x.skip&&!x.nobal;
   });
   var pending=walletPendingPayRows();
-  if(pending.length)return {mood:'joy',pending:true,direct:walletDirectPayRows(pending).length>0,msg:got?'Часть выплат пришла! Ждём остальные.':'Сегодня день зарплаты! Ждём пополнения'};
+  if(pending.length){var direct=walletDirectPayRows(pending).length>0;return {mood:'joy',pending:true,direct:direct,msg:(got?'Часть выплат пришла! Ждём остальные.':'Сегодня день зарплаты! Ждём пополнения')+(!direct&&S.simple?' Запиши приход через «+».':'')}}
   if(!got)return hasIncomeSchedule()?null:{mood:'joy',msg:'Сегодня день зарплаты! Ждём пополнения'};
   var saved=payDaySavings(receipts);
   if(saved.all)return {mood:'happy',msg:'Сегодня кормим копилки! А денежки на жизнь бережём до следующей зарплаты'};
@@ -7299,7 +7304,7 @@ function monsterCard(me,net,dnum){
       :pk(['Хр-р... Записал сквозь сон. Сегодня '+money(tn)+'.','Zzz... Принял запись, не просыпаясь. Сегодня '+money(tn)+'.','Мм... записано! Сегодня '+money(tn)+'. Дальше сплю.','Хр-р... Всё записал. Сегодня '+money(tn)+'. Спокойной ночи!'])}
   else if(payday){
     mood=payday.mood;msg=payday.msg;
-    if(payday.pending)nsBtn='<button type="button" class="btn sm" style="align-self:flex-start" data-a="walletMarkPay">'+(payday.direct?'Пришло':'В Доходы')+'</button>';
+    if(payday.pending&&(payday.direct||!S.simple))nsBtn='<button type="button" class="btn sm" style="align-self:flex-start" data-a="walletMarkPay">'+(payday.direct?'Пришло':'В Доходы')+'</button>';
     if(pp)nsBtn='<div class="btns pay-actions" style="align-self:flex-start"><button type="button" class="btn sm" data-a="payPut">Отложить</button><button type="button" class="btn sm ghost" data-a="payLater">Пропустить</button></div>';
   }
   else if(!ns&&tn<=0&&hr>=15&&S.entries.some(function(x){return !x.demo})){

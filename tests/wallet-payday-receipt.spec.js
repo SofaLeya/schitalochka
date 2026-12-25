@@ -63,21 +63,27 @@ test('две выплаты: одна пришла, другая остаётс�
 test('поступление из истории привязывается без зачисления, чужой счёт не предлагается',async({page})=>{
   const entries=[{id:'good',type:'i',amt:990,date:TODAY,acc:'a1',cat:'salary',note:'История аванса'},{id:'other',type:'i',amt:1000,date:TODAY,acc:'a2',cat:'salary',note:'Другой доход'}];
   await open(page,fixture({entries}));
+  const balance=await page.locator('.balrow .big').textContent();
   await button(page).click();
   await expect(dlg(page).locator('.pi_link')).toBeChecked();
+  await dlg(page).locator('.pi_held').check();await expect(dlg(page).locator('.pi_link')).not.toBeChecked();
+  await dlg(page).locator('.pi_link').check();await expect(dlg(page).locator('.pi_held')).not.toBeChecked();
   await expect(dlg(page)).toContainText('История аванса');
   await expect(dlg(page)).not.toContainText('Другой доход');
   await dlg(page).locator('.yes').click();
   await expect(button(page)).toHaveCount(0);
   const st=await stored(page);
   expect(st.entries).toEqual([expect.objectContaining({...entries[0],iid:'i1',payYm:YM}),expect.objectContaining(entries[1])]);
+  await expect(page.locator('.balrow .big')).toHaveText(balance);
 });
 test('уже учтена в балансе: только отметка прихода, прошлые переводы не трогаем',async({page})=>{
   const tr={id:'old',type:'t',amt:300,date:TODAY,from:'a1',to:'k1',rule:'r1',payYm:YM};
   await open(page,fixture({entries:[tr]}));
+  const balance=await page.locator('.balrow .big').textContent();
   await button(page).click();await dlg(page).locator('.pi_held').check();await dlg(page).locator('.yes').click();
   await expect(button(page)).toHaveCount(0);
   const st=await stored(page);expect(st.entries).toEqual([expect.objectContaining(tr),expect.objectContaining({type:'i',iid:'i1',amt:1000,nobal:true,inBal:true})]);
+  await expect(page.locator('.balrow .big')).toHaveText(balance);
 });
 test('ранний приход и обычный день: нет предложения повторно зачислить',async({page})=>{
   await open(page,fixture({entries:[{id:'early',type:'i',iid:'i1',payYm:YM,amt:900,date:'2026-12-24',acc:'a1',cat:'salary'}]}));
@@ -91,4 +97,19 @@ test('сдвинутая выплата будущего месяца сохра
   await button(page).click();await dlg(page).locator('.yes').click();
   await expect(button(page)).toHaveCount(0);
   expect((await stored(page)).entries).toEqual([expect.objectContaining({iid:'i1',payYm:'2027-01',date:TODAY,amt:1000})]);
+});
+
+for(const simple of [false,true])test('валютная выплата без ошибочной записи, режим '+(simple?'учёт трат':'планирование'),async({page})=>{
+  const st=fixture({simple,incomes:[{...fixture().incomes[0],cur:'EUR'}]});
+  await open(page,st);
+  if(simple){
+    await expect(button(page)).toHaveCount(0);
+    await expect(page.locator('.monster-panel')).toContainText('Запиши приход через «+»');
+    await expect(page.locator('.tabs .plus')).toBeVisible();
+  }else{
+    await expect(button(page)).toHaveText('В Доходы');
+    await button(page).click();
+    await expect(page.locator('.income-hero')).toBeVisible();
+  }
+  expect((await stored(page)).entries).toEqual([]);
 });

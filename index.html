@@ -10814,9 +10814,9 @@ function planPayments(){
     (long.length?'<h3>Позже</h3>'+long.map(function(o){return planBillRow(o,true)}).join(''):'')+
     '</section>'+
     (marked.length?fcard('planBillsMarked','Отмеченные платежи',null,String(marked.length),marked.map(function(o){return planBillRow(o,false)}).join('')):'')+
-    (undated.length?'<details class="card plan-bills-undated"><summary><span>Заметки без даты · '+undated.length+'</span><span class="wallet-chevron" aria-hidden="true"></span></summary>'+
+    (undated.length&&!(S.ui&&S.ui.hideUndatedPayments)?'<details class="card plan-bills-undated"><summary><span>Заметки без даты · '+undated.length+'</span><span class="wallet-chevron" aria-hidden="true"></span></summary>'+
       '<p class="fine">Заметки из старого плана. Они не добавляют платежи в календарь.</p><div class="list">'+
-      undated.map(function(o){return '<div class="row"><div class="grow"><div class="t">'+esc(o.name)+'</div>'+(o.detail?'<div class="s">'+esc(o.detail)+'</div>':'')+'</div></div>'}).join('')+'</div></details>':'');
+      undated.map(function(o){return '<div class="row"><div class="grow"><div class="t">'+esc(o.name)+'</div>'+(o.detail?'<div class="s">'+esc(o.detail)+'</div>':'')+'</div></div>'}).join('')+'</div><button type="button" class="btn ghost sm" data-a="hideUndatedPayments">Скрыть заметки без даты</button><p class="fine">Заметки сохранятся. Вернуть их можно в Настройки → Планирование.</p></details>':'');
 }
 function planOverviewData(ym){
   var first=ym+'-01',last=planned(ym,31),income=incomeMonthOverview(ym),matches=new Map();
@@ -13514,6 +13514,7 @@ function settingsSheet(){
      det('🗓️ График поступлений',incomeCalendarSettings()+det('📅 Производственный календарь',calSetHtml(),calNeed().length?'нужно загрузить на '+calNeed().join(', '):'есть на '+Object.keys(calYears()).sort().slice(-1)[0]),hasIncomeSchedule()?configuredIncomeRoots().length+' источника дохода':payDays().length?payDays().join(' и ')+' числа':S.irreg?'без фиксированных дат':'не задан')+
 
     det('💸 Нерегулярный доход',irrSetHtml(),S.irreg?'включён':'смены, почасовая, фриланс')+
+    ((S.ui&&S.ui.hideUndatedPayments||S.planPhase&&Array.isArray(S.planPhase.undated)&&S.planPhase.undated.length)?'<label class="chk"><input type="checkbox" data-a="toggleHideUndatedPayments" '+(S.ui&&S.ui.hideUndatedPayments?'checked':'')+'> Скрыть заметки без даты в платежах</label><p class="fine">Сними галочку, чтобы снова увидеть справочные заметки. Платежи и история остаются как есть.</p>':'')+
     det('🌴 Отпуск и больничный',perSetHtml()+
       '<label class="chk" style="margin-top:10px"><input type="checkbox" data-a="toggleHideVacSet" '+(S.ui&&S.ui.hideVacations?'checked':'')+'> Скрыть раздел «Отпуска» в плане</label>'+
       '<p class="fine">Снять галочку — снова показать вкладку. Старые отпуск/больничный в настройках работают как раньше.</p>',(S.periods||[]).some(function(p){return p.to>=T})?'отмечено':'отметить, чтобы прикинуть суммы'));
@@ -13908,6 +13909,12 @@ document.addEventListener('click',function(ev){
   else if(a==='hf'){histSwitchType(v);render()}
   else if(a==='planPendingOpen'){if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';itab='save';window.scrollTo(0,0);render()}
   else if(a==='planPaydayManage'){closeSheet();itab='payments';window.scrollTo(0,0);render()}
+  else if(a==='hideUndatedPayments'){
+    S.ui=S.ui||{};S.ui.hideUndatedPayments=true;if(save()){render();toast('Заметки скрыты. Вернуть: Настройки → Планирование.',false,function(){S.ui=S.ui||{};S.ui.hideUndatedPayments=false;if(save())toast('Заметки снова видны');render()})}else render();
+  }
+  else if(a==='toggleHideUndatedPayments'){
+    S.ui=S.ui||{};S.ui.hideUndatedPayments=!!b.checked;save();render();settingsSheet();
+  }
   else if(a==='planBillsLater'){planBillsMonths=Math.min(119,Math.max(planBillsMonths+1,ymDiff(T.slice(0,7),v.slice(0,7))));render()}
   else if(a==='planOverviewMonth'){planOverviewMonth=nextYM(planOverviewMonth||T.slice(0,7),+v);planTimelineMore=false;render()}
   else if(a==='planPhasePeek'){planPhasePeek(+v)}

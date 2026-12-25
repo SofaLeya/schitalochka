@@ -7,7 +7,7 @@ const AppUpdate = (() => {
   const releaseUrl = 'https://api.github.com/repos/sofaleya/schitalochka/releases/tags/apk';
   const apkUrl = 'https://github.com/SofaLeya/schitalochka/releases/download/apk/schitalochka.apk';
   const connectionError = 'Не удалось проверить обновление. Проверь подключение и попробуй снова.';
-  const installError = 'Ой, магия споткнулась. Попробуем ещё раз?';
+  const installError = 'Ой, магия споткнулась!';
   const magicPhrases = ['Колдую над обновлением…', 'Собираю искорки…', 'Шуршу заклинаниями…', 'Монстрик собирает обновку…'];
   let magicIndex = 0, magicTimer = null;
   function paintMagicPhrase() {

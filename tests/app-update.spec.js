@@ -359,7 +359,7 @@ test.describe('установка PWA', () => {
       await expect(notice(page).getByRole('button', { name: 'Обновить' })).toBeVisible();
       // Метаданные и worker уже опубликованы, но сервер ещё отдаёт старый HTML.
       await about.getByRole('button', { name: 'Обновить' }).click();
-      await expect(status(page)).toContainText('Ой, магия споткнулась.', { timeout: 25000 });
+      await expect(status(page)).toContainText('Ой, магия споткнулась!', { timeout: 25000 });
       await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
       shell = NEXT;
       await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().then(() => {}));
@@ -550,7 +550,7 @@ for (const width of [320, 390]) {
 
     await expect.poll(() => !!failDownload).toBe(true);
     failDownload();
-    await expect(banner.getByRole('status')).toContainText('Ой, магия споткнулась.');
+    await expect(banner.getByRole('status')).toContainText('Ой, магия споткнулась!');
     await expect(loader).toBeHidden();
     await expect(button).toBeVisible();
     await expect(button).toBeEnabled();

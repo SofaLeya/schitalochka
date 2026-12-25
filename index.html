@@ -579,6 +579,18 @@ html.bigtext{zoom:1.14}
 .dlg .po-inc-fields label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
 .dlg .po-inc-link{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.35}
 .dlg .po-inc-link input{width:auto;margin-top:3px}
+/* Wallet receipt dialog can contain several paychecks. Keep its confirmation
+   visible and scroll only the fields, rather than centering an oversized box. */
+.dlg.wallet-pay-receipt{padding:calc(10px + env(safe-area-inset-top,0px)) 12px calc(10px + env(safe-area-inset-bottom,0px))}
+.dlg.wallet-pay-receipt .box{max-height:calc(100vh - 20px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 20px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));min-height:0;overflow:hidden;padding:14px;gap:10px}
+.dlg.wallet-pay-receipt .msg,.dlg.wallet-pay-receipt .acts{flex:none}
+.dlg.wallet-pay-receipt .msg{max-height:none;overflow:visible}
+.dlg.wallet-pay-receipt .receipt-fields{min-height:0;min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:0 2px 6px}
+.dlg.wallet-pay-receipt .po-inc-fields{margin:0 0 12px;gap:8px}
+.dlg.wallet-pay-receipt .po-inc-fields+.po-inc-fields{border-top:1px solid var(--line);padding-top:12px}
+.dlg.wallet-pay-receipt .po-inc-fields label:is(.po-inc-link,.po-inc-got){display:flex;align-items:center;gap:8px;min-height:32px}
+.dlg.wallet-pay-receipt input[type=checkbox]{flex:none;width:18px;height:18px;padding:0;margin:0}
+.dlg.wallet-pay-receipt .acts button{min-height:44px}
 .dlg .acts{display:flex;justify-content:flex-end;gap:8px}
 .dlg .acts button{padding:11px 16px;border-radius:12px;font-weight:700}
 .dlg .acts .no{color:var(--muted)}
@@ -3214,7 +3226,7 @@ function poIncomeDlg(rows,ym,mode){
       :mode==='link'
         ?'Найдена запись без привязки. Привяжем её к выплате без второго зачисления.'
         :wallet?'Укажи, сколько поступило. Запишем приход, а копилки пока не трогаем.':'Чтобы разложить выплату, сначала отметим фактический приход. Просмотр плана доход не записывает.';
-    var d=document.createElement('div');d.className='dlg po-inc-dlg';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');
+    var d=document.createElement('div');d.className='dlg po-inc-dlg'+(wallet?' wallet-pay-receipt':'');d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');
     var body=rows.map(function(r,i){
       var period=r.sourceYM||ym,expected=incomeBaseExpected(r,period);if(!Number.isFinite(expected))expected=0;
       var cand=payoutIncomeCands(r,period,ym).filter(function(e){return !wallet||!e.iid})[0],acc=payoutIncomeDefaultAcc(r);
@@ -3229,7 +3241,7 @@ function poIncomeDlg(rows,ym,mode){
         '<label>Счёт<select class="pi_acc">'+payoutIncomeAccOpts(cand&&mode!=='held'?accOf(cand):acc,wallet)+'</select></label>'+
         (wallet?'<label class="po-inc-link"><input type="checkbox" class="pi_held"> Сумма уже учтена в балансе (не зачислять повторно)</label>':'')+'</div>';
     }).join('');
-    d.innerHTML='<div class="box"><div class="msg"><b></b><p class="fine"></p></div>'+body+
+    d.innerHTML='<div class="box"><div class="msg"><b></b><p class="fine"></p></div>'+(wallet?'<div class="receipt-fields">'+body+'</div>':body)+
       '<div class="acts"><button type="button" class="no"></button><button type="button" class="yes"></button></div></div>';
     d.querySelector('.msg b').textContent=title;
     d.querySelector('.msg .fine').textContent=intro;

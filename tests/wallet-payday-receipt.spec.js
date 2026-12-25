@@ -42,10 +42,18 @@ test('Пришло в кошельке: фактическая сумма, да�
   await page.getByRole('button',{name:'Доходы',exact:true}).click();
   await expect(page.getByText('Аванс',{exact:true}).first()).toBeVisible();
 });
-test('две выплаты: одна пришла, другая остаётся доступной',async({page})=>{
+for(const width of [320,390])test('две выплаты: одна пришла, другая остаётся доступной '+width+'px',async({page})=>{
   const st=fixture({incomes:[...fixture().incomes,{id:'i2',name:'Вторая выплата',amt:2000,day,scheduled:TODAY,sourceYM:YM,acc:'a2'}]});
-  await open(page,st);
+  await open(page,st,width);
+  await page.setViewportSize({width,height:width===320?600:740});
   await button(page).click();
+  await expect(dlg(page).locator('.yes')).toBeInViewport();
+  await expect(dlg(page).locator('.no')).toBeInViewport();
+  const fields=dlg(page).locator('.receipt-fields');
+  expect(await fields.evaluate(el=>el.scrollHeight>el.clientHeight&&el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+  await fields.evaluate(el=>el.scrollTop=el.scrollHeight);
+  await expect(dlg(page).locator('.pi_amt').last()).toBeInViewport();
+  await expect(dlg(page).locator('.yes')).toBeInViewport();
   const first=dlg(page).locator('.po-inc-fields').filter({hasText:'Аванс'});
   await first.locator('.pi_got').check();
   await first.locator('.pi_amt').fill('750');

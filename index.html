@@ -3780,10 +3780,12 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
     }
     if(track)row.manualItems=[];
     {
-      rules.forEach(function(r){
+      rules.forEach(function(r,ruleIndex){
         if(+r.day!==row.day)return;
-        var ruleGroup=group+'|'+r.id;
-        if(lseen.has(ruleGroup)||poRuleSkipped(r.id,row.ym,row.key,row.day))return;
+        // Draft phase rules have no ID until import. Use array position to reserve
+        // each distinct rule once; only persisted IDs can carry scoped skips.
+        var ruleGroup=group+'|'+ruleIndex;
+        if(lseen.has(ruleGroup)||(r.id!=null&&poRuleSkipped(r.id,row.ym,row.key,row.day)))return;
         lseen.add(ruleGroup);
         var p=plans[r.acc];
         if((p&&row.date>=p.since)||!ruleDateActive(r,row.date)||ruleDone(r,row.ym))return;

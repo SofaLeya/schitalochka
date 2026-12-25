@@ -1106,8 +1106,8 @@ function futureCycles(extra={}){
 const periodsOf=async page=>(await page.evaluate(()=>window.__CG.forecast())).later.periods.filter(p=>!p.bridge);
 for(const width of [320,390])test('после лимита бюджет по полным циклам выплат, без обрезания хвоста '+width,async({page})=>{
   const st=futureCycles();
-  st.incomes.unshift({id:'dec-pay',name:'Декабрьская выплата',amt:118520,day:25,scheduled:futureToday,sourceYM:'2026-12',acc:'main'});
-  st.entries.push({id:'dec-paid',type:'i',cat:'salary',amt:118520,date:futureToday,acc:'main',iid:'dec-pay',payYm:'2026-12',nobal:true});
+  st.incomes.unshift({id:'dec-pay',name:'Декабрьская выплата',amt:120040,day:25,scheduled:futureToday,sourceYM:'2026-12',acc:'main'});
+  st.entries.push({id:'dec-paid',type:'i',cat:'salary',amt:120040,date:futureToday,acc:'main',iid:'dec-pay',payYm:'2026-12',nobal:true});
   await openApp(page,st,{clock:futureToday,width});
   const before=await page.evaluate(()=>window.__CG.snap());
   const f=await page.evaluate(()=>window.__CG.forecast());

@@ -402,22 +402,34 @@ async function findPreviousShell() {
   return null;
 }
 
-const pinnedClients = new Set();
-let fallbackName = '';
+// Persist document-to-shell routing in CacheStorage: a service worker may
+// be suspended while both fallback and recovered documents are still open.
+let fallbackQueue = Promise.resolve();
+function withFallback(fn) {
+  const operation = fallbackQueue.then(fn, fn);
+  fallbackQueue = operation.catch(() => {});
+  return operation;
+}
+
+function validPrevious(name) {
+  return typeof name === 'string' && name !== cacheName &&
+    (name === 'sch-v1' || name.startsWith(cachePrefix));
+}
+
+async function writeFallback(state) {
+  const cache = await caches.open(cacheName);
+  await cache.put(fallbackMarker, new Response(JSON.stringify(state)));
+}
 
 async function keepPreviousShell() {
   shellReady = false;
   const previous = await findPreviousShell();
   if (!previous) throw new Error('No complete previous shell');
-  fallbackName = previous;
-  const cache = await caches.open(cacheName);
-  await cache.put(fallbackMarker, new Response(previous));
+  await writeFallback({ previous, pins: {} });
   return previous;
 }
 
 async function dropPreviousShells() {
-  fallbackName = '';
-  pinnedClients.clear();
   const cache = await caches.open(cacheName);
   await cache.delete(fallbackMarker);
   const old = (await caches.keys()).filter(isOldCache);
@@ -427,17 +439,47 @@ async function dropPreviousShells() {
 async function activeFallback() {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(fallbackMarker);
-  if (!hit) {
-    fallbackName = '';
-    return '';
-  }
-  const previous = (await hit.text()).trim();
-  if (previous && previous !== cacheName) {
-    fallbackName = previous;
-    return fallbackName;
-  }
-  fallbackName = '';
-  return '';
+  if (!hit) return null;
+  const body = (await hit.text()).trim();
+  let state;
+  try { state = JSON.parse(body); }
+  catch (_) { state = { previous: body, pins: {} }; }
+  if (!state || !validPrevious(state.previous)) return null;
+  state.pins = Object.assign(Object.create(null), state.pins || {});
+  return state;
+}
+
+async function routeFallback(event, appEntry) {
+  return withFallback(async () => {
+    const state = await activeFallback();
+    if (!state) return null;
+    // On a navigation the resulting document, not the initiating document,
+    // owns the response. Persist its routing before returning the HTML.
+    const clientId = appEntry ? (event.resultingClientId || event.clientId) : event.clientId;
+    if (appEntry) {
+      let chosen = 'old';
+      try {
+        await ensureReady({ restore: true });
+        chosen = 'new';
+      } catch (_) {}
+      if (event.replacesClientId && event.replacesClientId !== clientId) {
+        delete state.pins[event.replacesClientId];
+      }
+      if (clientId) state.pins[clientId] = chosen;
+      // Do not infer death from a missing clients.matchAll entry: a navigation
+      // may not have committed yet. Keep old pins until replacement is proven.
+      const hasOld = Object.values(state.pins).some(pin => pin === 'old');
+      if (chosen === 'new' && clientId && !hasOld) await dropPreviousShells();
+      else await writeFallback(state);
+      return chosen === 'old' ? state.previous : cacheName;
+    }
+    const chosen = clientId && state.pins[clientId] === 'new' ? 'new' : 'old';
+    if (clientId && !state.pins[clientId]) {
+      state.pins[clientId] = chosen;
+      await writeFallback(state);
+    }
+    return chosen === 'old' ? state.previous : cacheName;
+  });
 }
 
 async function serveFromCache(key, resource) {
@@ -526,32 +568,13 @@ self.addEventListener('fetch', event => {
   if (!resources.has(resource)) return;
   event.respondWith((async () => {
     const file = fileFromResource(resource);
-    const previous = await activeFallback();
-    if (previous) {
-      const clientId = event.clientId || event.resultingClientId;
-      if (appEntry) {
-        // Promote only on navigation. A single asset request must not mix builds
-        // into the already open CURRENT document.
-        try {
-          await ensureReady({ restore: true });
-          if (event.clientId) pinnedClients.delete(event.clientId);
-          if (event.resultingClientId) pinnedClients.delete(event.resultingClientId);
-          if (pinnedClients.size === 0) await dropPreviousShells();
-          return serveNewShell(file, resource);
-        } catch (_) {
-          if (clientId) pinnedClients.add(clientId);
-          const hit = await serveFromCache(previous, resource);
-          if (hit) return hit;
-          return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
-        }
-      }
-      if (!clientId || pinnedClients.has(clientId) || pinnedClients.size === 0) {
-        if (clientId) pinnedClients.add(clientId);
-        const hit = await serveFromCache(previous, resource);
-        if (hit) return hit;
-        return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
-      }
+    const selected = await routeFallback(event, appEntry);
+    if (selected && selected !== cacheName) {
+      const hit = await serveFromCache(selected, resource);
+      if (hit) return hit;
+      return new Response('Offline shell file unavailable', { status: 503, statusText: 'Shell Mismatch' });
     }
+    if (selected === cacheName) return serveNewShell(file, resource);
     if (!shellReady) {
       try {
         await ensureReady({ restore: true });

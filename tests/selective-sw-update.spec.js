@@ -501,6 +501,32 @@ test.describe('выборочное обновление оболочки', () =
       });
       expect(liveHash).toBe(currentUpdateHash);
       await expect(reopened.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+
+      // Recover in a second tab while the old fallback document stays open.
+      // Service worker termination must not forget either document's shell.
+      const recovered = await context.newPage();
+      await recovered.goto(url);
+      await expect(recovered.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+      const recoveredHash = crypto.createHash('sha256')
+        .update(await publishedFile('app-update.js', NEXT, { changeAppUpdate: true })).digest('hex');
+      const readUpdateHash = tab => tab.evaluate(async () => {
+        const response = await fetch('app-update.js');
+        if (!response.ok) throw new Error('Shell asset unavailable');
+        const body = await response.arrayBuffer();
+        return [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))]
+          .map(byte => byte.toString(16).padStart(2, '0')).join('');
+      });
+      expect(await readUpdateHash(reopened)).toBe(currentUpdateHash);
+      expect(await readUpdateHash(recovered)).toBe(recoveredHash);
+      const cdp = await context.newCDPSession(recovered);
+      await cdp.send('ServiceWorker.enable');
+      await cdp.send('ServiceWorker.stopAllWorkers');
+      await cdp.detach();
+      expect(await readUpdateHash(recovered)).toBe(recoveredHash);
+      expect(await readUpdateHash(reopened)).toBe(currentUpdateHash);
+      await expect(reopened.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      await expect(recovered.locator('meta[name=app-build]')).toHaveAttribute('content', NEXT);
+      await recovered.close();
       await reopened.locator('.tabs .plus').click();
       await reopened.locator('#f_amt').fill('1200');
       await reopened.locator('#f_note').fill('Такси');

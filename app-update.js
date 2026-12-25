@@ -293,9 +293,25 @@ const AppUpdate = (() => {
     return true;
   }
 
-  function openUpdatedPage(version, url) {
+  async function openUpdatedPage(version, url, savedRaw) {
     if (keepDraft(version)) return;
-    // Keep the loader and the duplicate-click guard until this page is replaced.
+    // Activation is asynchronous: a sync or another tab may have changed the
+    // profile since the checkpoint. Recheck before the final user navigation.
+    if (!window.schUpdateSnapshotCurrent(savedRaw)) savedRaw = await checkpoint(version);
+    if (keepDraft(version)) return;
+    if (!window.schUpdateSnapshotCurrent(savedRaw)) throw Object.assign(new Error(), { checkpoint: true });
+    // Keep the loader and duplicate-click guard until this page is replaced.
+    // If a race (or another page guard) still asks the user to stay, allow a
+    // fresh explicit attempt instead of spinning forever on the old page.
+    window.addEventListener('beforeunload', event => {
+      if (!event.defaultPrevented) return;
+      setTimeout(() => {
+        if (!state.installing) return;
+        state.installing = false;
+        state.web = { version, error: true, message: 'Обновление отложено. Повтори чуть позже.' };
+        render();
+      }, 500);
+    }, { once: true });
     if (url) location.replace(url.href);
     else location.reload();
   }
@@ -323,7 +339,20 @@ const AppUpdate = (() => {
   }
 
   async function checkpoint(version) {
-    try { await window.schBeforeUpdate(build, version); } catch (_) { throw Object.assign(new Error(), { checkpoint: true }); }
+    const syncDeadline = performance.now() + 30000;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (window.schUpdateSyncPending()) {
+        state.installMessage = 'Жду синхронизацию с Диском…';
+        render();
+        try { await window.schWaitUpdateSync(syncDeadline); }
+        catch (_) { throw Object.assign(new Error(), { syncPending: true }); }
+      }
+      let raw;
+      try { raw = await window.schBeforeUpdate(build, version); }
+      catch (_) { throw Object.assign(new Error(), { checkpoint: true }); }
+      if (window.schUpdateSnapshotCurrent(raw)) return raw;
+    }
+    throw Object.assign(new Error(), { checkpoint: true });
   }
 
   async function installWeb() {
@@ -349,8 +378,8 @@ const AppUpdate = (() => {
           throw new Error('Web build changed');
         }
         if (keepDraft(version)) return;
-        await checkpoint(version);
-        openUpdatedPage(version, url);
+        const savedRaw = await checkpoint(version);
+        await openUpdatedPage(version, url, savedRaw);
         return;
       }
 
@@ -392,7 +421,8 @@ const AppUpdate = (() => {
       }
       if (!isBuild(actual) || actual !== version) throw new Error('Web build changed');
       if (keepDraft(version)) return;
-      await checkpoint(version);
+      clearTimeout(slow);
+      const savedRaw = await checkpoint(version);
       if (keepDraft(version)) return;
       state.installMessage = 'Устанавливаю обновление…';
       render();
@@ -423,10 +453,10 @@ const AppUpdate = (() => {
         worker.postMessage({ type: 'sch-activate', version }, [channel.port2]);
         check();
       });
-      openUpdatedPage(version);
+      await openUpdatedPage(version, undefined, savedRaw);
     } catch (error) {
       state.installing = false;
-      state.web = { version, error: true, message: error?.checkpoint ? 'Не удалось сохранить копию. Обновление отложено. Повтори или сохрани файл в настройках копий.' : installError };
+      state.web = { version, error: true, message: error?.syncPending ? 'Диск ещё синхронизируется. Повтори обновление чуть позже.' : error?.checkpoint ? 'Не удалось сохранить копию. Обновление отложено. Повтори или сохрани файл в настройках копий.' : installError };
       render();
     } finally {
       clearTimeout(slow);

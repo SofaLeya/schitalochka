@@ -5591,8 +5591,12 @@ function cashGapCompactHtml(f){
     line('Не хватит '+cashGapMoney(f.firstNeed||f.need)+' · '+dlabel(f.gapDate),true);
     if(f.hard)line('Даже без трат: −'+cashGapMoney(f.hard.deficit)+' · '+dlabel(f.hard.date),true);
   }
-  else if(!f.temp)line((f.uncertain&&f.uncertain.length?'По учтённым деньгам хватит до ':'Хватит до ')+dlabel(w.end));
-  if(f.temp)line('Лимит '+cashGapMoney(f.temp.v)+'/день до '+dlabel(f.temp.until)+(!f.gap&&!f.scopeFx&&f.scopeEnd===f.temp.until?' · в расчёте':''),false);
+  else if(!f.temp)line(f.uncertain&&f.uncertain.length?'Прогноз до '+dlabel(w.end)+' без неподтверждённых доходов':f.ordinary>0?'Хватит до '+dlabel(w.end):'Дневной план: '+cashGapMoney(0)+'/день');
+  if(f.temp){
+    var incomplete=f.later&&(f.later.fxGap||(f.later.periods||[]).some(function(p){return p.unknown||p.rate===0}));
+    var enough=!f.gap&&!f.scopeFx&&!incomplete&&!(f.uncertain&&f.uncertain.length)&&f.scopeEnd===f.temp.until&&+f.temp.v>0;
+    line(enough?'Хватит до '+dlabel(f.temp.until)+' · '+cashGapMoney(f.temp.v)+'/день':'Лимит '+cashGapMoney(f.temp.v)+'/день до '+dlabel(f.temp.until),false);
+  }
   else if(f.rec&&!f.scopeFx)line('Можно снизить до '+cashGapMoney(f.rec.limit)+'/день до '+dlabel(f.rec.until),false);
   if(f.temp&&f.scopeEnd<f.temp.until)line('Прогноз только до '+dlabel(f.scopeEnd),true);
   if(f.uncertain&&f.uncertain.length)line('Уточни поступления ('+f.uncertain.length+')',true);
@@ -5602,7 +5606,7 @@ function cashGapCompactHtml(f){
     else if(l.gap)line('После срока: не хватит '+cashGapMoney(l.firstNeed||l.need)+' · '+dlabel(l.gapDate),true);
     if(known.length){
       var low=known.reduce(function(a,b){return b.rate<a.rate?b:a});
-      line('После срока: '+(known.length>1&&low.rate>0?'от ':'')+cashGapMoney(low.rate)+'/день'+(low.rate===0?' · на жизнь не остаётся':'')+' · '+dlabel(low.visibleFrom),low.rate<+f.temp.v||low.rate===0);
+      line('После срока: '+(known.length>1&&low.rate>0?'от ':'')+cashGapMoney(low.rate)+'/день'+(low.rate===0?' · на жизнь не остаётся':'')+' · с '+dlabel(low.visibleFrom),low.rate<+f.temp.v||low.rate===0);
     }
     if(ps.some(function(p){return p.unknown}))line('После срока: нет даты следующей выплаты',true);
   }

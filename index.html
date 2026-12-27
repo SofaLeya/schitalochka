@@ -7674,7 +7674,8 @@ function nameAsk(){if(S.demo||S.unameAsked||uName()||!(S.onb||S.setup)||realCoun
 function monsterCard(me,net,dnum){
   if(S.nopet)return '';
   var PD=petDay(),hr=new Date().getHours(),pinf=planInfo(),lim=pinf.v,td=S.entries.filter(function(x){return x.date===PD}),tdl=life(td),tn=Math.max(0,lifeNet(td)),mood,msg;
-  var avg=net/dnum;
+  /* Траты дня сравниваем с лимитом этой даты, среднее за месяц — с обычным планом. */
+  var dl=dayLimitAt(PD),tempDay=homeTempLimitAt(PD)!==null,hasDayPlan=dl>0||tempDay,aboveDay=hasDayPlan&&tn>dl,avg=net/dnum;
   var ns=(S.noSpend||[]).indexOf(PD)>=0,nsBtn='',ymA=PD.slice(0,7).split('-'),nd=dim(+ymA[0],+ymA[1]-1),left=nd-dnum,r=lim?avg/lim:0,over=avg-lim,envOk=monthPlanStatus(PD.slice(0,7)).complete,rest=envOk?monthEnvelope(PD.slice(0,7))-net:null,perLeft=left>0&&rest!=null?rest/left:0;
   function pk(arr){return arr[hsh(PD+mood+petKind())%arr.length]}
   function tail(){return left>0&&rest!=null?(rest>0&&perLeft>=lim*0.3?' Дальше - до '+money(perLeft)+' в день.':' До конца месяца - только нужное.'):''}
@@ -7688,14 +7689,20 @@ function monsterCard(me,net,dnum){
     if(payday.pending&&(payday.direct||!S.simple))nsBtn='<button type="button" class="btn sm" style="align-self:flex-start" data-a="walletMarkPay">'+(payday.direct?'Пришло':'В Доходы')+'</button>';
     if(pp)nsBtn='<div class="btns pay-actions" style="align-self:flex-start"><button type="button" class="btn sm" data-a="payPut">Отложить</button><button type="button" class="btn sm ghost" data-a="payLater">Пропустить</button></div>';
   }
+  else if(aboveDay){
+    mood=dl>0&&tn<=dl*1.5?'think':'worried';
+    msg='Сегодня '+money(tn)+' из '+money(dl)+'. На '+money(tn-dl)+' выше дневного плана.';
+    if(lim&&r>1)msg+=' В среднем за месяц тоже выше плана.';
+    if(lim&&r>1.3)mood='sad';
+  }
   else if(!ns&&tn<=0&&hr>=15&&S.entries.some(function(x){return !x.demo})){
     if(hr<20){mood='joy';msg=pk(['День перевалил за середину, а сегодня ни рубля не потрачено - так держать!','Ни одной траты за день, и вечер уже близко. Горжусь!','День пока без трат - мне нравится. Дотянем до вечера?'])}
     else{mood='joy';msg=pk(['Целый день без трат - отличный результат! Завтра утром можно забрать за это звёзды.','Сегодня ни рубля. Вот это выдержка! Завтра утром заберёшь звёзды.','Ни одной траты за день! Горжусь тобой. Звёзды за этот день можно будет забрать завтра.']);msg=withName(msg,'ns')}
     nsBtn=hr>=21?'<button class="btn sm" style="align-self:flex-start" data-a="noSpend">Сегодня без трат ⭐</button>':''
   }
-  else if(!ns&&tn>0&&hr<20&&(lim||(dnum>=3&&net>0))&&tn<=(lim||avg)*0.4){mood='joy';msg=hr<15?pk(['К обеду потрачено всего '+money(tn)+' - отлично держишься!','Пока всего '+money(tn)+' за день. Так держать!','День идёт спокойно: трат всего на '+money(tn)+'. Молодец!']):pk(['Вечер близко, а потрачено всего '+money(tn)+' - красота!','Сегодня только '+money(tn)+', и день уже клонится к вечеру. Так держать!','Всего '+money(tn)+' за день. Горжусь, держись дальше!'])}
+  else if(!ns&&tn>0&&hr<20&&(hasDayPlan?tn<=dl*0.4:(dnum>=3&&net>0&&tn<=avg*0.4))){mood='joy';msg=hr<15?pk(['К обеду потрачено всего '+money(tn)+' - отлично держишься!','Пока всего '+money(tn)+' за день. Так держать!','День идёт спокойно: трат всего на '+money(tn)+'. Молодец!']):pk(['Вечер близко, а потрачено всего '+money(tn)+' - красота!','Сегодня только '+money(tn)+', и день уже клонится к вечеру. Так держать!','Всего '+money(tn)+' за день. Горжусь, держись дальше!'])}
   else if(!td.length&&!ns&&hr<22&&S.entries.some(function(x){return !x.demo})){
-    var Y=iso(addDays(parse(PD),-1)),yd=dayNet(Y),yns=(S.noSpend||[]).indexOf(Y)>=0,yLim=dayLimitAt(Y),yKnown=dayLimitKnown(Y),today=lim?(r>1&&left>0&&rest!=null&&rest>0?Math.min(lim,perLeft):lim):0,tday=today>0?' Сегодня можно до '+money(today)+'.':'';
+    var Y=iso(addDays(parse(PD),-1)),yd=dayNet(Y),yns=(S.noSpend||[]).indexOf(Y)>=0,yLim=dayLimitAt(Y),yKnown=dayLimitKnown(Y),today=hasDayPlan?(r>1&&left>0&&rest!=null&&rest>0?Math.min(dl,perLeft):dl):null,tday=today!=null?' Сегодня можно до '+money(today)+'.':'';
     var gm=pk(hr<5?['Доброй ночи!','Привет!']:hr<12?['Доброе утро!','С добрым утром!','Привет!']:hr>=12&&hr<17?['Добрый день!','Привет!']:['Добрый вечер!','Привет!']);
     if(uName()&&!(hsh(PD+'gm')%2))gm=gm.replace(/!$/,', '+uName()+'!');
     if(!yd.n&&yns){mood='joy';msg=gm+' Вчера - без трат. Отличный старт!'+tday}
@@ -7712,15 +7719,16 @@ function monsterCard(me,net,dnum){
   else if(!td.length&&!ns&&!S.entries.some(function(x){return !x.demo})){mood='joy';msg=pk(['Привет, я '+petName()+'! Жду первую трату: нажми "+" внизу.','Я '+petName()+', будем знакомы! Начнём с первой записи - кнопка "+" внизу.'])}
   else if(!td.length&&!ns){mood='think';msg=pk(['Как прошёл день? Запиши траты или отметь, что их не было.','Жду записи за сегодня. Если трат не было - отметь.','Пока пусто. Если что-то тратили - внеси, а если нет - отметь день без трат.']);nsBtn=hr>=21?'<button class="btn sm" style="align-self:flex-start" data-a="noSpend">Сегодня без трат ⭐</button>':''}
   else if(!td.length&&ns){mood='joy';msg=pk(['День без трат - красота!','Ни рубля за день? Горжусь!','День без трат! Так держать.']);nsBtn='<button class="fine" style="align-self:flex-start;text-decoration:underline" data-a="noSpendUndo">отменить «без трат»</button>'}
-  else if(!lim){mood='happy';msg=pk(['Спасибо за запись! Сегодня '+money(tn)+'.','Запись есть! Сегодня '+money(tn)+'.'])}
+  else if(!lim&&!tempDay){mood='happy';msg=pk(['Спасибо за запись! Сегодня '+money(tn)+'.','Запись есть! Сегодня '+money(tn)+'.'])}
   else if(net<=0){mood='joy';msg=dnum<=3?'Новый месяц, трат пока нет. Хорошее начало!':'В этом месяце трат пока нет - красота!'}
   else if(dnum<=3&&r>1){mood='think';msg='Месяц только начался: в среднем '+money(avg)+' в день. Посмотрим, как пойдёт.'}
   else if(r>1.3){mood='sad';msg=pk(['Заметно выше плана: '+money(avg)+' в день.','Сильно выбиваемся: '+money(avg)+' в день вместо '+money(lim)+'.'])+tail()}
   else if(r>1.1){mood='worried';msg=pk(['Выше плана на '+money(over)+' в день.','Немного выбиваемся из плана. Завтра можно полегче.'])+tail()}
   else if(r>1){mood='think';msg=pk(['Хм, в среднем чуть выше плана. Что-то разовое?','Чуть-чуть выше плана: +'+money(over)+' в день. Пока не страшно.','Почти в плане, совсем немного сверху. Присмотримся?'])}
-  else if(tn>lim&&tn<=lim*1.15){mood='calm';msg=pk(['Сегодня совсем немного сверху, не страшно. За месяц всё ок 👌','Совсем немного сверху, ничего страшного. За месяц ты в плане.'])}
-  else if(tn>lim&&tn<=lim*1.5){mood='think';msg=pk(['Сегодня побольше вышло, но в среднем за месяц ты в плане. Завтра можно полегче.','Дороговатый день, но месяц пока в плане 👌'])}
-  else if(tn>lim){mood='think';msg=pk(['Сегодня крупный день. Что-то разовое? В среднем за месяц пока в плане.','Сегодня заметно больше плана - что-то крупное? Месяц пока держится.'])}
+  else if(tempDay&&tn>0){
+    mood=tn<=dl*0.7?'happy':'calm';
+    msg='Сегодня '+money(tn)+' из '+money(dl)+'.';
+  }
   else if(tn<=0){mood='happy';msg='Записи есть, а трат за сегодня нет - отлично!'}
   else if(r<=0.8){mood='joy';msg=pk(['Отлично идёшь, запас по плану есть!','Хороший запас! Так держать.','Экономишь как профи!','Месяц идёт лучше плана - красота.'])}
   else if(tn<=lim*0.7){mood='happy';msg=pk(['Спасибо за запись! Сегодня '+money(tn)+' из '+money(lim)+'.','Всё в плане: сегодня '+money(tn)+' из '+money(lim)+'.'])}
@@ -7733,6 +7741,8 @@ function monsterCard(me,net,dnum){
   if(!pp&&S.entries.some(function(x){return !x.demo})){var Yb=iso(addDays(parse(PD),-1));
     if(!dayNet(Yb).n&&(S.noSpend||[]).indexOf(Yb)<0&&S.entries.some(function(x){return !x.demo&&x.date<Yb}))nsBtn+='<button class="btn sm" style="align-self:flex-start" data-a="noSpendY">Вчера без трат: забрать ⭐</button>'}
   var sb=splitBub(),na=payday||sb?'':nameAsk(),tb=pp||sb||na?null:(yearTip(PD)||weekTip(PD,hr)||monTip(PD,td,hr));if(tb&&!payday)mood=tb.mood;
+  /* У события остаются его текст и кнопки, но перерасход не сопровождаем улыбкой. */
+  if(aboveDay&&hr>=7&&(mood==='joy'||mood==='happy'||mood==='calm'))mood='think';
   var message='<div class="bub">'+esc(msg)+'</div>',extra=sb||(tb&&tb.html);
   var bubble=payday?message+(extra||''):na||extra||message;
   return '<div class="monster-panel"><div class="card monster'+(petSize()==='l'?' big':'')+(petBgOn()&&petBgOp()>0?' hasbg'+(MAGIC_BGS.indexOf(petBgMode())>=0?' magic-bg':''):'')+'">'+stage(mood,hr,lim?g2().L:(+S.g2L||1),pp?'pay':(mood==='sad'&&lim&&r>1.3?'shrug':''))+'<div class="mt"><b class="pet-heading"><span class="pet-name">'+esc(petName())+'</span><button class="fine"'+petPickAttrs('app')+' style="text-decoration:underline"><span>Сменить</span></button></b>'+bubble+nsBtn+'</div></div>'+progCard()+'</div>'+planAsk();

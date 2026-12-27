@@ -536,3 +536,31 @@ for(const width of [320,390]){
     await expect(page.locator('.plan-bills')).toContainText('Интернет');
   });
 }
+
+test.describe('Сенсорный план без навязчивых рамок',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:740}});
+  test('аккордеон и переход к платежу мягко подсвечиваются без контура',async({page})=>{
+    await open(page);
+    await run(page,()=>{S.recur=[{id:'weekly',name:'Тренировка',amt:500,cat:'other',repeat:{unit:'day',n:7,first:'2026-12-05',from:'2026-12-05'},from:'2026-12',day:5}];});
+    await plan(page);
+    const toggle=page.locator('[data-a=cashGapToggle]');
+    await expect(toggle).toHaveAttribute('aria-expanded','false');
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute('aria-expanded','true');
+    await expect(toggle).toHaveCSS('outline-style','none');
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute('aria-expanded','false');
+    await page.getByRole('button',{name:/5 декабря · Тренировка/}).tap();
+    const target=page.locator('.plan-bills article[data-plan-date="2026-12-05"]');
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+    await expect(target).toHaveCSS('outline-style','none');
+    expect(await target.evaluate(el=>getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+    await expect(target.getByRole('button',{name:'Оплачено',exact:true})).toBeVisible();
+    // External keyboard navigation (if used) still indicates the active control.
+    await page.keyboard.press('Tab');
+    await expect(page.locator('html')).not.toHaveClass(/touch-input/);
+    await expect(page.locator(':focus-visible')).toHaveCSS('outline-style','solid');
+    expect(await run(page,()=>S.entries)).toEqual([]);
+  });
+});

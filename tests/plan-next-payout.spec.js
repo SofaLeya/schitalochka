@@ -564,3 +564,16 @@ test.describe('Сенсорный план без навязчивых рамо�
     expect(await run(page,()=>S.entries)).toEqual([]);
   });
 });
+
+test('Дневной бюджет: заголовок «План на» использует правильный падеж во всех месяцах',async({page})=>{
+  await open(page);
+  await run(page,()=>{S.incomes.forEach(r=>delete r.scheduled)});
+  await plan(page);
+  await openMore(page);
+  await page.getByRole('button',{name:'Дневной бюджет',exact:true}).click();
+  const names=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+  for(const [i,name] of names.entries()){
+    await page.evaluate(date=>potTest('()=>{T='+JSON.stringify(date)+';render()}'),'2026-'+String(i+1).padStart(2,'0')+'-01');
+    await expect(page.getByRole('heading',{name:'План на '+name,exact:true})).toBeVisible();
+  }
+});

@@ -494,7 +494,7 @@ test('в расчёте по цели недобранная сумма треб
   await page.getByRole('button',{name:/Пусть приложение рассчитает/}).click();
   await page.getByLabel(/Сколько за месяц, всего со всех выплат/).fill('50000');
   await page.getByRole('button',{name:/Как разложится|Посмотреть раскладку/}).click();
-  await expect(page.getByText(/Не хватит 6.000.*до конца/)).toBeVisible();
+  await expect(page.getByText(/Не хватит 6.000.*до конца декабря/)).toBeVisible();
   expect(await run(page,()=>potPlan('b'))).toBe(null);
   await page.getByRole('button',{name:'Поправить суммы',exact:true}).click();
   await expect(page.locator('#pot_amt')).toHaveValue('50000');

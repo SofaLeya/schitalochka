@@ -416,7 +416,7 @@ test('Сменить отдаёт кадр индикатору, защищае�
   await expect(dialog.getByRole('heading', { name: 'Оформление' })).toBeVisible();
 });
 
-test('Сменить, навигация и кнопки окна используют акцент темы, клавиатура видит фокус', async ({ page }) => {
+test('Сменить, навигация и кнопки окна дают мягкий отклик без рамки, Tab видит фокус', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await seed(page, () => {
     S.seenVer = APP_VER;
@@ -434,13 +434,8 @@ test('Сменить, навигация и кнопки окна использ
     await button.hover();
     await page.mouse.down();
     const press = await button.evaluate(el => {
-      const probe = document.createElement('i');
-      probe.style.color = 'color-mix(in srgb,var(--accent) 55%,var(--ink))';
-      el.appendChild(probe);
-      const accent = getComputedStyle(probe).color;
-      probe.remove();
       const style = getComputedStyle(el);
-      return el.matches(':active') && style.outlineColor === accent && style.outlineOffset === '-2px';
+      return el.matches(':active') && style.filter === 'brightness(0.92)' && style.outlineStyle === 'none';
     });
     expect(press).toBe(true);
     await page.mouse.move(0, 0);
@@ -458,9 +453,11 @@ test('Сменить, навигация и кнопки окна использ
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });
   await expect(pick).toHaveClass(/touch-pressed/);
-  await expect(pick).toHaveCSS('outline-offset', '-2px');
+  await expect(pick).toHaveCSS('filter', 'brightness(0.92)');
+  await expect(pick).toHaveCSS('outline-style', 'none');
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   await expect(pick).not.toHaveClass(/touch-pressed/);
+  await expect(pick).toHaveCSS('filter', 'none');
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await pick.focus();
   await page.keyboard.press('Shift+Tab');

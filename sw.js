@@ -395,11 +395,20 @@ function hexHash(value) {
 function requiredShellFiles(includeVupsen) {
   return includeVupsen ? files : files.filter(file => file !== 'assets/vupsen.js');
 }
+async function cachedShellRequiresVupsen(cache) {
+  const hit = await cache.match(entry);
+  if (!hit) return true;
+  try {
+    return /(?:src|href)=["']assets\/vupsen\.js["']/.test(await hit.clone().text());
+  } catch (_) {
+    return true;
+  }
+}
 async function cacheHasAllFiles(key) {
   const cache = await caches.open(key);
   if (!await cache.match(entry)) return false;
   const expectedBuild = cacheBuildOf(key);
-  const hasVupsen = !!(await cache.match(new URL('assets/vupsen.js', scope)));
+  const includeVupsen = await cachedShellRequiresVupsen(cache);
   const manifestHit = await cache.match(new URL('shell-manifest.json', scope));
   if (manifestHit) {
     let manifest;
@@ -410,7 +419,6 @@ async function cacheHasAllFiles(key) {
     if (!manifest.files || typeof manifest.files !== 'object' || Array.isArray(manifest.files)) return false;
     const names = Object.keys(manifest.files);
     if (!names.length) return false;
-    const includeVupsen = hasVupsen || names.includes('assets/vupsen.js');
     const required = requiredShellFiles(includeVupsen);
     for (const file of required) {
       if (!hexHash(manifest.files[file])) return false;
@@ -421,8 +429,8 @@ async function cacheHasAllFiles(key) {
     }
     return true;
   }
-  // Старый SW без манифеста: полный набор той сборки, без требования нового файла.
-  const required = requiredShellFiles(hasVupsen);
+  // Без манифеста обязательность vupsen.js задаёт сохранённый index.html, а не наличие файла.
+  const required = requiredShellFiles(includeVupsen);
   for (const file of required) {
     if (!await cache.match(new URL(file, scope))) return false;
   }

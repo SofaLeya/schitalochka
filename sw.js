@@ -4,7 +4,7 @@ const entry = new URL('index.html', scope);
 const cachePrefix = `schitalochka-shell:${scope.pathname}:`;
 const cacheName = cachePrefix + BUILD;
 const files = [
-  'index.html', 'app-update.js', 'tgbk.js', 'manifest.webmanifest', 'privacy.html',
+  'index.html', 'app-update.js', 'tgbk.js', 'assets/vupsen.js', 'manifest.webmanifest', 'privacy.html',
   'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png',
   'pdf.min.js', 'pdf.worker.min.js', 'xlsx.full.min.js',
   'assets/prediction/CormorantGaramond.woff', 'assets/prediction/usual.png', 'assets/prediction/large.png',
@@ -386,9 +386,52 @@ async function ensureReady({ restore }) {
   return (await caches.keys()).filter(isOldCache);
 }
 
+function cacheBuildOf(key) {
+  return key.startsWith(cachePrefix) ? key.slice(cachePrefix.length) : '';
+}
+function hexHash(value) {
+  return /^[0-9a-f]{64}$/.test(value || '');
+}
+function requiredShellFiles(includeVupsen) {
+  return includeVupsen ? files : files.filter(file => file !== 'assets/vupsen.js');
+}
+async function cachedShellRequiresVupsen(cache) {
+  const hit = await cache.match(entry);
+  if (!hit) return true;
+  try {
+    return /(?:src|href)=["']assets\/vupsen\.js["']/.test(await hit.clone().text());
+  } catch (_) {
+    return true;
+  }
+}
 async function cacheHasAllFiles(key) {
   const cache = await caches.open(key);
-  for (const file of files) {
+  if (!await cache.match(entry)) return false;
+  const expectedBuild = cacheBuildOf(key);
+  const includeVupsen = await cachedShellRequiresVupsen(cache);
+  const manifestHit = await cache.match(new URL('shell-manifest.json', scope));
+  if (manifestHit) {
+    let manifest;
+    try { manifest = await manifestHit.clone().json(); }
+    catch (_) { return false; }
+    if (!manifest || typeof manifest !== 'object') return false;
+    if (!expectedBuild || manifest.build !== expectedBuild) return false;
+    if (!manifest.files || typeof manifest.files !== 'object' || Array.isArray(manifest.files)) return false;
+    const names = Object.keys(manifest.files);
+    if (!names.length) return false;
+    const required = requiredShellFiles(includeVupsen);
+    for (const file of required) {
+      if (!hexHash(manifest.files[file])) return false;
+      if (!await cache.match(new URL(file, scope))) return false;
+    }
+    for (const file of names) {
+      if (!hexHash(manifest.files[file])) return false;
+    }
+    return true;
+  }
+  // Без манифеста обязательность vupsen.js задаёт сохранённый index.html, а не наличие файла.
+  const required = requiredShellFiles(includeVupsen);
+  for (const file of required) {
     if (!await cache.match(new URL(file, scope))) return false;
   }
   return true;

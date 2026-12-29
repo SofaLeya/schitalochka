@@ -1796,6 +1796,7 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 <script src="app-update.js"></script>
 <script src="assets/glossy/wardrobe/wardrobe.js"></script>
 <script src="assets/glossy/wardrobe/early-clothes.js"></script>
+<script src="assets/vupsen.js"></script>
 <script>
 /* Страховка: если основной код упал при запуске - вместо пустого экрана показываем выход: скачать данные и перезапустить */
 (function(){window.__schOk=false;var shown=false;
@@ -6251,7 +6252,8 @@ function planInfo1(){
   return {v:0,src:'none'};
 }
 var PLANSRC={self:'по сумме «Сам себе зарплата»',irreg:'по осторожному доходу (самый скромный месяц из трёх)',full:'по вкладке «План»',manual:'твоя сумма',calc:'по твоему расчёту',income:'по доходам и платежам',none:'не задан'};
-function dayLimit(){if(cashGapExpireTemp())try{saveLocal()}catch(e){}if(cashGapTempActive())return Math.max(0,+S.dayLimitTemp.v||0);return planInfo().v}
+function dayLimitNow(){if(cashGapTempActive())return Math.max(0,+S.dayLimitTemp.v||0);return planInfo().v}
+function dayLimit(){if(cashGapExpireTemp())try{saveLocal()}catch(e){}return dayLimitNow()}
 /* Дневной лимит на дату: только снимок истории или текущий план для сегодня/будущего. Без подстановки задним числом. */
 function dayLimitKnown(d){
   if(!(d<T))return true;
@@ -6518,8 +6520,8 @@ function homeTodayLeft(pd,spent){
   spent=Math.max(0,+spent||0);
   var temp=homeTempLimitAt(T);
   if(temp!==null)return Math.max(0,Math.min(balance(),Math.min(temp,pd?pd.val:temp)-spent));
-  if(pd){var cap=pd.waitingToday?pd.val:(dayLimit()>0?Math.min(dayLimit(),pd.val):pd.val);return Math.max(0,Math.min(balance(),cap-spent))}
-  var lim=dayLimit();return lim>0?Math.max(0,Math.min(balance(),lim-spent)):null;
+  if(pd){var cap=pd.waitingToday?pd.val:(dayLimitNow()>0?Math.min(dayLimitNow(),pd.val):pd.val);return Math.max(0,Math.min(balance(),cap-spent))}
+  var lim=dayLimitNow();return lim>0?Math.max(0,Math.min(balance(),lim-spent)):null;
 }
 function homeTomorrowBudget(pd){
   var tomorrow=iso(addDays(parse(T),1)),temp=homeTempLimitAt(tomorrow),bal=balance();
@@ -6537,6 +6539,24 @@ function homeTomorrowBudget(pd){
   var tsp=Math.max(0,cashPlanSpent(T,T)),freeRest=pd.val*pd.days-tsp;
   var available=Math.min(bal,freeRest/daysLeft);
   return Math.max(0,temp!==null?Math.min(available,temp):available);
+}
+function vupsenFinanceRead(){
+  if(typeof loadCorrupt!=='undefined'&&loadCorrupt)return {ok:false,reason:'corrupt'};
+  if(!S)return {ok:false,reason:'no-data'};
+  var pi=planInfo(),pd=S.simple?null:perDay(),spent=Math.max(0,dayNet(T).v);
+  var stored=S.dayLimitTemp||null,tempOn=cashGapTempActive();
+  var expired=!!(stored&&stored.until&&T>stored.until);
+  var live=(activeAccounts()||[]).filter(isLive).map(function(a){return {id:a.id,name:a.name||'',type:a.type,bal:accBal(a)}});
+  return {
+    ok:true,today:T,simple:!!S.simple,fxGap:!!(pi.fxGap||(pi.c&&pi.c.fxGap)||(pd&&pd.fxGap)),
+    planSrc:pi.src,planSrcLabel:PLANSRC[pi.src]||pi.src,ordinary:pi.v,limit:dayLimitNow(),
+    cycle:pi.cycle?{v:pi.cycle.v,days:pi.cycle.days,next:pi.cycle.next,start:pi.cycle.start}:null,
+    temp:tempOn?{v:Math.max(0,+stored.v||0),until:stored.until,from:stored.from||T,ordinary:stored.ordinary}:null,
+    tempExpired:expired?{v:Math.max(0,+stored.v||0),until:stored.until}:null,
+    spent:spent,left:homeTodayLeft(pd,spent),balance:balance(),
+    pd:pd?{val:pd.val,days:pd.days,nextIn:pd.nextIn,waitingToday:!!pd.waitingToday,fxGap:!!pd.fxGap}:null,
+    accounts:live
+  };
 }
 function planDefaults(){var c=S.planCalc||{};
   if(!S.simple&&(S.incomes||[]).length){var fp=fullPlan();return {inc:c.inc!=null?c.inc:(fp.inc||''),fixed:c.fixed!=null?c.fixed:(fp.fixed||''),save:c.save!=null?c.save:(fp.save||''),irr:c.irr!=null?c.irr:(fp.irr||'')} }
@@ -16706,6 +16726,7 @@ bigApply();render();try{onbMaybe()}catch(e){}try{rtFetch()}catch(e){}try{remSync
     if(focus&&q!=='i'){setTimeout(function(){var a=document.getElementById('f_amt');if(!a)return;a.focus();try{a.select()}catch(e){}try{if(a.showPicker)a.showPicker()}catch(e){}},120)}
     return}})();
 document.addEventListener('sch-update-draft',function(){toast('Сначала сохрани или закрой открытую форму.',true)});
+try{window.VupsenHost={read:vupsenFinanceRead,money:money,dateLabel:dlabel};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
 })();
 /* Новая версия на сайте: проверка и установка доступны в настройках. */
 window.__schOk=true;

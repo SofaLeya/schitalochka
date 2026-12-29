@@ -330,3 +330,23 @@ test('по плану: перенос только освобождённой с
   await expect(input(page,'rB')).toHaveValue('500');expect(await read(page)).toMatchObject({sum:500,life:500,short:0});
   await commit(page);const s=await raw(page);expect(transfers(s)).toEqual([expect.objectContaining({rule:'rB',amt:500})]);expect(s.carry).toEqual([]);
 });
+
+for(const width of [320,390])for(const theme of ['light','dark'])test('заметная кнопка в другие копилки '+width+' '+theme,async({page},testInfo)=>{
+  await page.emulateMedia({colorScheme:theme});await open(page,fixture(),width);
+  const occ=await currentKey(page);await launch(page,occ);
+  const choice=page.getByRole('button',{name:'В другие копилки · Копилка А',exact:true});await expect(choice).toHaveCount(0);
+  await skip(page,'Копилка А').click();await expect(choice).toBeVisible();
+  const g=await choice.evaluate(b=>{
+    const st=getComputedStyle(b),box=b.getBoundingClientRect(),row=b.closest('.po-row').getBoundingClientRect();
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});canvas.width=canvas.height=1;
+    const rgb=c=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=c;ctx.fillRect(0,0,1,1);return Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3)};
+    const lum=c=>rgb(c).reduce((a,v,i)=>{v/=255;return a+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4)},0);
+    const l=lum(st.color),bg=lum(st.backgroundColor);
+    return {h:box.height,w:box.width,rowW:row.width,border:st.borderTopStyle,background:st.backgroundColor,weight:st.fontWeight,font:parseFloat(st.fontSize),contrast:(Math.max(l,bg)+.05)/(Math.min(l,bg)+.05)};
+  });
+  expect(g.h).toBeGreaterThanOrEqual(44);expect(g.w).toBeGreaterThan(g.rowW*.7);expect(g.border).toBe('solid');expect(g.background).not.toBe('rgba(0, 0, 0, 0)');expect(g.weight).toBe('600');expect(g.font).toBeGreaterThanOrEqual(13);expect(g.contrast).toBeGreaterThanOrEqual(4.5);
+  expect(await page.locator('#ov .sheet').evaluate(s=>s.scrollWidth<=s.clientWidth+1)).toBeTruthy();
+  await choice.scrollIntoViewIfNeeded();await page.screenshot({path:testInfo.outputPath('choice.png')});
+  await choice.click();await expect(page.getByRole('button',{name:'Оставить на жизнь · Копилка А',exact:true})).toBeVisible();expect(await read(page)).toMatchObject({life:0,short:0});
+  await restore(page,'Копилка А').click();await expect(choice).toHaveCount(0);
+});

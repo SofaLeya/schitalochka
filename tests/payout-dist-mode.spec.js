@@ -107,6 +107,9 @@ test('факт < = > обязательств; ручное уменьшение
     __schPayoutDist.open(5, '2026-12', false, occ);
     __schPayoutDist.mode('part');
     out.lt = __schPayoutDist.totals();
+    out.ltShort = poTotals().short;
+    out.ltLabel = document.getElementById('po_ct').textContent;
+    out.expectedIncome = document.querySelector('.po-income strong').textContent;
     closeSheet();
     S.entries = [{id: 'got', type: 'i', iid: 'job', date: '2026-12-04', amt: 1987, acc: 'main', cat: 'salary', payYm: '2026-12'}];
     __schPayoutDist.open(5, '2026-12', false, occ);
@@ -132,6 +135,9 @@ test('факт < = > обязательств; ручное уменьшение
   expect(r.lt.base).toBe(1987);
   expect(r.lt.inc).toBe(1500);
   expect(r.lt.shortVisible).toBe(true);
+  expect(r.ltShort).toBe(487);
+  expect(r.expectedIncome.replace(/\s/g, ' ')).toBe('2 736 ₽');
+  expect(r.ltLabel.replace(/\s/g, ' ')).toBe('На копилки не хватает 487 ₽.');
   expect(r.eq.life).toBe(0);
   expect(r.eq.shortVisible).toBe(false);
   expect(r.manual.life).toBe(759);

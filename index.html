@@ -167,8 +167,10 @@ h1,h2,h3,p{margin:0}
 .payout-sheet .po-skip-btn:disabled{opacity:.55;cursor:default}
 .payout-sheet .po-skipped .po-skip-btn:not(:disabled){color:var(--accent)}
 .payout-sheet .po-skip-btn[hidden]{display:none}
-.payout-sheet .po-skip-choice{grid-column:2/-1;justify-self:start;min-height:44px;padding:0 2px;color:var(--accent);text-align:left}
-.payout-sheet .po-skip-choice[hidden]{display:none}
+.payout-sheet .po-skipped .po-skip-choice:not(:disabled){grid-column:2/-1;justify-self:stretch;display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;margin:0 0 7px;padding:7px 10px;border:1px solid var(--accent);border-radius:11px;background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--ink);font-size:13px;font-weight:600;line-height:1.25;text-decoration:none;text-align:center}
+.payout-sheet .po-skip-choice:not([hidden])::before{content:"⇄";color:var(--accent);font-size:19px;line-height:1}
+.payout-sheet .po-skipped .po-skip-choice[data-v="life"]:not(:disabled){background:color-mix(in srgb,var(--accent) 6%,var(--surface));border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+.payout-sheet .po-skipped .po-skip-choice[hidden]{display:none!important}
 .payout-sheet .po-skipped .po_in{opacity:.7}
 .payout-sheet .po-done{opacity:.55}
 .po_in{width:100%;height:44px;padding:4px 6px;text-align:right;background:var(--surface);border:1px solid var(--line);border-radius:12px;color:inherit;font-weight:700}
@@ -4373,7 +4375,7 @@ window.poUpd=function(){
   cl.hidden=!t.shortVisible;
   ct.textContent='На копилки не хватает '+money(t.short)+'.';
   document.querySelectorAll('[data-a="poToggleSkip"]').forEach(function(b){var e=b.closest('.po-row').querySelector('.po_in');b.hidden=!!e.dataset.done});
-  document.querySelectorAll('[data-a="poSkipRedistribute"]').forEach(function(b){var e=b.closest('.po-row').querySelector('.po_in'),other=e.dataset.poSkipOther==='1';b.hidden=!poSkipped(e)||!!e.dataset.poSkipSaved||(!other&&(!poSkipReleased(e)||!poSkipOtherTargets(e).length));b.textContent=other?'Оставить на жизнь':'В другие копилки';b.setAttribute('aria-label',b.textContent+' · '+b.closest('.po-row').querySelector('.t').textContent)});
+  document.querySelectorAll('[data-a="poSkipRedistribute"]').forEach(function(b){var e=b.closest('.po-row').querySelector('.po_in'),other=e.dataset.poSkipOther==='1';b.hidden=!poSkipped(e)||!!e.dataset.poSkipSaved||(!other&&(!poSkipReleased(e)||!poSkipOtherTargets(e).length));b.dataset.v=other?'life':'other';b.textContent=other?'Оставить на жизнь':'В другие копилки';b.setAttribute('aria-label',b.textContent+' · '+b.closest('.po-row').querySelector('.t').textContent)});
   document.querySelectorAll('[data-po-tool]').forEach(function(b){b.hidden=t.shortVisible});
   var b=document.querySelector('[data-a=poDo]'),rows=document.querySelectorAll('.po_in'),done=document.querySelectorAll('.po_in[data-done],.po_in[data-po-skip="1"]').length;
   b.textContent=done===rows.length?'Готово':done?'Разложить остальное':'Разложить';

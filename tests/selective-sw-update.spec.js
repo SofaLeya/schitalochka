@@ -163,7 +163,7 @@ test.describe('выборочное обновление оболочки', () =
       execFileSync('python3', [path.join(root, '.github/write-shell-manifest.py'), dir], { encoding: 'utf8' });
       const manifest = JSON.parse(await fs.readFile(path.join(dir, 'shell-manifest.json'), 'utf8'));
       expect(manifest.build).toBe(NEXT);
-      expect(Object.keys(manifest.files)).toHaveLength(272);
+      expect(Object.keys(manifest.files)).toHaveLength(273);
       for (const file of shellFiles) {
         const hash = crypto.createHash('sha256').update(await fs.readFile(path.join(dir, file))).digest('hex');
         expect(manifest.files[file], file).toBe(hash);
@@ -183,7 +183,7 @@ test.describe('выборочное обновление оболочки', () =
       await page.goto(url);
       await waitReady(page);
       const cold = swDownloads(state.log, CURRENT);
-      expect(cold).toHaveLength(272);
+      expect(cold).toHaveLength(273);
 
       state.log = [];
       state.build = NEXT;
@@ -203,7 +203,7 @@ test.describe('выборочное обновление оболочки', () =
       await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
       const manifest = await publishedManifest(NEXT);
       const rows = await offlineShell(page);
-      expect(rows).toHaveLength(272);
+      expect(rows).toHaveLength(273);
       expect(rows.every(row => row.ok && row.cached && row.hash === manifest.files[row.file])).toBe(true);
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries[0].note)).toBe('Книга');
     } finally {
@@ -232,8 +232,8 @@ test.describe('выборочное обновление оболочки', () =
       state.log = [];
       await updateToWaiting(page);
       const update = swDownloads(state.log, NEXT);
-      expect(update.map(row => row.file).sort()).toEqual(['index.html']);
-      expect(update.reduce((n, row) => n + row.bytes, 0)).toBe((await publishedFile('index.html', NEXT)).length);
+      expect(update.map(row => row.file).sort()).toEqual(['assets/vupsen.js', 'index.html']);
+      expect(update.reduce((n, row) => n + row.bytes, 0)).toBe((await publishedFile('index.html', NEXT)).length + (await publishedFile('assets/vupsen.js', NEXT)).length);
 
       const waitingState = await page.evaluate(async next => {
         const cache = await caches.open(`schitalochka-shell:/schitalochka/:${next}`);

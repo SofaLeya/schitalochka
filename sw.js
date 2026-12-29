@@ -4,7 +4,7 @@ const entry = new URL('index.html', scope);
 const cachePrefix = `schitalochka-shell:${scope.pathname}:`;
 const cacheName = cachePrefix + BUILD;
 const files = [
-  'index.html', 'app-update.js', 'tgbk.js', 'manifest.webmanifest', 'privacy.html',
+  'index.html', 'app-update.js', 'tgbk.js', 'assets/vupsen.js', 'manifest.webmanifest', 'privacy.html',
   'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png',
   'pdf.min.js', 'pdf.worker.min.js', 'xlsx.full.min.js',
   'assets/prediction/CormorantGaramond.woff', 'assets/prediction/usual.png', 'assets/prediction/large.png',
@@ -388,7 +388,18 @@ async function ensureReady({ restore }) {
 
 async function cacheHasAllFiles(key) {
   const cache = await caches.open(key);
-  for (const file of files) {
+  const manifestHit = await cache.match(new URL('shell-manifest.json', scope));
+  let list = files;
+  if (manifestHit) {
+    try {
+      const manifest = await manifestHit.clone().json();
+      if (manifest && manifest.files && typeof manifest.files === 'object') list = Object.keys(manifest.files);
+    } catch (_) {}
+  } else {
+    // Старый SW без манифеста: не требовать файлы, которых не было в той сборке.
+    list = files.filter(file => file !== 'assets/vupsen.js');
+  }
+  for (const file of list) {
     if (!await cache.match(new URL(file, scope))) return false;
   }
   return true;

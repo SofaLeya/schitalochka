@@ -2172,7 +2172,6 @@ function newCat(name,inc){name=String(name||'').trim().slice(0,40);if(!name)retu
   var c={id:'c_'+uid(),name:name,color:inc?'var(--in)':'hsl('+((S.ccats.length*47+15)%360)+' 70% 45%)'};if(inc)c.inc=true;S.ccats.push(c);save();syncCats();return c.id}
 var NEWCAT='<option value="__new">＋ Своя категория…</option>';
 syncCats();if(S.simple===undefined)S.simple=true;if(!Array.isArray(S.rules))S.rules=[];if(!Array.isArray(S.skips))S.skips=[];
-healLinks();
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 
 /* ---------- model ---------- */
@@ -16548,6 +16547,9 @@ else if(!loadCorrupt)setTimeout(function(){schedulePlanHistRestore()},800); // �
 /* Google даёт вход на час: при открытии приложения тихо берём новый (не чаще раза в 10 минут) */
 try{if(GD.cid&&gdExpired()&&document.visibilityState==='visible'){var gt0=+sessionStorage.getItem('gd-try')||0;if(Date.now()-gt0>600000)setTimeout(function(){if(!(sh&&document.getElementById('ov')&&!document.getElementById('ov').hidden))gdLogin(true)},700)}}catch(e){}
 
+// Link recovery can resolve real salary occurrences through the production
+// calendar. Run only after all calendar, planner and sync globals exist.
+if(!loadCorrupt)healLinks();
 if(!loadCorrupt&&ensureDlForm())try{saveLocal()}catch(e){}
 if(!loadCorrupt)snapTake('day');
 try{if(window.TGBK)TGBK.init({app:'schitalochka',title:'считалОчка',accent:'#6a45e8',file:function(d){return 'schitalochka-'+d+'.json'},data:function(){return loadCorrupt||S.demo||!realCount()?'':JSON.stringify(S)}})}catch(e){}

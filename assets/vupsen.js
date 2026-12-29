@@ -84,36 +84,46 @@
     if(!bits.length)bits.push('по текущим данным на сегодня больше нечего тратить');
     return 'Сегодня доступно 0, потому что '+bits.join('; ')+'.';
   }
+  function hasStem(tokens,stems){
+    return tokens.some(function(tok){return stems.some(function(st){return tok===st||tok.indexOf(st)===0})});
+  }
+  function otherTopic(tokens,q){
+    return hasStem(tokens,['копилк','зарплат','покупк','месяц','купить','кольц','плюс','минус'])||/сколько будет/.test(q);
+  }
+  function classifyDayLimit(query){
+    var q=norm(query),tokens=q?q.split(' ').filter(Boolean):[];
+    if(!q||otherTopic(tokens,q))return null;
+    var zero=hasZero(q,tokens);
+    var today=hasAny(tokens,['сегодня','сейчас']);
+    var limit=hasAny(tokens,['лимит','лимита','лимите','лимиту']);
+    var temp=hasAny(tokens,['временный','временного','временным','временно']);
+    var why=hasAny(tokens,['почему','зачем','откуда']);
+    var which=hasAny(tokens,['какой','такой','какая','какое']);
+    var spendVerb=hasAny(tokens,['потратить','потрать','тратить','потратил','потратила']);
+    var can=hasAny(tokens,['могу','можно']);
+    var available=hasAny(tokens,['доступно']);
+    var left=hasAny(tokens,['осталось']);
+    var until=hasAny(tokens,['какого','какой','когда','числа','даты','срок','срока','кончится']);
+    if(zero&&(today||available)&&(why||available||today))return 'why-zero';
+    if(temp&&limit&&(until||why||which||hasAny(tokens,['до'])))return 'temp-until';
+    if(temp&&until)return 'temp-until';
+    if(today&&(spendVerb||available||(can&&spendVerb)||(hasAny(tokens,['сколько'])&&(spendVerb||can||available||left))))return 'spend-today';
+    if(limit&&(why||which))return 'why-limit';
+    return null;
+  }
   var dayLimitSkill={
     id:'day-limit',
     title:'Дневной лимит',
     match:function(query){
-      var q=norm(query),tokens=q?q.split(' '):[];
-      if(!q)return 0;
-      var zero=hasZero(q,tokens);
-      var aboutLimit=hasAny(tokens,['лимит','план','бюджет']);
-      var aboutToday=hasAny(tokens,['сегодня','сейчас','день']);
-      var aboutSpend=hasAny(tokens,['потратить','потрать','тратить','можно','могу','осталось','доступно','сколько']);
-      var aboutTemp=hasAny(tokens,['временный','временного','временным','временно','срок','срока']);
-      var aboutWhy=hasAny(tokens,['почему','зачем','откуда','какой','такой']);
-      var aboutUntil=hasAny(tokens,['какого','какой','когда','числа','даты','срок','до']);
-      if(zero&&(aboutToday||aboutSpend||hasAny(tokens,['доступно','осталось'])))return 0.96;
-      if(aboutTemp&&(aboutUntil||aboutLimit||hasAny(tokens,['кончится','действует'])))return 0.93;
-      if(aboutSpend&&(aboutToday||hasAny(tokens,['сколько'])))return 0.9;
-      if(aboutWhy&&aboutLimit)return 0.88;
-      if(aboutLimit&&aboutToday)return 0.8;
+      var intent=classifyDayLimit(query);
+      if(intent==='why-zero')return 0.96;
+      if(intent==='temp-until')return 0.93;
+      if(intent==='spend-today')return 0.9;
+      if(intent==='why-limit')return 0.88;
       return 0;
     },
     intent:function(query){
-      var q=norm(query),tokens=q.split(' ');
-      var zero=hasZero(q,tokens);
-      var aboutTemp=hasAny(tokens,['временный','временного','временным','временно','срок','срока']);
-      var aboutSpend=hasAny(tokens,['потратить','тратить','можно','могу','осталось','доступно','сколько']);
-      var aboutWhy=hasAny(tokens,['почему','зачем','откуда']);
-      if(zero&&(aboutWhy||aboutSpend||hasAny(tokens,['сегодня','доступно'])))return 'why-zero';
-      if(aboutTemp)return 'temp-until';
-      if(aboutSpend)return 'spend-today';
-      return 'why-limit';
+      return classifyDayLimit(query)||'why-limit';
     },
     run:function(query,snap){
       if(!snap||!snap.ok)return clarify('Сейчас нет данных, по которым можно ответить. Цифры не выдумываю.');

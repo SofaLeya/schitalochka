@@ -585,4 +585,102 @@ test.describe('выборочное обновление оболочки', () =
       await new Promise(resolve => server.close(resolve));
     }
   });
+
+  test('переход 272→273 не смешивает offline fallback и сохраняет старый shell до активации', async ({ page, context }) => {
+    const state = { build: CURRENT, extras: {}, log: [], legacy: true };
+    const server = await startFixture(state);
+    const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    try {
+      await seed(page);
+      await page.goto(url);
+      await waitReady(page);
+      expect(swDownloads(state.log, CURRENT)).toHaveLength(272);
+      state.legacy = false;
+      state.build = NEXT;
+      await updateToWaiting(page);
+      expect(await page.evaluate(async current => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${current}`);
+        return {
+          keys: (await cache.keys()).length,
+          vupsen: !!(await cache.match(new URL('assets/vupsen.js', location.href))),
+          index: !!(await cache.match(new URL('index.html', location.href))),
+        };
+      }, CURRENT)).toEqual(expect.objectContaining({ vupsen: false, index: true }));
+      expect(await page.evaluate(() => document.querySelector('meta[name=app-build]').content)).toBe(CURRENT);
+      await context.setOffline(true);
+      await page.reload();
+      await expect(page.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
+      expect(await page.evaluate(async () => (await fetch('tgbk.js')).ok)).toBe(true);
+      expect(await page.evaluate(async current => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${current}`);
+        return !(await cache.match(new URL('assets/vupsen.js', location.href)));
+      }, CURRENT)).toBe(true);
+    } finally {
+      await context.setOffline(false);
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+
+  test('пустой и усечённый манифест предыдущего кэша не считаются полной оболочкой', async ({ page, context }) => {
+    const state = { build: CURRENT, extras: {}, log: [] };
+    const server = await startFixture(state);
+    const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
+    const fakeBuild = 'c'.repeat(40);
+    try {
+      await seed(page);
+      await page.goto(url);
+      await waitReady(page);
+      await page.evaluate(async ({ current, fakeBuild }) => {
+        const real = await caches.open(`schitalochka-shell:/schitalochka/:${current}`);
+        const empty = await caches.open(`schitalochka-shell:/schitalochka/:${fakeBuild}`);
+        await empty.put(new URL('tgbk.js', location.href), await real.match(new URL('tgbk.js', location.href)));
+        await empty.put(new URL('shell-manifest.json', location.href), new Response(JSON.stringify({
+          build: fakeBuild, files: {},
+        }), { headers: { 'Content-Type': 'application/json' } }));
+        const cutBuild = 'd'.repeat(40);
+        const cut = await caches.open(`schitalochka-shell:/schitalochka/:${cutBuild}`);
+        for (const req of await real.keys()) {
+          const url = new URL(req.url);
+          if (url.pathname.endsWith('shell-manifest.json') || url.pathname.endsWith('index.html')) continue;
+          await cut.put(req, await real.match(req));
+        }
+        const manifest = await (await real.match(new URL('shell-manifest.json', location.href))).json();
+        await cut.put(new URL('shell-manifest.json', location.href), new Response(JSON.stringify({
+          build: cutBuild, files: { 'tgbk.js': manifest.files['tgbk.js'] },
+        }), { headers: { 'Content-Type': 'application/json' } }));
+      }, { current: CURRENT, fakeBuild });
+      state.build = NEXT;
+      await updateToWaiting(page);
+      await page.evaluate(async next => {
+        const cache = await caches.open(`schitalochka-shell:/schitalochka/:${next}`);
+        await cache.delete(new URL('index.html', location.href));
+      }, NEXT);
+      await context.setOffline(true);
+      state.offline = true;
+      await page.close();
+      await new Promise(resolve => setTimeout(resolve, 3500));
+      const reopened = await context.newPage();
+      await reopened.goto(url);
+      await expect(reopened.locator('meta[name=app-build]')).toHaveAttribute('content', CURRENT);
+      await expect(reopened.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
+      expect(await reopened.evaluate(async current => {
+        const keys = await caches.keys();
+        const real = await caches.open(`schitalochka-shell:/schitalochka/:${current}`);
+        return {
+          current: keys.includes(`schitalochka-shell:/schitalochka/:${current}`),
+          index: !!(await real.match(new URL('index.html', location.href))),
+          tgbk: !!(await real.match(new URL('tgbk.js', location.href))),
+        };
+      }, CURRENT)).toEqual({ current: true, index: true, tgbk: true });
+      expect(await reopened.evaluate(async () => (await fetch('tgbk.js')).ok)).toBe(true);
+      await reopened.close();
+    } finally {
+      await context.setOffline(false);
+      state.offline = false;
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
 });

@@ -74,6 +74,40 @@ test('навык лимита: ручной план, регистр, опеча
   await expect(page.getByRole('region', { name: 'Вупсень, техническое демо' })).toBeVisible();
 });
 
+test('чужие и неоднозначные вопросы не получают суммы дневного лимита', async ({ page }) => {
+  await open(page, profile());
+  const unsupported = [
+    'сколько денег в копилке?',
+    'сколько осталось до зарплаты?',
+    'могу ли купить кольцо за 5000?',
+    'сколько денег я потратила за месяц?',
+    'сколько будет 2 плюс 2?'
+  ];
+  for (const q of unsupported) {
+    const { ans } = await askCanon(page, q);
+    expect(ans.needClarify, q).toBeTruthy();
+    expect(ans.ok, q).toBeFalsy();
+    expect(ans.amounts, q).toBeNull();
+    expect(ans.intent, q).toBeNull();
+  }
+  const positives = [
+    ['Почему у меня такой лимит?', 'why-limit'],
+    ['Сколько могу потратить сегодня?', 'spend-today'],
+    ['До какого числа временный лимит?', 'temp-until'],
+    ['Почему сегодня доступно 0?', 'why-zero'],
+    ['пачему такой лимит', 'why-limit'],
+    ['скока могу потратить сегодня', 'spend-today'],
+    ['СКОЛЬКО МОЖНО ПОТРАТИТЬ СЕГОДНЯ', 'spend-today']
+  ];
+  for (const [q, intent] of positives) {
+    const { ans } = await askCanon(page, q);
+    expect(ans.ok, q).toBeTruthy();
+    expect(ans.needClarify, q).toBeFalsy();
+    expect(ans.intent, q).toBe(intent);
+    expect(ans.amounts, q).toBeTruthy();
+  }
+});
+
 test('автоматический план совпадает с planInfo и главной', async ({ page }) => {
   await open(page, profile({
     simple: false, dayLimit: 0,

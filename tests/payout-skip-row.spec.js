@@ -259,3 +259,74 @@ test('несколько готовых выплат: явный выбор от
   await fold.locator('summary .pending-title').click();expect(await fold.evaluate(el=>el.open)).toBeFalsy();
   await expect(action).toBeVisible();expect((await raw(page)).entries).toEqual(before.entries);
 });
+
+test('пропуск: выбор других копилок закрывает дефицит без переноса, отмена обратима',async({page})=>{
+  await open(page,fixture(),320);const occ=await currentKey(page),before=await raw(page);
+  await launch(page,occ);const initial=await read(page),a=await input(page,'rA').inputValue(),b=await input(page,'rB').inputValue();
+  expect(initial.sum).toBe(1000);
+  await skip(page,'Копилка А').click();expect((await read(page)).life).toBe(Number(a));
+  const redistribute=page.getByRole('button',{name:'В другие копилки · Копилка А',exact:true});
+  await redistribute.click();await expect(input(page,'rB')).toHaveValue('1000');
+  await expect(page.locator('#po_cl')).toBeHidden();expect(await read(page)).toMatchObject({sum:1000,life:0,short:0});
+  expect(await page.locator('#ov .sheet').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+  await page.getByRole('button',{name:'Оставить на жизнь · Копилка А',exact:true}).click();
+  await expect(input(page,'rB')).toHaveValue(b);expect((await read(page)).life).toBe(Number(a));
+  await redistribute.click();await restore(page,'Копилка А').click();await expect(input(page,'rA')).toHaveValue(a);await expect(input(page,'rB')).toHaveValue(b);
+  await skip(page,'Копилка А').click();await redistribute.click();
+  await page.locator('#ov [data-a=close]').click();expect((await raw(page)).entries).toEqual(before.entries);expect(flags(await raw(page))).toEqual([]);
+  await launch(page,occ);await skip(page,'Копилка А').click();await redistribute.click();await commit(page);
+  const after=await raw(page);expect(transfers(after)).toEqual([expect.objectContaining({rule:'rB',amt:1000,to:'b'})]);
+  expect(after.carry).toEqual([]);expect(flags(after)).toEqual([expect.objectContaining({rule:'rA',scope:occ,other:true})]);
+  expect(after.rules).toEqual(before.rules);
+  await page.reload();await page.waitForFunction(()=>window.__PS);expect((await page.evaluate(()=>window.__PS.pending())).filter(p=>p.occ===occ)).toHaveLength(0);
+  await launch(page,occ,true);await expect(page.locator('.po-skipped')).toContainText('в другие копилки');await expect(input(page,'rA')).toHaveValue('0');await expect(input(page,'rB')).toHaveValue('1000');
+  await commit(page);expect(transfers(await raw(page))).toEqual(transfers(after));
+});
+
+for(const dest of ['rules','a']){
+  test('перераспределение в режиме всё в копилки, не возвращается в пропущенную ('+dest+')',async({page})=>{
+    await open(page,fixture({rules:[{id:'rA',name:'А',acc:'a',day,amt:200},{id:'rB',name:'Б',acc:'b',day,amt:300}],payoutPrefs:{'day:25':{mode:'all',allRest:dest,shortfallPolicy:'carryNext'}}}),390);
+    const occ=await currentKey(page);await launch(page,occ);
+    await skip(page,'Копилка А').click();expect((await read(page)).life).toBeGreaterThan(0);
+    await page.getByRole('button',{name:'В другие копилки · Копилка А',exact:true}).click();
+    expect(await read(page)).toMatchObject({sum:1000,life:0,short:0});await expect(input(page,'rB')).toHaveValue('1000');
+    await page.locator('#po_inc').fill('1200');await expect(input(page,'rA')).toHaveValue('0');expect((await read(page)).sum).toBe(1200);
+    await page.locator('#po_inc').fill('1000');await commit(page);
+    const after=await raw(page);expect(transfers(after)).toEqual([expect.objectContaining({rule:'rB',amt:1000,to:'b'})]);
+    expect(after.carry).toEqual([]);expect(flags(after)[0].other).toBe(true);
+  });
+}
+
+test('несколько пропусков: резерв на жизнь другой копилки сохраняется, отмеченные переводы не трогаем',async({page})=>{
+  const st=fixture({accounts:[...fixture().accounts,{id:'c',type:'save',name:'Копилка В',start:0},{id:'d',type:'save',name:'Копилка Г',start:0}],rules:[{id:'rA',name:'А',acc:'a',day,amt:250},{id:'rB',name:'Б',acc:'b',day,amt:1000},{id:'rC',name:'В',acc:'c',day,amt:250},{id:'rD',name:'Г',acc:'d',day,amt:250}]});
+  await open(page,st);const occ=await currentKey(page);await launch(page,occ);
+  const c=Number(await input(page,'rC').inputValue()),d=await input(page,'rD').inputValue();
+  await input(page,'rD').locator('..').locator('.po_ck').check();
+  await skip(page,'Копилка В').click();await skip(page,'Копилка А').click();
+  await page.getByRole('button',{name:'В другие копилки · Копилка А',exact:true}).click();
+  await expect(input(page,'rD')).toHaveValue(d);await expect(input(page,'rC')).toHaveValue('0');expect((await read(page)).life).toBe(c);
+  await commit(page);const f=await raw(page);
+  expect(transfers(f).filter(e=>e.to==='a'||e.to==='c')).toHaveLength(0);
+  expect(transfers(f).filter(e=>e.to==='d')).toHaveLength(1);
+  expect(flags(f).find(v=>v.rule==='rA').other).toBe(true);expect(flags(f).find(v=>v.rule==='rC').other).toBeUndefined();
+  expect(f.carry.every(x=>x.acc!=='a'&&x.acc!=='c')).toBe(true);
+});
+
+test('второй пропуск после перераспределения не резервирует одну сумму дважды',async({page})=>{
+  const st=fixture({accounts:[...fixture().accounts,{id:'c',type:'save',name:'Копилка В',start:0}],rules:[{id:'rA',name:'А',acc:'a',day,amt:200},{id:'rB',name:'Б',acc:'b',day,amt:600},{id:'rC',name:'В',acc:'c',day,amt:600}]});
+  await open(page,st);const occ=await currentKey(page);await launch(page,occ);
+  const a=Number(await input(page,'rA').inputValue()),b=Number(await input(page,'rB').inputValue());
+  await skip(page,'Копилка А').click();await page.getByRole('button',{name:'В другие копилки · Копилка А',exact:true}).click();
+  await skip(page,'Копилка Б').click();expect((await read(page)).life).toBe(b);
+  await page.getByRole('button',{name:'Оставить на жизнь · Копилка А',exact:true}).click();expect((await read(page)).life).toBe(a+b);
+  await expect(input(page,'rA')).toHaveValue('0');await expect(input(page,'rB')).toHaveValue('0');
+});
+
+test('по плану: перенос только освобождённой суммы, исходные деньги на жизнь не трогаем',async({page})=>{
+  await open(page,fixture({rules:[{id:'rA',name:'А',acc:'a',day,amt:200},{id:'rB',name:'Б',acc:'b',day,amt:300}]}));
+  const occ=await currentKey(page);await launch(page,occ);expect(await read(page)).toMatchObject({sum:500,life:500});
+  await skip(page,'Копилка А').click();expect((await read(page)).life).toBe(700);
+  await page.getByRole('button',{name:'В другие копилки · Копилка А',exact:true}).click();
+  await expect(input(page,'rB')).toHaveValue('500');expect(await read(page)).toMatchObject({sum:500,life:500,short:0});
+  await commit(page);const s=await raw(page);expect(transfers(s)).toEqual([expect.objectContaining({rule:'rB',amt:500})]);expect(s.carry).toEqual([]);
+});

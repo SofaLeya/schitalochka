@@ -167,6 +167,8 @@ h1,h2,h3,p{margin:0}
 .payout-sheet .po-skip-btn:disabled{opacity:.55;cursor:default}
 .payout-sheet .po-skipped .po-skip-btn:not(:disabled){color:var(--accent)}
 .payout-sheet .po-skip-btn[hidden]{display:none}
+.payout-sheet .po-skip-choice{grid-column:2/-1;justify-self:start;min-height:44px;padding:0 2px;color:var(--accent);text-align:left}
+.payout-sheet .po-skip-choice[hidden]{display:none}
 .payout-sheet .po-skipped .po_in{opacity:.7}
 .payout-sheet .po-done{opacity:.55}
 .po_in{width:100%;height:44px;padding:4px 6px;text-align:right;background:var(--surface);border:1px solid var(--line);border-radius:12px;color:inherit;font-weight:700}
@@ -4104,7 +4106,8 @@ function poNextDate(after){var best=null;S.rules.forEach(function(r){for(var k=0
 function poAmount(e){return +String(e&&e.value||'').replace(',','.')||0}
 function poSkipped(e){return e.dataset.poSkip==='1'}
 function poBase(e){return poSkipped(e)||e.dataset.allsaveRest?0:e.dataset.base!=null?+e.dataset.base:+e.dataset.plan||0}
-function poSkipReserve(){return [].reduce.call(document.querySelectorAll('.po_in[data-po-skip="1"]'),function(sum,e){return sum+Math.max(0,+String(e.dataset.poSkipValue||'').replace(',','.')||0)+Math.max(0,+e.dataset.poSkipRest||0)},0)}
+function poSkipReleased(e){return Math.max(0,+String(e.dataset.poSkipValue||'').replace(',','.')||0)+Math.max(0,+e.dataset.poSkipRest||0)}
+function poSkipReserve(){return [].reduce.call(document.querySelectorAll('.po_in[data-po-skip="1"]'),function(sum,e){return sum+(e.dataset.poSkipOther==='1'?0:poSkipReleased(e))},0)}
 function poRow(acc,plan,attrs,sub,done,base){
   var a=accById(acc),name=esc(accName(a));
   return '<div class="row po-row'+(done?' po-done':'')+'"><span class="cico" style="--cc:'+ACOL.save+'">'+accArt(a)+'</span>'+
@@ -4113,11 +4116,12 @@ function poRow(acc,plan,attrs,sub,done,base){
     '<input class="po_in" '+attrs+' data-acc="'+esc(acc)+'" data-plan="'+plan+'" data-base="'+base+'"'+
     (done?' data-done="'+esc(done.id)+'" readonly':'')+
     ' inputmode="decimal" aria-label="Сумма · '+name+'" value="'+(done?done.amt:plan)+'" oninput="poUpd()">'+
-    '<input type="checkbox" class="po_ck" aria-label="Уже переведено · '+name+'" onchange="poTick(this)"'+(done?' checked':'')+'></div>';
+    '<input type="checkbox" class="po_ck" aria-label="Уже переведено · '+name+'" onchange="poTick(this)"'+(done?' checked':'')+'>'+
+    (attrs.indexOf('data-rule=')===0?'<button type="button" class="po-skip-btn po-skip-choice" data-a="poSkipRedistribute" hidden>В другие копилки</button>':'')+'</div>';
 }
 function poSkipDraft(){
   var out={};document.querySelectorAll('.po_in[data-rule][data-po-skip="1"],.po_in[data-rule][data-po-skip-saved]').forEach(function(e){
-    out[e.dataset.rule]={on:poSkipped(e),value:poSkipped(e)?e.dataset.poSkipValue:e.value,plan:poSkipped(e)?e.dataset.poSkipPlan:e.dataset.plan,sub:e.dataset.poSkipSub,saved:e.dataset.poSkipSaved||'',rest:+e.dataset.poSkipRest||0};
+    out[e.dataset.rule]={on:poSkipped(e),value:poSkipped(e)?e.dataset.poSkipValue:e.value,plan:poSkipped(e)?e.dataset.poSkipPlan:e.dataset.plan,sub:e.dataset.poSkipSub,saved:e.dataset.poSkipSaved||'',rest:+e.dataset.poSkipRest||0,other:e.dataset.poSkipOther==='1'};
   });
   return out;
 }
@@ -4130,19 +4134,20 @@ function poSetSkip(e,on,prior){
     e.dataset.poSkipPlan=prior?String(prior.plan):e.dataset.plan;
     e.dataset.poSkipSub=prior?String(prior.sub||sub.textContent):sub.textContent;
     if(prior&&prior.saved)e.dataset.poSkipSaved=prior.saved;
+    if(prior&&prior.other)e.dataset.poSkipOther='1';else delete e.dataset.poSkipOther;
     var rest=[].filter.call(document.querySelectorAll('.po_in[data-allsave-rest]:not([data-done])'),function(x){return x.dataset.acc===e.dataset.acc&&!x.dataset.poRestHold});
     if(prior&&prior.max!=null){e.dataset.poSkipMax=String(prior.max);e.dataset.poSkipWhy=prior.why||''}
     e.dataset.poSkipRest=prior&&prior.rest?String(prior.rest):String(rest.reduce(function(a,x){return a+Math.max(0,poAmount(x))},0));
     rest.forEach(function(x){x.dataset.poRestHold='1';x.dataset.poRestValue=x.value;x.value=0;x.dataset.plan=0;x.readOnly=true;x.closest('.po-row').querySelector('.po_ck').disabled=true});
     e.value=0;e.readOnly=true;ck.checked=false;ck.disabled=true;
-    row.classList.add('po-skipped');sub.textContent='Пропущено · останется на жизнь';
+    row.classList.add('po-skipped');sub.textContent=e.dataset.poSkipOther==='1'?'Пропущено · в другие копилки':'Пропущено · останется на жизнь';
     btn.textContent='Вернуть';btn.setAttribute('aria-label','Вернуть · '+name);
     if(e.dataset.poSkipMax==='0'){btn.disabled=true;sub.textContent=e.dataset.poSkipWhy||'Правило больше не требует взноса'}
   }else{
     if(e.dataset.poSkipMax==='0')return;
     e.value=e.dataset.poSkipValue||'0';e.dataset.plan=e.dataset.poSkipPlan||e.dataset.base||'0';
     sub.textContent=e.dataset.poSkipSub||'по плану '+money(+e.dataset.base||0);
-    delete e.dataset.poSkip;e.readOnly=false;ck.disabled=false;
+    delete e.dataset.poSkip;delete e.dataset.poSkipOther;e._poSkipMoves=null;e.readOnly=false;ck.disabled=false;
     document.querySelectorAll('.po_in[data-po-rest-hold]').forEach(function(x){if(x.dataset.acc!==e.dataset.acc)return;x.value=x.dataset.poRestValue||0;x.dataset.plan=x.value;delete x.dataset.poRestHold;delete x.dataset.poRestValue;x.readOnly=false;x.closest('.po-row').querySelector('.po_ck').disabled=false});
     row.classList.remove('po-skipped');btn.textContent='Пропустить';btn.setAttribute('aria-label','Пропустить · '+name);
   }
@@ -4150,7 +4155,78 @@ function poSetSkip(e,on,prior){
 function poToggleSkip(btn){
   var row=btn.closest('.po-row'),e=row&&row.querySelector('.po_in[data-rule]');
   if(!sh||sh.id!=='po'||sh.poBusy||!e||e.dataset.done)return;
-  poSetSkip(e,!poSkipped(e));poUpd();
+  var wasOther=poSkipped(e)&&e.dataset.poSkipOther==='1'&&!e.dataset.poSkipSaved;
+  if(wasOther&&poSkipHasCommittedMoves(e)){toast('Сначала сними отметку уже переведённой копилки',true);return}
+  var otherRows=poOtherSkipRows();
+  if(otherRows.length)poResetOpenSkipMoves(otherRows);
+  poSetSkip(e,!poSkipped(e));
+  if(otherRows.length)poOtherSkipRows().forEach(poRedistributeReleased);
+  if(wasOther&&poTotals().sum+poSkipReserve()>poTotals().inc+0.005)poFill('fit');
+  else poUpd();
+}
+/* Released money never moves until confirmation. Fill outstanding rules first;
+   distribute any remaining released amount among other open pots (explicit opt-in only). */
+function poSkipOtherTargets(e){
+  var skipped=[].map.call(document.querySelectorAll('.po_in[data-po-skip="1"]'),function(x){return x.dataset.acc});
+  return [].filter.call(document.querySelectorAll('.po_in[data-rule]:not([data-done]):not([data-po-skip="1"])'),function(x){
+    return x!==e&&skipped.indexOf(x.dataset.acc)<0&&poBase(x)>0&&(!x.dataset.poSkipMax||poAmount(x)<+x.dataset.poSkipMax-0.005);
+  });
+}
+function poRedistributeReleased(e){
+  var rows=poSkipOtherTargets(e),t=poTotals();
+  var cents=function(v){return Math.max(0,Math.round(v*100))};
+  var moves=(e._poSkipMoves||[]).filter(function(m){return m.row.isConnected&&m.row.dataset.done});
+  var committed=moves.reduce(function(a,m){return a+m.add},0);
+  var budget=Math.min(Math.max(0,cents(poSkipReleased(e))-committed),cents(t.inc-t.sum-poSkipReserve()));
+  var startBudget=budget;
+  function add(row,n){
+    if(n<=0)return;
+    var old=cents(poAmount(row)),cap=row.dataset.poSkipMax!=null?cents(+row.dataset.poSkipMax):Infinity;
+    n=Math.min(n,Math.max(0,cap-old),budget);if(n<=0)return;
+    var m=moves.find(function(x){return x.row===row});
+    if(m)m.add+=n;else moves.push({row:row,before:old,add:n});
+    row.value=(old+n)/100;budget-=n;
+  }
+  var gaps=rows.map(function(x){return Math.max(0,cents(poBase(x))-cents(poAmount(x)))});
+  var total=gaps.reduce(function(a,b){return a+b},0),fill=Math.min(total,budget);
+  if(fill&&total){
+    rows.forEach(function(row,i){add(row,Math.floor(fill*gaps[i]/total))});
+    var left=fill-(startBudget-budget);
+    rows.forEach(function(row,i){if(left>0&&cents(poAmount(row))<cents(poBase(row))){var n=Math.min(left,cents(poBase(row))-cents(poAmount(row)));var prev=budget;add(row,n);left-=prev-budget}});
+  }
+  if(budget){var extraRows=rows.filter(function(row){return row.dataset.poSkipMax==null}),extra=budget;
+    var weight=extraRows.reduce(function(a,row){return a+cents(poBase(row))},0);
+    if(weight){extraRows.forEach(function(row){add(row,Math.floor(extra*cents(poBase(row))/weight))});extraRows.forEach(function(row){if(budget)add(row,1)})}
+  }
+  e._poSkipMoves=moves;
+  return (startBudget-budget)/100;
+}
+function poOtherSkipRows(){return [].slice.call(document.querySelectorAll('.po_in[data-po-skip="1"][data-po-skip-other="1"]:not([data-po-skip-saved])'))}
+function poSkipHasCommittedMoves(e){return (e._poSkipMoves||[]).some(function(m){return m.row.isConnected&&m.row.dataset.done})}
+function poResetOpenSkipMoves(rows){
+  rows.slice().reverse().forEach(function(e){
+    var moves=e._poSkipMoves||[];
+    moves.slice().reverse().forEach(function(m){if(!m.row.isConnected||m.row.dataset.done||poSkipped(m.row))return;var cur=Math.round(poAmount(m.row)*100);m.row.value=(cur-Math.min(m.add,Math.max(0,cur-m.before)))/100});
+    e._poSkipMoves=moves.filter(function(m){return m.row.isConnected&&m.row.dataset.done});
+  });
+}
+function poSkipRedistribute(btn){
+  var e=btn.closest('.po-row').querySelector('.po_in[data-rule]');
+  if(!sh||sh.id!=='po'||sh.poBusy||!e||!poSkipped(e)||e.dataset.poSkipSaved)return;
+  var sub=e.closest('.po-row').querySelector('.s');
+  if(e.dataset.poSkipOther==='1'){
+    if(poSkipHasCommittedMoves(e)){toast('Сначала сними отметку уже переведённой копилки',true);return}
+    var hadMoves=!!(e._poSkipMoves||[]).length;
+    poResetOpenSkipMoves(poOtherSkipRows());delete e.dataset.poSkipOther;sub.textContent='Пропущено · останется на жизнь';
+    if(sh.allSave&&!hadMoves)return poReplanAllSave();
+    poOtherSkipRows().forEach(poRedistributeReleased);
+    var t=poTotals();if(t.sum+poSkipReserve()>t.inc+0.005)poFill('fit');else poUpd();return;
+  }
+  poResetOpenSkipMoves(poOtherSkipRows());
+  e.dataset.poSkipOther='1';
+  var moved=0;poOtherSkipRows().forEach(function(x){var n=poRedistributeReleased(x);if(x===e)moved=n});
+  if(!moved){delete e.dataset.poSkipOther;poResetOpenSkipMoves(poOtherSkipRows());poOtherSkipRows().forEach(poRedistributeReleased);poUpd();toast('Нет других копилок для этой суммы',true);return}
+  sub.textContent='Пропущено · в другие копилки';poUpd();
 }
 function poCarryRow(c,done){
   var attr=done?'data-paid-carry="'+esc(c.id)+'"':'data-carry="'+esc(c.id)+'"';
@@ -4244,7 +4320,7 @@ function payoutSheet(day,ym,edit,occKey,draftSkips){
     '<button type="button" id="po_mode_part" class="'+(sh.allSave?'':'on')+'" aria-pressed="'+!sh.allSave+'" onclick="poDistMode(\'part\')">По плану</button>'+
     '<button type="button" id="po_mode_all" class="'+(sh.allSave?'on':'')+'" aria-pressed="'+sh.allSave+'" onclick="poDistMode(\'all\')">Всё в копилки</button>'+
     '</div><p class="fine">Только для этой выплаты</p></div>'+
-    '<div class="po-list-title"><b>Копилки</b><span class="fine">✓ Уже переведено</span></div><p class="fine">Пропустить — оставить сумму на жизнь без переноса. Суммы с прошлой выплаты настраиваются отдельно.</p>'+carryBlock+
+    '<div class="po-list-title"><b>Копилки</b><span class="fine">✓ Уже переведено</span></div><p class="fine">Пропустить — оставить сумму на жизнь или направить в другие копилки. Без переноса пропущенного взноса. Суммы с прошлой выплаты настраиваются отдельно.</p>'+carryBlock+
     '<div class="list" id="po_list">'+rules.map(function(r){
       var sub=r.planAmt!=null&&!r.done&&r.planAmt>r.amt+0.5?'осталось '+money(r.amt)+' из '+money(r.planAmt):'по плану '+money(r.baseAmt)+(r.baseAmt!==r.amt?' + остаток':'');
       return poRow(r.acc,r.amt,'data-rule="'+esc(r.id)+'"',sub,r.done,r.baseAmt);
@@ -4262,13 +4338,14 @@ function payoutSheet(day,ym,edit,occKey,draftSkips){
   sheet.classList.add('payout-sheet');
   sheet.setAttribute('aria-labelledby','po_title');
   var restoreSkips=Object.assign({},draftSkips||{});rules.forEach(function(r){if(r.savedSkip){
-    var v=r.savedSkip,d=restoreSkips[r.id]||{value:v.value,plan:v.plan,sub:v.sub,rest:v.rest||0,saved:poSkipKey(v.rule,v.ym,v.scope)};
+    var v=r.savedSkip,d=restoreSkips[r.id]||{value:v.value,plan:v.plan,sub:v.sub,rest:v.rest||0,saved:poSkipKey(v.rule,v.ym,v.scope),other:!!v.other};
     d.value=Math.min(Math.max(0,+String(d.value).replace(',','.')||0),r.restoreMax);d.plan=Math.min(Math.max(0,+d.plan||0),r.restoreMax);d.max=r.restoreMax;d.why=r.restoreWhy;restoreSkips[r.id]=d;
   }});
   document.querySelectorAll('.po_in[data-rule]').forEach(function(e){if(restoreSkips[e.dataset.rule]&&!e.dataset.done){var d=restoreSkips[e.dataset.rule];poSetSkip(e,true,d);if(d.on===false)poSetSkip(e,false)}});
   if(sh.allSave)poReplanAllSave();
   var totals=poTotals();
   if(!edit&&totals.inc>0&&totals.inc<totals.sum)poFill(pol==='priority'?'order':pol==='free'||pol==='ask'?'plan':'fit');
+  if(draftSkips)document.querySelectorAll('.po_in[data-po-skip="1"][data-po-skip-other="1"]:not([data-po-skip-saved])').forEach(poRedistributeReleased);
   poUpd();
 }
 window.poShortChanged=function(v){
@@ -4295,7 +4372,8 @@ window.poUpd=function(){
   over.textContent=over.hidden?'':'Сверх выплаты на '+money(t.sum-t.inc)+' из свободных денег';
   cl.hidden=!t.shortVisible;
   ct.textContent='На копилки не хватает '+money(t.short)+'.';
-  document.querySelectorAll('.po-skip-btn').forEach(function(b){var e=b.closest('.po-row').querySelector('.po_in');b.hidden=!!e.dataset.done});
+  document.querySelectorAll('[data-a="poToggleSkip"]').forEach(function(b){var e=b.closest('.po-row').querySelector('.po_in');b.hidden=!!e.dataset.done});
+  document.querySelectorAll('[data-a="poSkipRedistribute"]').forEach(function(b){var e=b.closest('.po-row').querySelector('.po_in'),other=e.dataset.poSkipOther==='1';b.hidden=!poSkipped(e)||!!e.dataset.poSkipSaved||(!other&&(!poSkipReleased(e)||!poSkipOtherTargets(e).length));b.textContent=other?'Оставить на жизнь':'В другие копилки';b.setAttribute('aria-label',b.textContent+' · '+b.closest('.po-row').querySelector('.t').textContent)});
   document.querySelectorAll('[data-po-tool]').forEach(function(b){b.hidden=t.shortVisible});
   var b=document.querySelector('[data-a=poDo]'),rows=document.querySelectorAll('.po_in'),done=document.querySelectorAll('.po_in[data-done],.po_in[data-po-skip="1"]').length;
   b.textContent=done===rows.length?'Готово':done?'Разложить остальное':'Разложить';
@@ -4334,6 +4412,7 @@ window.poIncChanged=function(){
 };
 window.poReplanAllSave=function(){
   if(!(sh&&sh.allSave))return poUpd();
+  var redistributing=poOtherSkipRows();poResetOpenSkipMoves(redistributing);
   var inc=+String((document.getElementById('po_inc')||{}).value||'').replace(',','.')||0;
   var ruleIns=[].slice.call(document.querySelectorAll('.po_in[data-rule]'));
   var restIns=[].slice.call(document.querySelectorAll('.po_in[data-allsave-rest]'));
@@ -4344,6 +4423,7 @@ window.poReplanAllSave=function(){
   var doneExtra=ruleIns.filter(function(e){return e.dataset.done}).reduce(function(a,e){return a+Math.max(0,(+String(e.value).replace(',','.')||0)-(+e.dataset.base||0))},0);
   doneExtra+=restIns.filter(function(e){return e.dataset.done}).reduce(function(a,e){return a+(+String(e.value).replace(',','.')||0)},0);
   var extra=Math.max(0,Math.round(inc-carrySum-baseSum-doneExtra-poSkipReserve())),dest=(sh.pref&&sh.pref.allRest)||payAllSaveRest(sh.day);
+  if(ruleIns.some(function(e){return poSkipped(e)&&e.dataset.poSkipOther==='1'&&e.dataset.acc===dest}))dest='rules';
   if(dest==='rules'&&ruleIns.length){
     restIns.filter(function(e){return !e.dataset.done}).forEach(function(e){e.value=0;e.dataset.plan=0;var s=e.parentNode&&e.parentNode.querySelector('.s');if(s)s.textContent='остаток сверх правил'});
     var open=ruleIns.filter(function(e){return !e.dataset.done&&!poSkipped(e)});
@@ -4360,6 +4440,7 @@ window.poReplanAllSave=function(){
       if(acc)document.getElementById('po_list').insertAdjacentHTML('beforeend',poRow(acc.id,extra,'data-allsave-rest="1"','остаток сверх правил',null,0));
     }
   }
+  if(redistributing.length&&poTotals().sum+poSkipReserve()>poTotals().inc+0.005&&(document.getElementById('po_short')||{}).value!=='free')return poFill('fit');
   poUpd();
 };
 function poTickCommit(ck){
@@ -14134,7 +14215,7 @@ function poDoCommit(){
     if(poSkipped(e)&&e.dataset.rule){
       skipCnt++;var key=poSkipKey(e.dataset.rule,pym,fromKey),savedKey=e.dataset.poSkipSaved;
       if(savedKey&&S.ruleZero[savedKey])return;
-      S.ruleZero[key]={rule:e.dataset.rule,ym:pym,scope:fromKey,day:pd0,date:pdate,acc:e.dataset.acc,value:e.dataset.poSkipValue,plan:e.dataset.poSkipPlan,base:+e.dataset.base||0,sub:e.dataset.poSkipSub,rest:+e.dataset.poSkipRest||0};return;
+      S.ruleZero[key]={rule:e.dataset.rule,ym:pym,scope:fromKey,day:pd0,date:pdate,acc:e.dataset.acc,value:e.dataset.poSkipValue,plan:e.dataset.poSkipPlan,base:+e.dataset.base||0,sub:e.dataset.poSkipSub,rest:+e.dataset.poSkipRest||0};if(e.dataset.poSkipOther==='1')S.ruleZero[key].other=true;return;
     }
     if(e.dataset.poSkipSaved)S.ruleZero[e.dataset.poSkipSaved]=null;
     var v=Math.round(poAmount(e)*100)/100,acc=e.dataset.acc,base=poBase(e);
@@ -14649,6 +14730,7 @@ document.addEventListener('click',function(ev){
   else if(a==='applyP'){payoutSheet(+id,k,false,b.dataset.occ||null)}
   else if(a==='editP'){payoutSheet(+id,k,true,b.dataset.occ||null)}
   else if(a==='poToggleSkip'){poToggleSkip(b)}
+  else if(a==='poSkipRedistribute'){poSkipRedistribute(b)}
   else if(a==='poDo'){poDoClick()}
   else if(a==='poIncLink'){poIncReconcile('link')}
   else if(a==='poIncRecord'){poIncReconcile('record')}

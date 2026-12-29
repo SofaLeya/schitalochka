@@ -1181,7 +1181,7 @@ test('гибкая раскладка: пришло меньше - суммы п
   expect(sum).toBe(1641);
   await page.fill('#po_inc', '1600');
   await page.locator('#po_short').selectOption('carryNext');
-  await expect(page.locator('#po_cl')).toContainText('на 400 ₽ меньше плана');
+  await expect(page.locator('#po_ct')).toHaveText('На копилки не хватает 400 ₽.');
   // «из свободных денег» - суммы по плану, потом снова «докинуть» - под пришедшее
   await page.locator('#po_short').selectOption('free');
   await expect(page.locator('.po_in[data-rule=r1]')).toHaveValue('1500');

@@ -286,7 +286,7 @@ test('временный лимит только после подтвержде
   await page.waitForFunction(() => window.__CG);
   expect(await page.evaluate(() => window.__CG.limit())).toBe(temp.v);
   await openPlan(page);
-  await expect(page.getByRole('region', { name: 'Хватит ли денег' })).toContainText('временный лимит');
+  await expect(page.getByRole('region', { name: 'Хватит ли денег' })).toContainText(/временный лимит/i);
   const current=await page.evaluate(()=>window.__CG.forecast());
   expect(current.gap).toBeFalsy();expect(temp.until<current.walk.end).toBeTruthy();
   await page.getByRole('button',{name:'Как посчитано'}).click();
@@ -971,7 +971,8 @@ test('47 дней текущего лимита: поздняя нехватка
   expect(await page.evaluate(()=>window.__CG.testLimit(2309,'2027-02-09','2027-02-09'))).toBeGreaterThanOrEqual(-0.5);
   expect(await page.evaluate(()=>window.__CG.testLimit(2310,'2027-02-09','2027-02-09'))).toBeLessThan(-0.5);
   await openPlan(page);const card=page.getByRole('region',{name:'Хватит ли денег'});
-  await expect(card.locator('.cash-gap-ok')).toContainText('С текущим лимитом свободных денег хватит');
+  await expect(card.locator('.cash-gap-ok')).toContainText('до срока хватит');
+  await expect(card.locator('.cash-gap-status > b')).toContainText('1 324 ₽/день до 9 фев.');
   await expect(card.locator('.cash-gap-later')).toContainText('6 867 ₽');
   await card.getByRole('button',{name:'Как посчитано'}).click();
   const sheet=page.getByRole('dialog');await expect(sheet.locator('.cash-gap-explain > p.fine').first()).toHaveText('До 9 февраля · конец временного лимита');
@@ -1133,6 +1134,8 @@ for(const width of [320,390])test('после лимита бюджет по п�
   expect(f.later.gap).toBeFalsy();
   await openPlan(page);const card=page.getByRole('region',{name:'Хватит ли денег'});
   await expect(card).toContainText('700 ₽/день');await expect(card).toContainText('400 ₽/день');
+  await card.locator('[data-a=cashGapView][data-v=later]').click();
+  await expect(card.locator('#cash-gap-later')).toBeVisible();
   await card.locator('.cash-gap-future-period').first().locator('summary').click();
   await expect(card).toContainText('Поступит 12 000 ₽');await expect(card).toContainText('копилки 4 000 ₽');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
@@ -1184,7 +1187,7 @@ test('нет курса у платежа внутри полного хвост
   await openPlan(page);await expect(page.getByRole('region',{name:'Хватит ли денег'}).locator('.cash-gap-later')).toContainText('нет курса валюты');
 });
 
-for(const width of [320,390])test('компактный прогноз раскрывается клавиатурой, сохраняет состояние при новом render '+width,async({page})=>{
+for(const width of [320,390])test('компактный прогноз раскрывается клавиатурой, сохраняет состояние при новом render '+width,async({page},testInfo)=>{
   const st=futureCycles();await openApp(page,st,{clock:futureToday,width});
   await openPlan(page,false);
   const card=page.getByRole('region',{name:'Хватит ли денег'}),toggle=card.locator('[data-a=cashGapToggle]'),body=card.locator('#cash-gap-full');
@@ -1202,11 +1205,24 @@ for(const width of [320,390])test('компактный прогноз раск�
   await expect(card.getByRole('button',{name:'Изменить срок'})).toBeVisible();
   await expect(card.getByRole('button',{name:'Как посчитано'})).toBeVisible();
   await expect(body.locator('.cash-gap-later')).toContainText('700 ₽/день');
-  const expanded=await card.boundingBox();expect(expanded.height).toBeGreaterThan(compact.height*2);
+  const expanded=await card.boundingBox();expect(expanded.height).toBeGreaterThan(compact.height);
+  await toggle.evaluate(b=>b.blur());await card.evaluate(e=>e.scrollIntoView({block:'center'}));await card.screenshot({path:testInfo.outputPath('now.png')});
+  expect(expanded.height).toBeLessThan(330);
+  await expect(card.locator('#cash-gap-now')).toBeVisible();await expect(card.locator('#cash-gap-later')).toBeHidden();
+  const later=card.locator('[data-a=cashGapView][data-v=later]'),now=card.locator('[data-a=cashGapView][data-v=now]');
+  await later.click();await expect(later).toHaveAttribute('aria-pressed','true');await expect(now).toHaveAttribute('aria-pressed','false');
+  await expect(card.locator('#cash-gap-later')).toBeVisible();await expect(card.locator('#cash-gap-now')).toBeHidden();
+  await expect(card.getByRole('button',{name:'Пересчитать лимит'})).toHaveCount(0);
+  await later.evaluate(b=>b.blur());await card.evaluate(e=>e.scrollIntoView({block:'center'}));await card.screenshot({path:testInfo.outputPath('later.png')});
+  expect((await card.boundingBox()).height).toBeLessThan(360);
+  await expect(card.locator('.cash-gap-future-period').first()).toBeVisible();
+  expect(await later.evaluate(b=>b.getBoundingClientRect().height>=44)).toBeTruthy();
   expect(await page.evaluate(()=>window.__CG.counts())).toEqual(counts);
   expect(await page.evaluate(()=>window.__CG.snap())).toBe(original);
   await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.accounts[0].start+=100;window.__CG.adopt(raw)});
   await expect(toggle).toHaveAttribute('aria-expanded','true');await expect(body).toBeVisible();
+  await expect(later).toHaveAttribute('aria-pressed','true');await expect(card.locator('#cash-gap-later')).toBeVisible();
+  await now.click();await expect(card.getByRole('button',{name:'Пересчитать лимит'})).toBeVisible();
   await toggle.focus();await toggle.press('Space');await expect(body).toBeHidden();
   await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.accounts[0].start+=100;window.__CG.adopt(raw)});
   await expect(toggle).toHaveAttribute('aria-expanded','false');await expect(body).toBeHidden();
@@ -1240,4 +1256,22 @@ test('свёрнутый прогноз с неточным курсом и не
   await page.evaluate(()=>{const raw=JSON.parse(localStorage.getItem('podkopka-v1'));raw.recur.find(x=>x.id==='fx-tail').repeat.first='2027-01-28';window.__CG.adopt(raw)});
   await expect(toggle).toContainText('Нет курса валюты');await expect(toggle).toContainText('1 461 ₽/день');
   await expect(page.locator('#cash-gap-full')).toBeHidden();
+});
+
+test('Сейчас / Потом: риск остаётся на неактивной вкладке; переключение не меняет прогноз или лимит',async({page},testInfo)=>{
+  const st=futureCycles();st.accounts[0].start=47*1461;st.recur[0].amt=9000;
+  await openApp(page,st,{clock:futureToday,width:320});await openPlan(page);
+  const card=page.getByRole('region',{name:'Хватит ли денег'}),later=card.locator('[data-a=cashGapView][data-v=later]'),now=card.locator('[data-a=cashGapView][data-v=now]');
+  await expect(now).toHaveAttribute('aria-pressed','true');await expect(later).toBeVisible();await expect(later).toContainText('1 000 ₽');await expect(later).toContainText('12 февраля');
+  const before=await page.evaluate(()=>window.__CG.snap()),counts=await page.evaluate(()=>window.__CG.counts());
+  await card.evaluate(e=>e.scrollIntoView({block:'center'}));await card.screenshot({path:testInfo.outputPath('risk-now.png')});
+  await later.click();await expect(card.locator('#cash-gap-later')).toBeVisible();
+  await later.evaluate(e=>e.blur());await card.evaluate(e=>e.scrollIntoView({block:'center'}));await card.screenshot({path:testInfo.outputPath('risk-later.png')});
+  await expect(card.locator('#cash-gap-later')).toContainText('на жизнь не остаётся');await expect(card.locator('#cash-gap-later')).toContainText('12 февраля');
+  await expect(card.locator('.cash-gap-future-period').first().locator('summary')).toBeVisible();
+  await card.locator('.cash-gap-future-period').first().locator('summary').click();await expect(card.locator('.cash-gap-future-period').first().locator('.cash-gap-break-body')).toBeVisible();
+  await now.click();await expect(card.locator('#cash-gap-later')).toBeHidden();
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);expect(await page.evaluate(()=>window.__CG.counts())).toEqual(counts);
+  await expect(card.getByRole('button',{name:'Пересчитать лимит'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });

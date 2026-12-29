@@ -1474,10 +1474,33 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .cash-gap-compact>span{display:block;overflow-wrap:anywhere}
 .cash-gap-compact .cash-gap-alert{color:var(--warn);font-weight:600}
 .cash-gap-toggle[aria-expanded="true"] .cash-gap-compact,.cash-gap-full[hidden]{display:none}
-.cash-gap-full{display:grid;gap:8px;min-width:0}
+.cash-gap-full{display:grid;gap:6px;min-width:0}
 .cash-gap-ok{font-weight:700}
 .cash-gap-short{color:var(--warn);font-weight:700}
 .cash-gap .btn{width:100%;min-height:48px}
+.cash-gap-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border-radius:12px;background:var(--bg)}
+.cash-gap-tabs button{min-width:0;min-height:44px;display:grid;place-content:center;gap:2px;padding:5px 3px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;font-weight:700;text-align:center;line-height:1.2}
+.cash-gap-tabs button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 23%,var(--surface2));color:var(--ink)}
+.cash-gap-tab-risk{display:block;color:var(--warn);font-size:11px;line-height:1.25;overflow-wrap:anywhere}
+.cash-gap-pane{display:grid;gap:6px;min-width:0}
+.cash-gap-pane[hidden]{display:none}
+.cash-gap-status{display:grid;gap:3px;padding:8px 10px;border-radius:12px;background:var(--good-bg);border:1px solid color-mix(in srgb,var(--in) 33%,var(--surface));min-width:0}
+.cash-gap-status>b{font-size:15px;line-height:1.3;color:var(--in);overflow-wrap:anywhere}
+.cash-gap-status.caution{background:var(--surface2);border-color:var(--line)}
+.cash-gap-status.caution>b{color:var(--ink)}
+.cash-gap-status .cash-gap-ok{font-size:12px;font-weight:400;color:var(--ink)}
+.cash-gap-limit{font-size:14px;font-weight:700;line-height:1.35}
+.cash-gap-actions{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:7px;min-width:0}
+.cash-gap .cash-gap-actions .btn{min-height:44px;padding:7px 5px;font-size:13px;white-space:normal;line-height:1.25}
+.cash-gap .cash-gap-explain-link{min-height:44px;width:100%;font-size:13px;font-weight:600;color:var(--accent);border:0;background:transparent;text-align:center}
+.cash-gap .cash-gap-later-compact{display:grid;gap:6px;padding:0;border:0;background:transparent;color:var(--ink)}
+.cash-gap-later-compact>.cash-gap-later-heading{color:var(--muted);font-size:12px;font-weight:600}
+.cash-gap-later-compact .cash-gap-later-warning{padding:9px 10px;border-radius:11px;background:var(--warn-bg);color:var(--warn);font-size:13px}
+.cash-gap-later-compact .cash-gap-later-warning p+p{margin-top:4px}
+.cash-gap-later-compact .cash-gap-future-period{min-width:0}
+.cash-gap-later-compact .cash-gap-future-period .cash-gap-break{background:var(--surface2);padding:0 8px}
+.cash-gap-later-compact .cash-gap-break>summary>span{font-size:13px;min-width:0;overflow-wrap:anywhere}
+.cash-gap-later-compact .cash-gap-break>summary>b{font-size:13px;white-space:nowrap}
 .cash-gap-term-dlg .box{max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);overflow:auto;gap:10px}
 .cash-gap-term-dlg h3,.cash-gap-term-dlg p{margin:0}
 .cash-gap-term-label{font-weight:700;font-size:14px}
@@ -5621,24 +5644,39 @@ function cashGapPeriodText(p){
   if(p.bridge)return 'до выплаты: пока обычный план '+cashGapMoney(p.rate)+'/день';
   return cashGapMoney(p.rate)+'/день'+(p.rate===0?' — на жизнь не остаётся':'');
 }
-function cashGapLaterHtml(f){
+function cashGapShortDate(d){return +d.slice(8)+' '+['янв.','фев.','мар.','апр.','мая','июн.','июл.','авг.','сен.','окт.','ноя.','дек.'][+d.slice(5,7)-1]}
+function cashGapPeriodCompactLabel(p){
+  return p.visibleFrom===p.until?cashGapShortDate(p.until):p.visibleFrom.slice(0,7)===p.until.slice(0,7)?+p.visibleFrom.slice(8)+'–'+cashGapShortDate(p.until):cashGapShortDate(p.visibleFrom)+' – '+cashGapShortDate(p.until);
+}
+function cashGapLaterRiskLabel(f){
+  var l=f.later;if(!l)return '';
+  var ps=l.periods||[];
+  if(l.fxGap)return 'Нет курса валюты';
+  if(l.gap)return '−'+cashGapMoney(l.firstNeed||l.need)+' · '+dlabel(l.gapDate);
+  if(ps.some(function(p){return p.unknown}))return 'Нет даты выплаты';
+  if(ps.some(function(p){return p.rate===0}))return cashGapMoney(0)+' на жизнь';
+  return '';
+}
+function cashGapLaterHtml(f,compact){
   if(!f.temp||!f.later)return '';
   var l=f.later,periods=l.periods||[];
   if(!l.gap&&!l.fxGap&&!periods.length)return '';
   var risk=!!(l.gap||l.fxGap||periods.some(function(p){return p.unknown||p.rate===0}));
-  var html='<div class="note '+(risk?'warn':'info')+' cash-gap-later"><b>После временного лимита</b>';
-  if(l.fxGap)html+='<p class="fine">Прогноз неполный: нет курса валюты.</p>';
-  if(l.gap&&!l.fxGap)html+='<p>'+esc(dlabel(l.gapDate))+': не хватит '+cashGapMoney(l.firstNeed||l.need)+'.'+(l.need>(l.firstNeed||0)+0.5?' К '+esc(dlabel(l.minDate))+' — '+cashGapMoney(l.need)+'.':'')+'</p>';
+  var html='<div class="note '+(risk?'warn':'info')+' cash-gap-later'+(compact?' cash-gap-later-compact':'')+'"><b'+(compact?' class="cash-gap-later-heading"':'')+'>После временного лимита'+(compact&&periods.length?' · бюджет на жизнь (оценка)':'')+'</b>';
+  var warnings='';
+  if(l.fxGap)warnings+='<p class="fine">Прогноз неполный: нет курса валюты.</p>';
+  if(l.gap&&!l.fxGap)warnings+='<p>'+esc(dlabel(l.gapDate))+': не хватит '+cashGapMoney(l.firstNeed||l.need)+'.'+(l.need>(l.firstNeed||0)+0.5?' К '+esc(dlabel(l.minDate))+' — '+cashGapMoney(l.need)+'.':'')+'</p>';
+  if(warnings)html+=compact?'<div class="cash-gap-later-warning">'+warnings+'</div>':warnings;
   if(periods.length){
-    html+='<p class="fine">Бюджет на жизнь по будущим выплатам (оценка)</p>';
+    if(!compact)html+='<p class="fine">Бюджет на жизнь по будущим выплатам (оценка)</p>';
     periods.forEach(function(p,i){
       if(i===2)html+='<details class="fold cash-gap-future-more"><summary>Ещё '+(periods.length-2)+' '+plw(periods.length-2,'период','периода','периодов')+'</summary>';
-      var detail=p.bridge||p.unknown||p.fxGap?'':('<details class="cash-gap-break"><summary><span>Расчёт периода</span><b>'+cashGapMoney(p.rate)+'/день</b></summary><div class="cash-gap-break-body fine">Поступит '+cashGapMoney(p.income)+'. Платежи '+cashGapMoney(p.bills)+', копилки '+cashGapMoney(p.saves)+', резерв редких трат '+cashGapMoney(p.rare)+'. Остаток на '+p.days+' '+plw(p.days,'день','дня','дней')+'.</div></details>');
-      html+='<div class="cash-gap-future-period" data-rate="'+p.rate+'"><b>'+esc(cashGapPeriodLabel(p))+'</b>'+(detail&&p.rate>0?'':'<p>'+esc(cashGapPeriodText(p))+'</p>')+detail+'</div>';
+      var detail=p.bridge||p.unknown||p.fxGap?'':('<details class="cash-gap-break"><summary'+(compact?' aria-label="'+esc('Расчёт периода: '+cashGapPeriodLabel(p)+', '+cashGapPeriodText(p))+'"':'')+'><span>'+(compact?esc(cashGapPeriodCompactLabel(p)):'Расчёт периода')+'</span><b>'+cashGapMoney(p.rate)+'/день</b></summary><div class="cash-gap-break-body fine">Поступит '+cashGapMoney(p.income)+'. Платежи '+cashGapMoney(p.bills)+', копилки '+cashGapMoney(p.saves)+', резерв редких трат '+cashGapMoney(p.rare)+'. Остаток на '+p.days+' '+plw(p.days,'день','дня','дней')+'.</div></details>');
+      html+='<div class="cash-gap-future-period" data-rate="'+p.rate+'">'+(compact&&detail?'':'<b>'+esc(cashGapPeriodLabel(p))+'</b>')+(detail&&p.rate>0?'':'<p>'+esc(cashGapPeriodText(p))+'</p>')+detail+'</div>';
     });
     if(periods.length>2){html+='</details>';if(periods.slice(2).some(function(p){return p.rate===0&&!p.unknown&&!p.fxGap}))html+='<p class="fine">В одном из следующих периодов на жизнь не остаётся.</p>'}
   }
-  return html+'<p class="fine">Это отдельный период. Текущий лимит из-за него не меняется.</p></div>';
+  return html+'<p class="fine">'+(compact?'Текущий лимит не меняется.':'Это отдельный период. Текущий лимит из-за него не меняется.')+'</p></div>';
 }
 function cashGapForecast(){
   cashGapExpireTemp();
@@ -5677,7 +5715,7 @@ function cashGapForecast(){
   }
   return {walk:walk,gap:gap,gapDate:gapDate,need:need,leave:leave,near:near,reserve:reserve,reserveShort:reserveShort,ordinary:ordinary,rec:rec,hard:hard,uncertain:walk.uncertain||[],temp:temp,firstNeed:current.firstNeed,minDate:current.minDate,scopeEnd:scope.end,scopeFx:scope.pack.fxGap,later:later};
 }
-var cashGapRendered=null,cashGapExpanded=false;
+var cashGapRendered=null,cashGapExpanded=false,cashGapView='now';
 function cashGapMoney(n){return money(n).replace(/\s+₽/g,'\u00a0₽')}
 function cashGapCompactHtml(f){
   var rows=[],w=f.walk;
@@ -5708,18 +5746,39 @@ function cashGapCompactHtml(f){
   }
   return rows.join('');
 }
-function cashGapCardWrap(f,body){
+function cashGapCardWrap(f,body,later){
+  if(later){
+    var nowRisk=f.scopeFx?'Нет курса валюты':f.gap?'Не хватит '+cashGapMoney(f.firstNeed||f.need):f.uncertain&&f.uncertain.length?'Уточни поступления':f.scopeEnd<f.temp.until?'Неполный прогноз':'';
+    var laterRisk=cashGapLaterRiskLabel(f);
+    function tab(key,title,risk){return '<button type="button" data-a="cashGapView" data-v="'+key+'" aria-controls="cash-gap-'+key+'" aria-pressed="'+(cashGapView===key)+'">'+title+(risk?'<span class="cash-gap-tab-risk">⚠ '+esc(risk)+'</span>':'')+'</button>'}
+    body='<div class="cash-gap-tabs" role="group" aria-label="Период прогноза">'+tab('now','Сейчас',nowRisk)+tab('later','Потом',laterRisk)+'</div>'+
+      '<div class="cash-gap-pane" id="cash-gap-now"'+(cashGapView==='now'?'':' hidden')+'>'+body+'</div>'+
+      '<div class="cash-gap-pane" id="cash-gap-later"'+(cashGapView==='later'?'':' hidden')+'>'+later+'</div>';
+  }else cashGapView='now';
   return '<section class="card cash-gap" aria-label="Хватит ли денег"><button type="button" class="cash-gap-toggle" data-a="cashGapToggle" aria-expanded="'+cashGapExpanded+'" aria-controls="cash-gap-full"><span class="cash-gap-title">'+MagI('prediction')+'<span>Хватит ли денег</span></span><span class="cash-gap-chevron" aria-hidden="true">›</span><span class="cash-gap-compact">'+cashGapCompactHtml(f)+'</span></button><div class="cash-gap-full" id="cash-gap-full"'+(cashGapExpanded?'':' hidden')+'>'+body+'</div></section>';
 }
+function cashGapViewSelect(v){
+  var now=document.getElementById('cash-gap-now'),later=document.getElementById('cash-gap-later');if(!now||!later)return;
+  cashGapView=v==='later'?'later':'now';now.hidden=cashGapView!=='now';later.hidden=cashGapView!=='later';
+  document.querySelectorAll('.cash-gap-tabs [data-a="cashGapView"]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.v===cashGapView))});
+}
+function cashGapTempActions(){return '<div class="cash-gap-actions"><button type="button" class="btn" data-a="cashGapRecalc" aria-label="Пересчитать лимит">↻ Пересчитать</button><button type="button" class="btn ghost" data-a="cashGapTerm" aria-label="Изменить срок">Срок</button></div>'}
+function cashGapExplainButton(v){return '<button type="button" class="cash-gap-explain-link" aria-label="Как посчитано" data-a="cashGapExplain"'+(v?' data-v="'+v+'"':'')+'>Как посчитано ›</button>'}
 function cashGapCardHtml(){
   if(S.simple)return '';
   var f=cashGapForecast(),w=f.walk;
   if(PI_ON)cashGapRendered={state:S,day:T,rates:RT,forecast:f};
-  if(f.scopeFx)return cashGapCardWrap(f,'<p class="fine">Прогноз на 60 дней пока нельзя посчитать: нет курса валюты. Остатки и план не меняю.</p>'+(f.temp?'<p class="fine">Временный лимит '+cashGapMoney(f.temp.v)+' в день до '+esc(dlabel(f.temp.until))+' включительно.</p><button type="button" class="btn ghost" data-a="cashGapRecalc">Пересчитать лимит</button><button type="button" class="btn ghost" data-a="cashGapTerm">Изменить срок</button>':''));
-  var body='';
+  if(f.scopeFx)return cashGapCardWrap(f,'<p class="fine">Прогноз на 60 дней пока нельзя посчитать: нет курса валюты. Остатки и план не меняю.</p>'+(f.temp?'<p class="cash-gap-limit">Лимит '+cashGapMoney(f.temp.v)+'/день до '+esc(dlabel(f.temp.until))+' включительно.</p>'+cashGapTempActions():''));
+  var body='',later=cashGapLaterHtml(f,true);
+  var tempLabel=f.temp?'Временный лимит '+cashGapMoney(f.temp.v)+'/день до '+esc(dlabel(f.temp.until)):'';
   if(!f.gap){
     var lower=f.temp&&f.later&&(f.later.periods||[]).some(function(p){return !p.bridge&&(p.rate<+f.temp.v||p.unknown||p.fxGap)});
     body='<p class="cash-gap-ok">'+(f.temp?(lower?'До '+esc(dlabel(f.scopeEnd))+' текущий лимит укладывается в расчёт':f.scopeEnd<f.temp.until?'С текущим лимитом денег хватит до '+esc(dlabel(f.scopeEnd)):'С текущим лимитом свободных денег хватит'):'До '+esc(dlabel(w.end))+' свободных денег хватит')+(f.uncertain&&f.uncertain.length?' без учёта неподтверждённых поступлений':'')+'.</p>';
+    if(f.temp){
+      var caution=+f.temp.v<=0||f.scopeEnd<f.temp.until||f.uncertain&&f.uncertain.length;
+      var status=caution?'<p class="fine">Временный лимит</p>'+body:'<p class="cash-gap-ok">Временный лимит · до срока хватит. Затем обычный план.</p>';
+      body='<div class="cash-gap-status'+(caution?' caution':'')+'"><b title="'+esc(dlabel(f.temp.until)+' включительно')+'">'+cashGapMoney(f.temp.v)+'/день до '+esc(cashGapShortDate(f.temp.until))+' вкл.</b>'+status+'</div>';
+    }
   }else{
     body='<p class="cash-gap-short"><b>'+esc(dlabel(f.gapDate))+': не хватит '+cashGapMoney(f.firstNeed||f.need)+'</b></p>'+
       (f.need>(f.firstNeed||0)+0.5?'<p class="fine">К '+esc(dlabel(f.minDate))+' недостача вырастет до '+cashGapMoney(f.need)+'.</p>':'');
@@ -5733,11 +5792,10 @@ function cashGapCardHtml(){
       body+='<button type="button" class="btn" data-a="cashGapApply">Применить лимит</button>';
   }
   if(f.temp&&f.scopeEnd<f.temp.until)body+='<p class="fine">До конца временного лимита ещё дальше; надёжного прогноза на весь срок пока нет.</p>';
-  body+=cashGapLaterHtml(f);
   if(f.uncertain&&f.uncertain.length)body+='<p class="cash-gap-short">Уточни поступления ('+f.uncertain.length+'): они не учтены в прогнозе.</p>';
-  if(f.temp)body+='<p class="fine">Сейчас действует временный лимит '+cashGapMoney(f.temp.v)+' в день до '+esc(dlabel(f.temp.until))+' включительно. Затем вернётся обычный план.</p><button type="button" class="btn ghost" data-a="cashGapRecalc">Пересчитать лимит</button><button type="button" class="btn ghost" data-a="cashGapTerm">Изменить срок</button>';
-  body+='<button type="button" class="btn ghost" data-a="cashGapExplain">Как посчитано</button>';
-  return cashGapCardWrap(f,body);
+  if(f.temp){if(f.gap)body+='<p class="cash-gap-limit">'+tempLabel+' вкл.</p><p class="fine">Затем обычный план.</p>';body+=cashGapTempActions()}
+  body+=cashGapExplainButton();
+  return cashGapCardWrap(f,body,later?later+cashGapExplainButton('later'):'');
 }
 function cashGapExplanationCutoff(f){return f.temp?f.scopeEnd:f.rec?f.rec.until:f.gap?f.walk.minDate:f.walk.end}
 /* Display only the applied walk ledger for the same cutoff as its summary. */
@@ -14837,7 +14895,8 @@ document.addEventListener('click',function(ev){
   else if(a==='rtNow'){rtFetch(true)}
   else if(a==='curSave'){var mr={};document.querySelectorAll('#ov [data-mr]').forEach(function(e){var v=num(e.value);if(v>0)mr[e.getAttribute('data-mr')]=v});S.mrate=mr;save();closeSheet();render();toast('Курс сохранён')}
   else if(a==='cashGapToggle'){var full=document.getElementById('cash-gap-full');if(full){cashGapExpanded=full.hidden;full.hidden=!cashGapExpanded;b.setAttribute('aria-expanded',String(cashGapExpanded))}}
-  else if(a==='cashGapExplain'){cashGapExplainSheet()}
+  else if(a==='cashGapView'){cashGapViewSelect(v)}
+  else if(a==='cashGapExplain'){cashGapExplainSheet();if(v==='later'){var laterDetail=document.querySelector('#ov .cash-gap-later');if(laterDetail)laterDetail.scrollIntoView({block:'start'})}}
   else if(a==='cashGapBreakIncome'){var incDetails=document.getElementById('cash-gap-in-details');if(incDetails){incDetails.hidden=!incDetails.hidden;b.setAttribute('aria-expanded',String(!incDetails.hidden))}}
   else if(a==='cashGapFinal'){cashGapFinalAsk(v)}
   else if(a==='cashGapApply'){cashGapApplyAsk()}

@@ -24,7 +24,7 @@ async function open(page, state, day = today, url = '/index.html') {
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
     const response = await route.fetch(), html = await response.text();
     if (!html.includes(MARKER)) throw new Error('marker missing');
-    const probe = `window.__VP={read(){return VupsenHost.read()},ask(q){return Vupsen.ask(q)},canon(){var pd=S.simple?null:perDay(),spent=Math.max(0,dayNet(T).v);return {lim:dayLimitNow(),left:homeTodayLeft(pd,spent),spent:spent,bal:balance(),pi:planInfo(),temp:cashGapTempActive()?S.dayLimitTemp:null}},money(n){return money(n)}};\n`;
+    const probe = `window.__VP={read(){return VupsenHost.read()},ask(q){return Vupsen.ask(q)},canon(){var pd=S.simple?null:perDay(),spent=Math.max(0,dayNet(T).v);return {lim:dayLimitNow(),left:homeTodayLeft(pd,spent),spent:spent,bal:balance(),pi:planInfo(),temp:cashGapTempActive()?S.dayLimitTemp:null}},money(n){return money(n)},dateLabel(d){return dlabel(d)}};\n`;
     await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
   });
   await page.addInitScript(({ key, state }) => { localStorage.setItem(key, JSON.stringify(state)); }, { key: KEY, state });
@@ -66,6 +66,7 @@ test('карточка, приветствие и назад на 320 и 390', a
     expect(talk.width).toBeLessThanOrEqual(width);
     await openChat(page);
     await expect(page.getByText('Привет!')).toBeVisible();
+    await expect(page.getByText('Помогу разобраться с бюджетом.')).toBeVisible();
     await expect(page.locator('#vupsen-chat .vc-hero svg')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Почему у меня такой лимит?' })).toBeVisible();
     await expect(page.getByPlaceholder('Спроси Вупсеня…')).toBeVisible();
@@ -157,6 +158,60 @@ test('клавиатура не перекрывает ввод, длинный 
   await page.getByRole('button', { name: 'Отправить' }).click();
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText('Лимит');
   await context.setOffline(false);
+});
+
+test('покупка показывает полный срок прогноза: безопасный и с дефицитом', async ({ page }) => {
+  const payout = {
+    simple: false, dayLimit: 500, nopet: false, pet: { name: 'Вупсень' },
+    accounts: [
+      { id: 'a', type: 'main', name: 'Карта А', start: 5000 },
+      { id: 'b', type: 'other', live: true, name: 'Карта Б', start: 2000 },
+      { id: 'k', type: 'save', name: 'Копилка', start: 1000 }
+    ],
+    incomes: [{ id: 'early', name: 'Зарплата А', amt: 2400, day: 5, scheduled: '2026-12-30', sourceYM: '2027-01', acc: 'b' }],
+    entries: [{ id: 'receipt', type: 'i', cat: 'salary', amt: 1500, date: today, acc: 'b', iid: 'early', payYm: '2027-01' }],
+    recur: [{ id: 'rent', name: 'Аренда', amt: 3000, day: 26, cat: 'rent', acc: 'a' }]
+  };
+  await open(page, profile(payout));
+  await page.waitForFunction(() => (localStorage.getItem('podkopka-v1') || '').includes('planHistRestored'));
+  let prev = '';
+  for (let i = 0; i < 20; i++) {
+    const cur = await page.evaluate(() => localStorage.getItem('podkopka-v1'));
+    if (cur === prev) break;
+    prev = cur;
+    await page.waitForTimeout(50);
+  }
+  const before = await freeze(page);
+  await openChat(page);
+
+  await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо за 400?');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  const okBuy = await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 400?'));
+  expect(okBuy.reasons).toContain('forecast-ok');
+  expect(okBuy.dates.until).toBeTruthy();
+  const untilLabel = await page.evaluate(d => window.__VP.dateLabel(d), okBuy.dates.until);
+  const okCard = page.locator('#vupsen-chat .vc-msg.bot').last();
+  await expect(okCard).toContainText('До ' + untilLabel);
+  await expect(okCard).toContainText('прогноз не показывает дефицит');
+  await expect(okCard).toContainText('Безопасный остаток ' + await page.evaluate(n => window.__VP.money(n), okBuy.amounts.safe));
+  await expect(okCard).toContainText('Это оценка по текущему плану, а не обещание.');
+  await expect(okCard).not.toContainText('пока не могу оценить');
+
+  await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо за 6000?');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  const gapBuy = await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 6000?'));
+  expect(gapBuy.reasons).toContain('forecast-gap');
+  expect(gapBuy.dates.until).toBeTruthy();
+  expect(gapBuy.dates.gapDate).toBeTruthy();
+  const gapUntil = await page.evaluate(d => window.__VP.dateLabel(d), gapBuy.dates.until);
+  const gapDay = await page.evaluate(d => window.__VP.dateLabel(d), gapBuy.dates.gapDate);
+  const gapCard = page.locator('#vupsen-chat .vc-msg.bot').last();
+  await expect(gapCard).toContainText('До ' + gapUntil);
+  await expect(gapCard).toContainText('по прогнозу не хватит ' + await page.evaluate(n => window.__VP.money(n), gapBuy.amounts.need));
+  await expect(gapCard).toContainText(gapDay);
+  await expect(gapCard).toContainText('Безопасный остаток ' + await page.evaluate(n => window.__VP.money(n), gapBuy.amounts.safe));
+  await expect(gapCard).toContainText('Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');
+  expect(await freeze(page)).toEqual(before);
 });
 
 test('системная кнопка назад закрывает чат, демо ?vupsen=1 сохраняется', async ({ page }) => {

@@ -16806,14 +16806,34 @@ function vupsenChatAva(size){
   try{return monster('happy',size||36,null,null,null)}catch(e){return ''}
 }
 function vupsenChatMoney(n){return money(n).replace(/ /g,'\u00a0')}
+function vupsenChatOutlookHtml(ans){
+  var r=ans.reasons||[],a=ans.amounts||{},d=ans.dates||{},t=ans.text||'',phrase='';
+  if(r.indexOf('forecast-gap')>=0&&d.until){
+    phrase='До '+dlabel(d.until)+' по прогнозу не хватит'+(a.need!=null?' '+money(a.need):'')+(d.gapDate?' ('+dlabel(d.gapDate)+')':'')+'.';
+    if(a.safe!=null)phrase+=' Безопасный остаток '+money(a.safe)+'.';
+    phrase+=' Наличие денег на счёте само по себе не значит, что их хватит до выплаты.';
+  }else if(r.indexOf('forecast-ok')>=0&&d.until){
+    phrase='До '+dlabel(d.until)+' прогноз не показывает дефицит.';
+    if(a.safe!=null)phrase+=' Безопасный остаток '+money(a.safe)+'.';
+    phrase+=' Это оценка по текущему плану, а не обещание.';
+  }else{
+    var mark=t.indexOf('Последствия до выплаты');
+    if(mark>=0)phrase=t.slice(mark);
+    else{
+      var m=t.match(/До .+?(?:по прогнозу не хватит|прогноз не показывает дефицит)[\s\S]*$/);
+      if(m)phrase=m[0];
+    }
+  }
+  return phrase?'<p class="fine" style="margin:8px 0 0">'+esc(phrase)+'</p>':'';
+}
 function vupsenChatBotHtml(ans){
   var ava='<span class="vc-ava" aria-hidden="true">'+vupsenChatAva(28)+'</span>';
   if(!ans||ans.needClarify||!ans.ok)return '<div class="vc-msg bot">'+ava+'<div class="vc-bub">'+esc(ans&&ans.text?ans.text:'Не понял вопрос. Уточни, пожалуйста.')+'</div></div>';
   if(ans.skill==='purchase'&&ans.amounts){
-    var a=ans.amounts,r=ans.reasons||[],t=ans.text||'',mark=t.search(/Последствия до выплаты|по прогнозу|прогноз не показывает/);
+    var a=ans.amounts,r=ans.reasons||[];
     var lead=r.indexOf('over-limit')>=0&&r.indexOf('no-funds')>=0?'Покупка больше дневного лимита, и свободных средств не хватает.':r.indexOf('over-limit')>=0?'На счёте хватит, но покупка больше дневного лимита.':r.indexOf('no-funds')>=0?'Свободных средств не хватает.':r.indexOf('over-available')>=0?'Покупка больше суммы, доступной сегодня.':a.left==null?'План не задан, поэтому остаток на сегодня неизвестен.':'Покупка укладывается в доступное на сегодня.';
     var warn=a.overLimit>0?'<div class="vc-warn">Лимит будет превышен на '+vupsenChatMoney(a.overLimit)+'</div>':(r.indexOf('no-funds')>=0?'<div class="vc-warn">Свободных средств не хватает: сейчас '+vupsenChatMoney(a.balance)+'</div>':'');
-    return '<div class="vc-msg bot">'+ava+'<div class="vc-bub"><div>'+esc(lead)+'</div><div class="vc-card"><div><span>Доступно сегодня</span><b>'+(a.left==null?'план не задан':money(a.left))+'</b></div><div><span>Цена покупки</span><b>'+money(a.purchase)+'</b></div><div><span>Останется на сегодня</span><b>'+(a.afterLeft==null?'—':money(a.afterLeft))+'</b></div><div><span>Свободные средства</span><b>'+money(a.balance)+'</b></div></div>'+warn+(mark>=0?'<p class="fine" style="margin:8px 0 0">'+esc(t.slice(mark))+'</p>':'')+'</div></div>';
+    return '<div class="vc-msg bot">'+ava+'<div class="vc-bub"><div>'+esc(lead)+'</div><div class="vc-card"><div><span>Доступно сегодня</span><b>'+(a.left==null?'план не задан':money(a.left))+'</b></div><div><span>Цена покупки</span><b>'+money(a.purchase)+'</b></div><div><span>Останется на сегодня</span><b>'+(a.afterLeft==null?'—':money(a.afterLeft))+'</b></div><div><span>Свободные средства</span><b>'+money(a.balance)+'</b></div></div>'+warn+vupsenChatOutlookHtml(ans)+'</div></div>';
   }
   return '<div class="vc-msg bot">'+ava+'<div class="vc-bub">'+esc(ans.text||'')+'</div></div>';
 }
@@ -16822,7 +16842,7 @@ function vupsenChatRender(keepDraft){
   var draft=keepDraft&&document.getElementById('vc-q')?document.getElementById('vc-q').value:'';
   var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?'];
   var log=VU_CHAT.map(function(m){return m.role==='user'?'<div class="vc-msg me"><div class="vc-bub">'+esc(m.text)+'</div></div>':vupsenChatBotHtml(m.ans)}).join('');
-  box.innerHTML='<div class="vc-top"><button type="button" class="ico" data-a="vupsenBack" aria-label="Назад">‹</button><span class="vc-ava" aria-hidden="true">'+vupsenChatAva(36)+'</span><div style="flex:1;min-width:0"><h2 id="vupsen-chat-title">Вупсень</h2><span class="fine">Рядом, даже без интернета</span></div><button type="button" class="ico" data-a="vupsenMenu" aria-label="Ещё">⋯</button><div class="vc-menu" id="vc-menu" hidden><button type="button" class="btn ghost sm" data-a="vupsenClear">Очистить переписку</button></div></div><div class="vc-log" id="vc-log">'+(VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>':'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(148)+'</div><b>Привет!</b><p class="fine">Давай помогу над твоим бюджетом.</p></div><p>Я могу объяснить твой дневной лимит или помочь оценить покупку. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>')+'</div><form class="vc-compose" id="vc-form"><input id="vc-q" name="q" maxlength="180" placeholder="Спроси Вупсеня…" autocomplete="off" aria-label="Спроси Вупсеня"><button type="submit" data-a="vupsenSend" aria-label="Отправить">↑</button></form><p class="fine vc-foot">Расчёты по твоему текущему плану · ничего не списываю!</p>';
+  box.innerHTML='<div class="vc-top"><button type="button" class="ico" data-a="vupsenBack" aria-label="Назад">‹</button><span class="vc-ava" aria-hidden="true">'+vupsenChatAva(36)+'</span><div style="flex:1;min-width:0"><h2 id="vupsen-chat-title">Вупсень</h2><span class="fine">Рядом, даже без интернета</span></div><button type="button" class="ico" data-a="vupsenMenu" aria-label="Ещё">⋯</button><div class="vc-menu" id="vc-menu" hidden><button type="button" class="btn ghost sm" data-a="vupsenClear">Очистить переписку</button></div></div><div class="vc-log" id="vc-log">'+(VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>':'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(148)+'</div><b>Привет!</b><p class="fine">Помогу разобраться с бюджетом.</p></div><p>Я могу объяснить твой дневной лимит или помочь оценить покупку. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>')+'</div><form class="vc-compose" id="vc-form"><input id="vc-q" name="q" maxlength="180" placeholder="Спроси Вупсеня…" autocomplete="off" aria-label="Спроси Вупсеня"><button type="submit" data-a="vupsenSend" aria-label="Отправить">↑</button></form><p class="fine vc-foot">Расчёты по твоему текущему плану · ничего не списываю!</p>';
   var form=document.getElementById('vc-form'),qel=document.getElementById('vc-q');
   if(form)form.addEventListener('submit',function(ev){ev.preventDefault();vupsenChatAsk(qel?qel.value:'')});
   if(qel&&draft)qel.value=draft;

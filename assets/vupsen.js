@@ -31,7 +31,7 @@
   function money(n){return host&&host.money?host.money(n):String(n)}
   function dlabel(d){return host&&host.dateLabel?host.dateLabel(d):d}
   function clarify(text){
-    return {ok:false,skill:null,intent:null,needClarify:true,text:text||'Не понял вопрос. Можно спросить: почему такой лимит, сколько можно потратить сегодня, до какого числа временный лимит или почему сегодня доступно 0.',amounts:null,dates:null,reasons:['unknown']};
+    return {ok:false,skill:null,intent:null,needClarify:true,text:text||'Не понял вопрос. Можно спросить: почему такой лимит, сколько можно потратить сегодня, сколько уже потрачено сегодня, до какого числа временный лимит, почему сегодня доступно 0 или можно ли купить что-то за указанную сумму.',amounts:null,dates:null,reasons:['unknown']};
   }
   function pack(skill,intent,text,snap,reasons){
     return {
@@ -88,28 +88,134 @@
     return tokens.some(function(tok){return stems.some(function(st){return tok===st||tok.indexOf(st)===0})});
   }
   function otherTopic(tokens,q){
-    return hasStem(tokens,['копилк','зарплат','покупк','месяц','купить','кольц','плюс','минус'])||/сколько будет/.test(q);
+    return hasStem(tokens,['копилк','зарплат','месяц','плюс','минус'])||/сколько будет/.test(q);
+  }
+  function otherDay(tokens){
+    return hasAny(tokens,['вчера','завтра','позавчера','послезавтра'])
+      ||hasStem(tokens,['январ','феврал','март','апрел','июн','июл','август','сентябр','октябр','ноябр','декабр','понедельник','вторник','сред','четверг','пятниц','суббот','воскресен','недел'])
+      ||(hasAny(tokens,['через'])&&hasStem(tokens,['ден','дн','недел','месяц','год']));
   }
   function classifyDayLimit(query){
     var q=norm(query),tokens=q?q.split(' ').filter(Boolean):[];
     if(!q||otherTopic(tokens,q))return null;
+    if(hasStem(tokens,['купить','покупк','кольц']))return null;
     var zero=hasZero(q,tokens);
     var today=hasAny(tokens,['сегодня','сейчас']);
-    var limit=hasAny(tokens,['лимит','лимита','лимите','лимиту']);
+    var limit=hasAny(tokens,['лимит','лимита','лимите','лимиту','бюджет','бюджета']);
     var temp=hasAny(tokens,['временный','временного','временным','временно']);
     var why=hasAny(tokens,['почему','зачем','откуда']);
-    var which=hasAny(tokens,['какой','такой','какая','какое']);
-    var spendVerb=hasAny(tokens,['потратить','потрать','тратить','потратил','потратила']);
+    var which=hasAny(tokens,['какой','такой','какая','какое','маленький','маленьк']);
+    var spendInf=hasAny(tokens,['потратить','потрать','тратить']);
+    var spentPast=hasAny(tokens,['потратил','потратила','потратили','потрачено']);
     var can=hasAny(tokens,['могу','можно']);
     var available=hasAny(tokens,['доступно']);
     var left=hasAny(tokens,['осталось']);
     var until=hasAny(tokens,['какого','какой','когда','числа','даты','срок','срока','кончится']);
+    if(otherDay(tokens))return 'need-date';
     if(zero&&(today||available)&&(why||available||today))return 'why-zero';
     if(temp&&limit&&(until||why||which||hasAny(tokens,['до'])))return 'temp-until';
     if(temp&&until)return 'temp-until';
-    if(today&&(spendVerb||available||(can&&spendVerb)||(hasAny(tokens,['сколько'])&&(spendVerb||can||available||left))))return 'spend-today';
+    if(spentPast&&today&&hasAny(tokens,['сколько'])&&!can)return 'spent-today';
+    if(today&&(spendInf||available||(can&&spendInf)||(hasAny(tokens,['сколько'])&&(spendInf||can||available||left)&&!spentPast)))return 'spend-today';
+    if(!today&&can&&spendInf&&hasAny(tokens,['сколько']))return 'need-date';
     if(limit&&(why||which))return 'why-limit';
     return null;
+  }
+  var WORD_AMT={тысяча:1000,тысячи:1000,тысяч:1000,тысячу:1000,тыс:1000};
+  var WORD_N={один:1,одна:1,две:2,два:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9,десять:10};
+  var CUR_MARKS=[
+    ['RUB',/₽|руб(?:лей|ля|ль)?|(^|[^a-z])rub([^a-z]|$)/],
+    ['USD',/\$|доллар|(^|[^a-z])usd([^a-z]|$)/],
+    ['EUR',/€|евро|(^|[^a-z])eur([^a-z]|$)/],
+    ['GBP',/£|фунт|(^|[^a-z])gbp([^a-z]|$)/],
+    ['KZT',/₸|тенге|(^|[^a-z])kzt([^a-z]|$)/],
+    ['GEL',/₾|(^|[^a-z])gel([^a-z]|$)/],
+    ['UAH',/₴|гривн|(^|[^a-z])uah([^a-z]|$)/],
+    ['CNY',/¥|юан|(^|[^a-z])cny([^a-z]|$)/],
+    ['JPY',/(^|[^a-z])jpy([^a-z]|$)|иен/],
+    ['TRY',/₺|(^|[^a-z])try([^a-z]|$)/],
+    ['BYN',/(^|[^a-z])byn([^a-z]|$)/],
+    ['CHF',/(^|[^a-z])chf([^a-z]|$)/],
+    ['PLN',/zł|(^|[^a-z])pln([^a-z]|$)/],
+    ['INR',/₹|(^|[^a-z])inr([^a-z]|$)/],
+    ['KRW',/₩|(^|[^a-z])krw([^a-z]|$)/],
+    ['THB',/฿|(^|[^a-z])thb([^a-z]|$)/],
+    ['AMD',/֏|(^|[^a-z])amd([^a-z]|$)/],
+    ['AZN',/₼|(^|[^a-z])azn([^a-z]|$)/],
+    ['ILS',/₪|(^|[^a-z])ils([^a-z]|$)/],
+    ['CAD',/c\$|(^|[^a-z])cad([^a-z]|$)/]
+  ];
+  var KNOWN_CUR={RUB:1,USD:1,EUR:1,GEL:1,KZT:1,BYN:1,AMD:1,UZS:1,KGS:1,TJS:1,AZN:1,TRY:1,RSD:1,MDL:1,UAH:1,PLN:1,CZK:1,HUF:1,GBP:1,CHF:1,ILS:1,AED:1,THB:1,VND:1,IDR:1,CNY:1,JPY:1,KRW:1,INR:1,MNT:1,CAD:1};
+  function detectCurrencies(low){
+    var found=[],re=/(?:^|[^a-z])([a-z]{3})(?![a-z])/g,m,code;
+    CUR_MARKS.forEach(function(row){
+      if(row[1].test(low)&&found.indexOf(row[0])<0)found.push(row[0]);
+    });
+    while((m=re.exec(low))){
+      code=m[1].toUpperCase();
+      if(KNOWN_CUR[code]){if(found.indexOf(code)<0)found.push(code)}
+      else if(found.indexOf('UNK')<0)found.push('UNK');
+    }
+    if(/[¥$€£₸₾֏₴₺₼₪฿₫₩₮₹]/.test(low)&&!found.length)found.push('UNK');
+    return found;
+  }
+  function scanMoney(low){
+    var out=[],re=/(^|[^0-9])([−\-–—]\s*)?((?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+)|\d+)(?:[.,](\d{1,2})(?!\d))?(?:\s*(?:([кk])(?![а-яa-z0-9])|(тыс(?:яч[ауи]?)?|тысячи)\.?))?/g,m;
+    while((m=re.exec(low))){
+      var whole=m[3].replace(/[ \u00a0\u202f]/g,''),frac=m[4]||'';
+      var n=parseFloat(whole+(frac?'.'+frac:''));
+      if(!isFinite(n))continue;
+      if(m[5]||m[6]){
+        if(n>=1000){out.push(NaN);continue}
+        n*=1000;
+      }
+      n=Math.round(n*100)/100;
+      if(m[2])n=-n;
+      out.push(n);
+    }
+    return out;
+  }
+  function negativeMoney(low){
+    return /(?:^|[^0-9а-яa-z])(?:[−\-–—]|минус)\s*(?:\d|один|одна|две|два|три|четыре|пять|шесть|семь|восемь|девять|десять|тысяч|тыс)/.test(low);
+  }
+  function parsePurchaseAmount(query,snap){
+    var raw=String(query||''),low=raw.toLowerCase().replace(/ё/g,'е'),q=norm(raw);
+    var tokens=q?q.split(' ').filter(Boolean):[];
+    if(otherDay(tokens))return {needClarify:true,text:'Покупку оцениваю только на сегодня. Уточни дату и сумму.'};
+    var profile=(snap&&snap.cur)||'RUB';
+    var curs=detectCurrencies(low);
+    if(curs.indexOf('UNK')>=0)return {needClarify:true,text:'Валюта суммы неясна. Уточни сумму в валюте профиля.'};
+    if(curs.length>1)return {needClarify:true,text:'В вопросе несколько валют. Уточни одну сумму в валюте профиля.'};
+    var amounts=scanMoney(low),i;
+    if(negativeMoney(low)||amounts.some(function(v){return !(v>0)}))return {needClarify:true,text:'Сумма покупки должна быть положительной. Уточни сумму.'};
+    for(i=0;i<tokens.length-1;i++){
+      if(WORD_N[tokens[i]]&&WORD_AMT[tokens[i+1]])amounts.push(WORD_N[tokens[i]]*WORD_AMT[tokens[i+1]]);
+      if(/^\d+(?:[.,]\d+)?$/.test(tokens[i])&&WORD_AMT[tokens[i+1]])amounts.push(parseFloat(tokens[i].replace(',','.'))*WORD_AMT[tokens[i+1]]);
+    }
+    if(hasAny(tokens,['тысяча','тысячу','тысячи','тыс'])&&!amounts.length)amounts.push(1000);
+    var uniq=[];
+    amounts.forEach(function(v){if(v>0&&uniq.indexOf(v)<0)uniq.push(v)});
+    if(!uniq.length)return {needClarify:true,text:'Назови одну сумму покупки, например 5 000 или 5к. Ничего не угадываю.'};
+    if(uniq.length>1)return {needClarify:true,text:'В вопросе несколько сумм. Уточни одну сумму покупки.'};
+    var amount=uniq[0],foundCur=curs[0]||null;
+    if(foundCur&&foundCur!==profile){
+      if(!host||!host.convert)return {needClarify:true,text:'Сумма в другой валюте. Уточни сумму в валюте профиля.'};
+      var conv=host.convert(amount,foundCur);
+      if(!conv||!conv.ok)return {needClarify:true,text:'Нет надёжного курса для этой валюты. Уточни сумму в валюте профиля.'};
+      amount=conv.amount;
+    }
+    return {amount:amount};
+  }
+  function classifyPurchase(query){
+    var q=norm(query),tokens=q?q.split(' ').filter(Boolean):[];
+    if(!q)return 0;
+    var buy=hasStem(tokens,['купить','покупк','кольц']);
+    if(otherTopic(tokens,q)&&!buy)return 0;
+    var whatIf=/что будет/.test(q)||hasAny(tokens,['если']);
+    var spend=hasAny(tokens,['потратить','потрачу','потратишь','потрат']);
+    var enough=hasAny(tokens,['хватит','хватитли'])||/хватит ли/.test(q);
+    if(buy||(whatIf&&spend)||(enough&&(buy||hasStem(tokens,['покупк'])||/\d/.test(q)||hasAny(tokens,['тысяч','тысячи','тысячу','к']))))return 0.97;
+    return 0;
   }
   var dayLimitSkill={
     id:'day-limit',
@@ -118,8 +224,9 @@
       var intent=classifyDayLimit(query);
       if(intent==='why-zero')return 0.96;
       if(intent==='temp-until')return 0.93;
-      if(intent==='spend-today')return 0.9;
+      if(intent==='spend-today'||intent==='spent-today')return 0.9;
       if(intent==='why-limit')return 0.88;
+      if(intent==='need-date')return 0.86;
       return 0;
     },
     intent:function(query){
@@ -129,6 +236,8 @@
       if(!snap||!snap.ok)return clarify('Сейчас нет данных, по которым можно ответить. Цифры не выдумываю.');
       var intent=this.intent(query);
       var reasons=leftReasons(snap);
+      if(intent==='need-date')return clarify('Уточни дату: сегодня или другой день? За другой день этими данными не отвечаю.');
+      if(intent==='spent-today')return pack(this.id,intent,'Сегодня уже потрачено '+money(snap.spent)+'.',snap,['spent-today']);
       if(intent==='temp-until'){
         if(snap.temp)return pack(this.id,intent,'Временный лимит '+money(snap.temp.v)+' в день действует до '+dlabel(snap.temp.until)+' включительно. Обычный план — '+(snap.ordinary>0?money(snap.ordinary)+' в день':'не задан')+'.',snap,['temp-limit']);
         if(snap.tempExpired)return pack(this.id,intent,'Временный лимит уже закончился '+dlabel(snap.tempExpired.until)+'. Сейчас действует обычный план: '+(snap.ordinary>0?money(snap.ordinary)+' в день ('+srcPhrase(snap)+')':'не задан')+'.',snap,['temp-expired']);
@@ -186,6 +295,48 @@
       else mountDemo();
     }
   }
+  var purchaseSkill={
+    id:'purchase',
+    title:'Оценка покупки',
+    match:function(query){return classifyPurchase(query)},
+    run:function(query,snap){
+      if(!snap||!snap.ok)return clarify('Сейчас нет данных, по которым можно ответить. Цифры не выдумываю.');
+      var parsed=parsePurchaseAmount(query,snap);
+      if(parsed.needClarify)return clarify(parsed.text);
+      var amount=parsed.amount,left=snap.left,balance=snap.balance;
+      var afterLeft=left==null?null:Math.max(0,left-amount);
+      var overLimit=left==null?null:Math.max(0,snap.spent+amount-(snap.limit||0));
+      var fundsOk=balance+1e-9>=amount;
+      var bits=['Сегодня доступно '+(left==null?'неизвестно: план не задан':money(left))+'.'];
+      bits.push('Покупка '+money(amount)+'.');
+      if(left!=null)bits.push('После покупки на сегодня останется '+money(afterLeft)+'.');
+      if(overLimit>0)bits.push('Она превышает дневной лимит на '+money(overLimit)+'.');
+      else if(left!=null)bits.push('В дневной лимит укладывается.');
+      bits.push(fundsOk?'Свободных средств на счёте хватает на эту сумму.':'Свободных средств не хватает: сейчас '+money(balance)+'.');
+      var outlook=host&&host.outlook?host.outlook(amount):null;
+      var reasons=['purchase'];
+      if(!outlook||!outlook.ok){
+        bits.push('Последствия до выплаты пока не могу оценить'+(outlook&&outlook.blocker?': '+outlook.blocker:'')+'.');
+        reasons.push('no-outlook');
+      }else if(outlook.gap){
+        bits.push('До '+dlabel(outlook.until)+' по прогнозу не хватит '+money(outlook.need)+' ('+dlabel(outlook.gapDate)+'). Безопасный остаток '+money(outlook.safe)+'. Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');
+        reasons.push('forecast-gap');
+      }else{
+        bits.push('До '+dlabel(outlook.until)+' прогноз не показывает дефицит. Безопасный остаток '+money(outlook.safe)+'. Это оценка по текущему плану, а не обещание.');
+        reasons.push('forecast-ok');
+      }
+      if(!fundsOk)reasons.push('no-funds');
+      if(overLimit>0)reasons.push('over-limit');
+      if(left!=null&&amount>left+1e-9)reasons.push('over-available');
+      return {
+        ok:true,skill:this.id,intent:'purchase',needClarify:false,text:bits.join(' '),
+        amounts:{limit:snap.limit,left:left,spent:snap.spent,balance:balance,purchase:amount,afterLeft:afterLeft,overLimit:overLimit,safe:outlook&&outlook.ok?outlook.safe:null,need:outlook&&outlook.ok?outlook.need:null},
+        dates:{today:snap.today,until:outlook&&outlook.ok?outlook.until:null,gapDate:outlook&&outlook.gap?outlook.gapDate:null},
+        reasons:reasons
+      };
+    }
+  };
   register(dayLimitSkill);
+  register(purchaseSkill);
   root.Vupsen={register:register,ask:ask,attach:attach,skills:function(){return skills.map(function(s){return s.id})},norm:norm};
 })(typeof window!=='undefined'?window:this);

@@ -6555,8 +6555,39 @@ function vupsenFinanceRead(){
     tempExpired:expired?{v:Math.max(0,+stored.v||0),until:stored.until}:null,
     spent:spent,left:homeTodayLeft(pd,spent),balance:balance(),
     pd:pd?{val:pd.val,days:pd.days,nextIn:pd.nextIn,waitingToday:!!pd.waitingToday,fxGap:!!pd.fxGap}:null,
-    accounts:live
+    accounts:live,cur:baseCur(),curSym:sym()
   };
+}
+function vupsenPurchaseOutlook(amount){
+  amount=Math.max(0,+amount||0);
+  if(typeof loadCorrupt!=='undefined'&&loadCorrupt||!S)return {ok:false,reason:'no-data'};
+  var pi=planInfo();
+  if(pi.fxGap||(pi.c&&pi.c.fxGap))return {ok:false,reason:'fx-gap',blocker:'нет курса валюты'};
+  var c=cashGapContext();
+  if(c.pack&&c.pack.fxGap)return {ok:false,reason:'fx-gap',blocker:'нет курса валюты'};
+  var pd=S.simple?null:perDay(),until=null;
+  if(pd&&pd.nextIn){
+    until=pd.waitingToday||pd.nextIn<=T?T:iso(addDays(parse(pd.nextIn),-1));
+  }else{
+    var near=cashGapNearestIncome((c.pack&&c.pack.ev)||[]);
+    if(near&&near.date>T)until=iso(addDays(parse(near.date),-1));
+  }
+  if(!until)return {ok:false,reason:'no-payout',blocker:'нет даты следующей выплаты'};
+  var sim=Object.assign({},c,{start:c.start-amount,spentToday:c.spentToday+amount});
+  var walk=cashGapWalk(null,sim);
+  if(until<T)until=T;
+  if(until>walk.end)until=walk.end;
+  var range=cashGapRange(walk,T,until);
+  return {ok:true,until:until,gap:!!range.gap,gapDate:range.gapDate,need:range.need||0,min:range.min,minDate:range.minDate,safe:Math.max(0,range.min)};
+}
+function vupsenConvert(amount,fromCur){
+  fromCur=String(fromCur||baseCur()).toUpperCase();
+  if(fromCur===baseCur())return {ok:true,amount:+amount||0};
+  if(!CUR[fromCur])return {ok:false,reason:'unknown-cur'};
+  var info=typeof rateInfo==='function'?rateInfo(fromCur):null;
+  var rate=info&&+info.v>0&&info.src!=='none'?+info.v:0;
+  if(!(rate>0))return {ok:false,reason:'no-rate'};
+  return {ok:true,amount:(+amount||0)*rate};
 }
 function planDefaults(){var c=S.planCalc||{};
   if(!S.simple&&(S.incomes||[]).length){var fp=fullPlan();return {inc:c.inc!=null?c.inc:(fp.inc||''),fixed:c.fixed!=null?c.fixed:(fp.fixed||''),save:c.save!=null?c.save:(fp.save||''),irr:c.irr!=null?c.irr:(fp.irr||'')} }
@@ -16726,7 +16757,7 @@ bigApply();render();try{onbMaybe()}catch(e){}try{rtFetch()}catch(e){}try{remSync
     if(focus&&q!=='i'){setTimeout(function(){var a=document.getElementById('f_amt');if(!a)return;a.focus();try{a.select()}catch(e){}try{if(a.showPicker)a.showPicker()}catch(e){}},120)}
     return}})();
 document.addEventListener('sch-update-draft',function(){toast('Сначала сохрани или закрой открытую форму.',true)});
-try{window.VupsenHost={read:vupsenFinanceRead,money:money,dateLabel:dlabel};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
+try{window.VupsenHost={read:vupsenFinanceRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
 })();
 /* Новая версия на сайте: проверка и установка доступны в настройках. */
 window.__schOk=true;

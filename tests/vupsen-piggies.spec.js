@@ -115,6 +115,20 @@ test('копилки: неоднозначность, неизвестное и�
   expect(ans.amounts.balance).toBe(2000);
   expect(ans.piggy.name).toBe('Отпуск море');
 
+  ans = await askSafe(page, 'Сколько у меня в копилке Отпуск?');
+  expect(ans.needClarify).toBeTruthy();
+  expect(ans.amounts).toBeNull();
+  expect(ans.text).toMatch(/Отпуск/);
+  expect(ans.text).toMatch(/Отпуск море/);
+
+  ans = await askSafe(page, 'Сколько у меня в копилках Отпуск и Отпуск море?');
+  expect(ans.needClarify).toBeTruthy();
+  expect(ans.amounts).toBeNull();
+
+  ans = await askSafe(page, 'Сколько у меня в копилках Отпуск море и Отпуск?');
+  expect(ans.needClarify).toBeTruthy();
+  expect(ans.amounts).toBeNull();
+
   ans = await askSafe(page, 'Сколько у меня в копилке Космос?');
   expect(ans.needClarify).toBeTruthy();
   expect(ans.amounts).toBeNull();

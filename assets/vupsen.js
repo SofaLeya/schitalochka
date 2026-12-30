@@ -352,39 +352,40 @@
     if(pig&&hasAny(tokens,['сколько']))return 'balance';
     return pig? 'need-intent':null;
   }
-  function phraseIn(q,name){
-    if(!q||!name)return false;
-    var i=0;
+  function phraseRanges(q,name){
+    var out=[],i=0;
+    if(!q||!name)return out;
     while((i=q.indexOf(name,i))>=0){
       var before=i===0||q.charAt(i-1)===' ';
       var after=i+name.length===q.length||q.charAt(i+name.length)===' ';
-      if(before&&after)return true;
+      if(before&&after)out.push({start:i,end:i+name.length});
       i+=1;
     }
-    return false;
+    return out;
+  }
+  function phraseCovered(range,longer){
+    return longer.some(function(r){return range.start>=r.start&&range.end<=r.end});
   }
   function phrasePrefix(longer,shorter){
     return longer===shorter||longer.indexOf(shorter+' ')===0;
   }
   function piggyHits(query,list){
-    var q=norm(query),exact=[];
+    var q=norm(query),matches=[],hits=[];
     (list||[]).forEach(function(p){
-      var n=norm(p.name);
-      if(n&&phraseIn(q,n))exact.push(p);
+      var n=norm(p.name),ranges=n?phraseRanges(q,n):[];
+      if(ranges.length)matches.push({p:p,n:n,ranges:ranges});
     });
-    if(exact.length>1){
-      exact=exact.filter(function(p){
-        var n=norm(p.name);
-        return !exact.some(function(o){return o!==p&&phrasePrefix(norm(o.name),n)&&norm(o.name)!==n});
-      });
+    matches.forEach(function(m){
+      var longer=[];
+      matches.forEach(function(o){if(o!==m&&o.n.length>m.n.length)longer=longer.concat(o.ranges)});
+      if(m.ranges.some(function(r){return !phraseCovered(r,longer)}))hits.push(m.p);
+    });
+    if(hits.length===1){
+      var n=norm(hits[0].name);
+      var extra=(list||[]).filter(function(p){var m=norm(p.name);return m!==n&&phrasePrefix(m,n)});
+      if(extra.length)return hits.concat(extra);
     }
-    if(exact.length===1){
-      var n=norm(exact[0].name);
-      var longer=(list||[]).filter(function(p){var m=norm(p.name);return m!==n&&phrasePrefix(m,n)});
-      if(longer.length&&!longer.some(function(p){return phraseIn(q,norm(p.name))}))return exact.concat(longer);
-      return exact;
-    }
-    return exact;
+    return hits;
   }
   function piggyPack(intent,text,p,reasons){
     return {

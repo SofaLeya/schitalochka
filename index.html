@@ -6585,41 +6585,53 @@ function vupsenFinanceRead(){
     tempExpired:expired?{v:Math.max(0,+stored.v||0),until:stored.until}:null,
     spent:spent,left:homeTodayLeft(pd,spent),balance:balance(),
     pd:pd?{val:pd.val,days:pd.days,nextIn:pd.nextIn,waitingToday:!!pd.waitingToday,fxGap:!!pd.fxGap}:null,
-    accounts:live,cur:baseCur(),curSym:sym(),piggies:vupsenPiggiesRead()
+    accounts:live,cur:baseCur(),curSym:sym()
   };
 }
-function vupsenNextRuleDate(day){
-  day=+day||1;
-  var ym=T.slice(0,7),d=planned(ym,day);
-  if(d<T)d=planned(nextYM(ym,1),day);
-  return d;
+function vupsenRateOk(c){
+  if(!c||c===baseCur())return true;
+  var i=rateInfo(c);return !!(i&&i.src!=='none'&&+i.v>0);
+}
+function vupsenToBase(amount,c){
+  if(!c||c===baseCur())return +amount||0;
+  if(!vupsenRateOk(c))return null;
+  return (+amount||0)*rateOf(c);
+}
+function vupsenBillGap(a,bill){
+  var pigCur=accCur(a),billCur=recurCur(bill.r),balN=accBalN(a),billN=recurNative(bill.r);
+  if(pigCur===billCur){
+    var same=Math.max(0,billN-balN);
+    return {gap:same,gapText:mon(same,pigCur),gapCur:pigCur,comparable:true};
+  }
+  var balBase=vupsenToBase(balN,pigCur),billBase=vupsenToBase(billN,billCur);
+  if(balBase==null||billBase==null)return {gap:null,gapText:null,gapCur:null,comparable:false};
+  var gap=Math.max(0,billBase-balBase);
+  return {gap:gap,gapText:money(gap),gapCur:baseCur(),comparable:true};
 }
 function vupsenPiggiesRead(){
   if(typeof loadCorrupt!=='undefined'&&loadCorrupt||!S)return [];
-  var smartNext=Object.create(null),hasSmart=false;
+  var nextBy=Object.create(null);
   try{
-    if((S.potPlans&&Object.keys(S.potPlans).length)||billStashConfig(S.billStash)){
-      hasSmart=true;
-      potUpcoming().rows.forEach(function(r){
-        (r.items||[]).forEach(function(i){if(i&&i.acc&&!smartNext[i.acc]&&+i.amt>0)smartNext[i.acc]={date:r.date,amt:+i.amt}});
+    potUpcoming(null,null,null,true).rows.forEach(function(r){
+      if(!r||!r.date||r.date<T)return;
+      var add=Object.create(null);
+      (r.items||[]).concat(r.manualItems||[]).forEach(function(i){
+        if(!i||!i.acc||!(+i.amt>0))return;
+        add[i.acc]=(add[i.acc]||0)+(+i.amt);
       });
-    }
-  }catch(e){hasSmart=false}
+      Object.keys(add).forEach(function(id){
+        if(!nextBy[id])nextBy[id]={date:r.date,amt:add[id],src:'upcoming'};
+        else if(nextBy[id].date===r.date)nextBy[id].amt+=add[id];
+      });
+    });
+  }catch(e){nextBy=Object.create(null)}
   return saveFunds().map(function(a){
-    var fx=isFx(a),cur=accCur(a),balN=accBalN(a),info=fx?rateInfo(a.cur):{v:1,src:'base'};
-    var rateOk=!fx||(info&&info.src!=='none'&&+info.v>0);
+    var fx=isFx(a),cur=accCur(a),balN=accBalN(a);
+    var rateOk=vupsenRateOk(cur);
     var goal=+a.goal||0,left=goal>0?goal-balN:null;
     var plan=potPlan(a.id),rules=potManualRules(a.id).filter(function(r){return ruleOn(r)});
-    var next=null;
-    if(plan&&smartNext[a.id])next={date:smartNext[a.id].date,amt:smartNext[a.id].amt,src:'plan'};
-    else if(rules.length){
-      rules.forEach(function(r){
-        var d=vupsenNextRuleDate(r.day),amt=ruleCap(r);
-        if(!(amt>0))return;
-        if(!next||d<next.date)next={date:d,amt:amt,src:'rule'};
-      });
-    }
-    var bills=potBillSchedules(a.id),bill=bills[0]||null;
+    var next=nextBy[a.id]||null;
+    var bills=potBillSchedules(a.id),bill=bills[0]||null,gap=bill?vupsenBillGap(a,bill):null;
     var monthly=goalPlan(a);
     return {
       id:a.id,name:a.name||'',cur:cur,fx:fx,rateOk:rateOk,
@@ -6631,7 +6643,7 @@ function vupsenPiggiesRead(){
       monthly:monthly>0?monthly:null,monthlyText:monthly>0?money(monthly):null,
       rules:rules.map(function(r){return {day:+r.day,amt:ruleCap(r)}}),
       nextTopup:next,nextTopupAmtText:next?money(next.amt):null,
-      bill:bill?{date:bill.date,amt:recurNative(bill.r),name:bill.r.name||'',cur:recurCur(bill.r),amtText:mon(recurNative(bill.r),recurCur(bill.r)),gap:Math.max(0,recurNative(bill.r)-balN),gapText:mon(Math.max(0,recurNative(bill.r)-balN),recurCur(bill.r))}:null
+      bill:bill?{date:bill.date,amt:recurNative(bill.r),name:bill.r.name||'',cur:recurCur(bill.r),amtText:mon(recurNative(bill.r),recurCur(bill.r)),gap:gap.gap,gapText:gap.gapText,gapCur:gap.gapCur,comparable:gap.comparable}:null
     };
   });
 }
@@ -16887,9 +16899,9 @@ function vupsenChatBotHtml(ans){
 function vupsenChatRender(keepDraft){
   var box=document.getElementById('vupsen-chat');if(!box||box.hidden)return;
   var draft=keepDraft&&document.getElementById('vc-q')?document.getElementById('vc-q').value:'';
-  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?'];
+  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?'];
   var log=VU_CHAT.map(function(m){return m.role==='user'?'<div class="vc-msg me"><div class="vc-bub">'+esc(m.text)+'</div></div>':vupsenChatBotHtml(m.ans)}).join('');
-  box.innerHTML='<div class="vc-top"><button type="button" class="ico" data-a="vupsenBack" aria-label="Назад">‹</button><span class="vc-ava" aria-hidden="true">'+vupsenChatAva(36)+'</span><div style="flex:1;min-width:0"><h2 id="vupsen-chat-title">Вупсень</h2><span class="fine">Рядом, даже без интернета</span></div><button type="button" class="ico" data-a="vupsenMenu" aria-label="Ещё">⋯</button><div class="vc-menu" id="vc-menu" hidden><button type="button" class="btn ghost sm" data-a="vupsenClear">Очистить переписку</button></div></div><div class="vc-log" id="vc-log">'+(VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>':'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(148)+'</div><b>Привет!</b><p class="fine">Помогу разобраться с бюджетом.</p></div><p>Я могу объяснить твой дневной лимит или помочь оценить покупку. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>')+'</div><form class="vc-compose" id="vc-form"><input id="vc-q" name="q" maxlength="180" placeholder="Спроси Вупсеня…" autocomplete="off" aria-label="Спроси Вупсеня"><button type="submit" data-a="vupsenSend" aria-label="Отправить">↑</button></form><p class="fine vc-foot">Расчёты по твоему текущему плану · ничего не списываю!</p>';
+  box.innerHTML='<div class="vc-top"><button type="button" class="ico" data-a="vupsenBack" aria-label="Назад">‹</button><span class="vc-ava" aria-hidden="true">'+vupsenChatAva(36)+'</span><div style="flex:1;min-width:0"><h2 id="vupsen-chat-title">Вупсень</h2><span class="fine">Рядом, даже без интернета</span></div><button type="button" class="ico" data-a="vupsenMenu" aria-label="Ещё">⋯</button><div class="vc-menu" id="vc-menu" hidden><button type="button" class="btn ghost sm" data-a="vupsenClear">Очистить переписку</button></div></div><div class="vc-log" id="vc-log">'+(VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>':'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(148)+'</div><b>Привет!</b><p class="fine">Помогу разобраться с бюджетом.</p></div><p>Я могу объяснить твой дневной лимит, оценить покупку или ответить про копилки. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>')+'</div><form class="vc-compose" id="vc-form"><input id="vc-q" name="q" maxlength="180" placeholder="Спроси Вупсеня…" autocomplete="off" aria-label="Спроси Вупсеня"><button type="submit" data-a="vupsenSend" aria-label="Отправить">↑</button></form><p class="fine vc-foot">Расчёты по твоему текущему плану · ничего не списываю!</p>';
   var form=document.getElementById('vc-form'),qel=document.getElementById('vc-q');
   if(form)form.addEventListener('submit',function(ev){ev.preventDefault();vupsenChatAsk(qel?qel.value:'')});
   if(qel&&draft)qel.value=draft;
@@ -16918,7 +16930,7 @@ function vupsenChatClose(fromPop){
   if(window.visualViewport){visualViewport.removeEventListener('resize',vupsenChatFit);visualViewport.removeEventListener('scroll',vupsenChatFit)}
   if(!fromPop)return;
 }
-try{window.VupsenHost={read:vupsenFinanceRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
+try{window.VupsenHost={read:vupsenFinanceRead,piggies:vupsenPiggiesRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
 })();
 /* Новая версия на сайте: проверка и установка доступны в настройках. */
 window.__schOk=true;

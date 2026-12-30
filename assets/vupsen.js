@@ -265,7 +265,7 @@
     var snap=host&&host.read?host.read():null;
     var best=null,score=0;
     skills.forEach(function(skill){
-      var s=+skill.match(query)||0;
+      var s=+skill.match(query,snap)||0;
       if(s>score){score=s;best=skill}
     });
     if(!best||score<0.75)return clarify();
@@ -352,28 +352,39 @@
     if(pig&&hasAny(tokens,['сколько']))return 'balance';
     return pig? 'need-intent':null;
   }
+  function phraseIn(q,name){
+    if(!q||!name)return false;
+    var i=0;
+    while((i=q.indexOf(name,i))>=0){
+      var before=i===0||q.charAt(i-1)===' ';
+      var after=i+name.length===q.length||q.charAt(i+name.length)===' ';
+      if(before&&after)return true;
+      i+=1;
+    }
+    return false;
+  }
+  function phrasePrefix(longer,shorter){
+    return longer===shorter||longer.indexOf(shorter+' ')===0;
+  }
   function piggyHits(query,list){
-    var q=norm(query),exact=[],partial=[];
+    var q=norm(query),exact=[];
     (list||[]).forEach(function(p){
       var n=norm(p.name);
-      if(!n)return;
-      if(q.indexOf(n)>=0)exact.push(p);
-      else if(n.split(' ').some(function(w){return w.length>=4&&q.split(' ').indexOf(w)>=0}))partial.push(p);
+      if(n&&phraseIn(q,n))exact.push(p);
     });
     if(exact.length>1){
       exact=exact.filter(function(p){
         var n=norm(p.name);
-        return !exact.some(function(o){return o!==p&&norm(o.name).indexOf(n)>=0&&norm(o.name)!==n});
+        return !exact.some(function(o){return o!==p&&phrasePrefix(norm(o.name),n)&&norm(o.name)!==n});
       });
     }
     if(exact.length===1){
       var n=norm(exact[0].name);
-      var longer=(list||[]).filter(function(p){var m=norm(p.name);return m!==n&&m.indexOf(n)===0});
-      if(longer.length&&!longer.some(function(p){return q.indexOf(norm(p.name))>=0}))return exact.concat(longer);
+      var longer=(list||[]).filter(function(p){var m=norm(p.name);return m!==n&&phrasePrefix(m,n)});
+      if(longer.length&&!longer.some(function(p){return phraseIn(q,norm(p.name))}))return exact.concat(longer);
       return exact;
     }
-    if(exact.length)return exact;
-    return partial;
+    return exact;
   }
   function piggyPack(intent,text,p,reasons){
     return {
@@ -389,16 +400,12 @@
     match:function(query){
       var intent=piggyIntent(query);
       if(!intent)return 0;
-      var snap=host&&host.read?host.read():null;
-      var hits=piggyHits(query,snap&&snap.piggies);
-      if(intent==='need-intent'&&!hits.length&&!hasStem(norm(query).split(' ').filter(Boolean),['копилк']))return 0;
-      if(hits.length||hasStem(norm(query).split(' ').filter(Boolean),['копилк'])||intent!=='need-intent')return intent==='need-intent'?0.86:0.95;
-      return 0;
+      return intent==='need-intent'?0.86:0.95;
     },
     run:function(query,snap){
       if(!snap||!snap.ok)return clarify('Сейчас нет данных, по которым можно ответить. Цифры не выдумываю.');
       var intent=piggyIntent(query)||'balance';
-      var list=snap.piggies||[],hits=piggyHits(query,list);
+      var list=(host&&host.piggies?host.piggies():null)||snap.piggies||[],hits=piggyHits(query,list);
       if(!list.length)return clarify('Копилок сейчас нет. Назови копилку, если она появится — без данных сумму не выдумываю.');
       if(hits.length>1)return clarify('Нашлось несколько похожих копилок: '+hits.map(function(p){return '«'+p.name+'»'}).join(', ')+'. Уточни название.');
       if(hits.length!==1){
@@ -414,10 +421,14 @@
         if(p.goalReached)bits.push('Цель уже достигнута.');
         else bits.push('До цели не хватает '+p.goalLeftText+'.');
       }else bits.push('Цель не задана.');
-      if(p.bill)bits.push('Ближайшее обязательство «'+p.bill.name+'»: '+p.bill.amtText+' · '+dlabel(p.bill.date)+'.');
-      else bits.push('Платежей из этой копилки в плане нет.');
+      if(p.bill){
+        bits.push('Ближайшее обязательство «'+p.bill.name+'»: '+p.bill.amtText+' ('+p.bill.cur+') · '+dlabel(p.bill.date)+'. Копилка в '+p.cur+'.');
+        if(!p.bill.comparable)bits.push('Нехватку до платежа не считаю: нет надёжного курса.');
+        else if(p.bill.gap>0)bits.push('До платежа не хватает '+p.bill.gapText+'.');
+        else bits.push('На платёж в копилке хватает.');
+      }else bits.push('Платежей из этой копилки в плане нет.');
       if(p.nextTopup)bits.push('Следующее пополнение '+dlabel(p.nextTopup.date)+' · '+money(p.nextTopup.amt)+'.');
-      else bits.push('Запланированных пополнений нет, дату не выдумываю.');
+      else bits.push('Достоверного следующего пополнения сейчас нет, дату не выдумываю.');
       if(intent==='balance'){
         reasons.push('balance');
         return piggyPack(intent,bits.join(' '),p,reasons);
@@ -430,14 +441,15 @@
       }
       if(intent==='next-topup'){
         reasons.push('next-topup');
-        if(!p.nextTopup)return piggyPack(intent,'У копилки «'+p.name+'» нет запланированного пополнения. Дату не выдумываю. Сейчас в ней '+p.balText+'.',p,reasons.concat(['no-plan']));
+        if(!p.nextTopup)return piggyPack(intent,'У копилки «'+p.name+'» нет достоверного следующего пополнения. Дату не выдумываю. Сейчас в ней '+p.balText+'.',p,reasons.concat(['no-plan']));
         return piggyPack(intent,'Следующее пополнение копилки «'+p.name+'» — '+dlabel(p.nextTopup.date)+', сумма '+money(p.nextTopup.amt)+'. Сейчас в ней '+p.balText+'.',p,reasons);
       }
       reasons.push('set-aside');
       if(p.planAmt>0)return piggyPack(intent,'В копилку «'+p.name+'» по плану нужно отложить '+money(p.planAmt)+(p.planKind==='month'?' в месяц':' к сроку')+'. Сейчас в ней '+p.balText+(p.goalLeft>0?', до цели не хватает '+p.goalLeftText:'')+'.',p,reasons.concat(['plan']));
       if(p.monthly>0)return piggyPack(intent,'В копилку «'+p.name+'» по правилам раскладки откладывается '+p.monthlyText+' в месяц. Сейчас в ней '+p.balText+(p.goalLeft>0?', до цели не хватает '+p.goalLeftText:'')+'.',p,reasons.concat(['rules']));
       if(p.goalLeft>0)return piggyPack(intent,'План пополнения копилки «'+p.name+'» не задан. До цели не хватает '+p.goalLeftText+', сейчас в ней '+p.balText+'. Сколько откладывать каждый раз, не выдумываю.',p,reasons.concat(['no-plan','goal-left']));
-      if(p.bill&&p.bill.gap>0)return piggyPack(intent,'План пополнения копилки «'+p.name+'» не задан. До обязательства «'+p.bill.name+'» '+dlabel(p.bill.date)+' не хватает '+p.bill.gapText+'. Сейчас в ней '+p.balText+'.',p,reasons.concat(['no-plan','bill-gap']));
+      if(p.bill&&!p.bill.comparable)return piggyPack(intent,'План пополнения копилки «'+p.name+'» не задан. Платёж в '+p.bill.cur+', копилка в '+p.cur+', курс неизвестен — нехватку не считаю. Сейчас в ней '+p.balText+'.',p,reasons.concat(['no-plan','fx-gap']));
+      if(p.bill&&p.bill.gap>0)return piggyPack(intent,'План пополнения копилки «'+p.name+'» не задан. До обязательства «'+p.bill.name+'» '+dlabel(p.bill.date)+' не хватает '+p.bill.gapText+'. Платёж в '+p.bill.cur+', копилка в '+p.cur+'. Сейчас в ней '+p.balText+'.',p,reasons.concat(['no-plan','bill-gap']));
       return piggyPack(intent,'План пополнения копилки «'+p.name+'» не задан, поэтому сумму «нужно отложить» не выдумываю. Сейчас в ней '+p.balText+'.',p,reasons.concat(['no-plan']));
     }
   };

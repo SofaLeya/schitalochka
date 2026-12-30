@@ -69,6 +69,7 @@ test('карточка, приветствие и назад на 320 и 390', a
     await expect(page.getByText('Помогу разобраться с бюджетом.')).toBeVisible();
     await expect(page.locator('#vupsen-chat .vc-hero svg')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Почему у меня такой лимит?' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Сколько у меня в копилке?' })).toBeVisible();
     await expect(page.getByPlaceholder('Спроси Вупсеня…')).toBeVisible();
     await page.getByRole('button', { name: 'Назад' }).click();
     await expect(page.locator('#vupsen-chat')).toBeHidden();

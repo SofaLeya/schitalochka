@@ -19,6 +19,7 @@ function profile(extra = {}) {
 
 async function open(page, state, day = today, url = '/index.html') {
   const net = [];
+  await page.clock.install({ time: new Date(day + 'T12:00:00') });
   await page.clock.setFixedTime(new Date(day + 'T12:00:00'));
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => { net.push(r.request().url()); return r.abort(); });
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
@@ -68,6 +69,23 @@ test('карточка, приветствие и назад на 320 и 390', a
     await expect(page.getByText('Привет!')).toBeVisible();
     await expect(page.getByText('Помогу разобраться с бюджетом.')).toBeVisible();
     await expect(page.locator('#vupsen-chat .vc-hero svg')).toBeVisible();
+    for (const height of [740, 410]) {
+      await page.setViewportSize({ width, height });
+      const bounds = await page.locator('#vc-log').evaluate(el => {
+        const rect = node => { const r = node.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+        const hero = el.querySelector('.vc-hero');
+        return { log: rect(el), hero: rect(hero), items: ['svg','b','.fine'].map(selector => rect(hero.querySelector(selector))), top: el.scrollTop, form: rect(document.querySelector('#vc-form')) };
+      });
+      expect(bounds.top).toBe(0);
+      for (const r of bounds.items) {
+        expect(r[0]).toBeGreaterThanOrEqual(bounds.hero[0]); expect(r[2]).toBeLessThanOrEqual(bounds.hero[2]);
+        expect(r[1]).toBeGreaterThanOrEqual(Math.max(bounds.hero[1],bounds.log[1]));
+        expect(r[3]).toBeLessThanOrEqual(Math.min(bounds.hero[3],bounds.log[3]));
+      }
+      expect(bounds.form[3]).toBeLessThanOrEqual(height);
+      if (process.env.VUP_SCREENSHOTS) await page.screenshot({path: process.env.VUP_SCREENSHOTS + '/welcome-' + width + 'x' + height + '.png'});
+    }
+    await page.setViewportSize({width,height:740});
     await expect(page.getByRole('button', { name: 'Почему у меня такой лимит?' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Сколько у меня в копилке?' })).toBeVisible();
     await expect(page.getByPlaceholder('Спроси Вупсеня…')).toBeVisible();
@@ -91,14 +109,17 @@ test('подсказки, покупка, уточнение и очистка �
   const afterLoad = net.length;
   await openChat(page);
   await page.getByRole('button', { name: 'Сколько могу потратить сегодня?' }).click();
+  await page.clock.fastForward(3200);
   const spend = await page.evaluate(() => window.__VP.ask('Сколько могу потратить сегодня?'));
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(spend.text);
   await page.getByRole('button', { name: 'Почему такой лимит?' }).click();
+  await page.clock.fastForward(3200);
   const why = await page.evaluate(() => window.__VP.ask('Почему у меня такой лимит?'));
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(why.text);
 
   await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо за 5к?');
   await page.getByRole('button', { name: 'Отправить' }).click();
+  await page.clock.fastForward(3200);
   const buy = await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 5к?'));
   const canon = await page.evaluate(() => window.__VP.canon());
   expect(buy.ok).toBeTruthy();
@@ -117,6 +138,7 @@ test('подсказки, покупка, уточнение и очистка �
   await expect(page.getByPlaceholder('Спроси Вупсеня…')).toHaveValue('Могу купить вещь за ');
   await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо через неделю за 5000?');
   await page.getByRole('button', { name: 'Отправить' }).click();
+  await page.clock.fastForward(3200);
   const clarify = await page.evaluate(() => window.__VP.ask('Могу купить кольцо через неделю за 5000?'));
   expect(clarify.needClarify).toBeTruthy();
   const last = page.locator('#vupsen-chat .vc-msg.bot').last();
@@ -145,6 +167,7 @@ test('клавиатура не перекрывает ввод, длинный 
   await page.setViewportSize({ width: 390, height: 740 });
 
   await page.getByRole('button', { name: 'Могу купить вещь за 5 000 ₽?' }).click();
+  await page.clock.fastForward(3200);
   const log = page.locator('#vc-log');
   await expect(log).toBeVisible();
   const metrics = await log.evaluate(el => ({ sh: el.scrollHeight, ch: el.clientHeight, st: el.scrollTop }));
@@ -157,6 +180,7 @@ test('клавиатура не перекрывает ввод, длинный 
   await context.setOffline(true);
   await page.getByPlaceholder('Спроси Вупсеня…').fill('Почему у меня такой лимит?');
   await page.getByRole('button', { name: 'Отправить' }).click();
+  await page.clock.fastForward(3200);
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText('Лимит');
   await context.setOffline(false);
 });
@@ -187,6 +211,7 @@ test('покупка показывает полный срок прогноза
 
   await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо за 400?');
   await page.getByRole('button', { name: 'Отправить' }).click();
+  await page.clock.fastForward(3200);
   const okBuy = await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 400?'));
   expect(okBuy.reasons).toContain('forecast-ok');
   expect(okBuy.dates.until).toBeTruthy();
@@ -200,6 +225,7 @@ test('покупка показывает полный срок прогноза
 
   await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо за 6000?');
   await page.getByRole('button', { name: 'Отправить' }).click();
+  await page.clock.fastForward(3200);
   const gapBuy = await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 6000?'));
   expect(gapBuy.reasons).toContain('forecast-gap');
   expect(gapBuy.dates.until).toBeTruthy();
@@ -227,12 +253,14 @@ test('чат показывает ответ навыка копилок и не
   await openChat(page);
   await page.getByPlaceholder('Спроси Вупсеня…').fill('Сколько у меня в копилке Накопления?');
   await page.getByRole('button', { name: 'Отправить' }).click();
+  await page.clock.fastForward(3200);
   const ans = await page.evaluate(() => window.__VP.ask('Сколько у меня в копилке Накопления?'));
   expect(ans.skill).toBe('piggies');
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(ans.text);
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last().locator('.vc-card')).toHaveCount(0);
   await page.getByPlaceholder('Спроси Вупсеня…').fill('Сколько у меня в копилке Космос?');
   await page.getByRole('button', { name: 'Отправить' }).click();
+  await page.clock.fastForward(3200);
   const clarify = await page.evaluate(() => window.__VP.ask('Сколько у меня в копилке Космос?'));
   expect(clarify.needClarify).toBeTruthy();
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(clarify.text);
@@ -249,4 +277,46 @@ test('системная кнопка назад закрывает чат, де
   await open(page, profile({ nopet: true, pet: undefined }), today, '/index.html?vupsen=1');
   await expect(page.getByRole('region', { name: 'Вупсень, техническое демо' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Поговорить с Вупсенем' })).toHaveCount(0);
+});
+
+test('магическая пауза, безопасный повтор и черновик; выход и очистка отменяют отложенный ответ', async ({page}) => {
+  await open(page, profile());
+  await openChat(page);
+  await page.clock.pauseAt(new Date(today+'T12:01:00'));
+  const input = page.locator('#vc-q'), send = page.locator('#vc-form button'), typing = page.locator('.vc-typing');
+  const q = 'Сколько могу потратить сегодня?';
+  await input.fill(q);
+  await input.press('Enter');
+  await expect(page.locator('.vc-msg.me')).toHaveText(q);
+  await expect(typing).toHaveText(/Вупсень колдует/);
+  await expect(send).toBeDisabled();
+  await input.fill('Не потеряй меня');
+  await input.press('Enter');
+  await page.clock.fastForward(3000);
+  await expect(typing).toBeVisible();
+  await expect(page.locator('.vc-msg.bot')).toHaveCount(0);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  expect(await typing.locator('i').first().evaluate(n=>getComputedStyle(n).animationName)).toBe('none');
+  if (process.env.VUP_SCREENSHOTS) await page.screenshot({path: process.env.VUP_SCREENSHOTS + '/typing.png'});
+  await page.clock.fastForward(200);
+  await expect(typing).toHaveCount(0);
+  await expect(page.locator('.vc-msg.bot')).toHaveCount(1);
+  await expect(page.locator('.vc-msg.me')).toHaveCount(1);
+  await expect(input).toHaveValue('Не потеряй меня');
+  await expect(input).toBeFocused();
+  await input.fill(q);
+  await input.press('Enter');
+  await page.getByRole('button',{name:'Назад'}).click();
+  await expect(page.locator('#vupsen-chat')).toBeHidden();
+  await openChat(page);
+  await page.clock.fastForward(5000);
+  await expect(page.locator('.vc-msg.bot')).toHaveCount(1);
+  await expect(input).toHaveValue(q);
+  await input.press('Enter');
+  await page.getByRole('button',{name:'Ещё',exact:true}).click();
+  await page.getByRole('button',{name:'Очистить переписку'}).click();
+  await page.clock.fastForward(5000);
+  await expect(page.getByText('Привет!')).toBeVisible();
+  await expect(page.locator('#vc-log .vc-msg')).toHaveCount(0);
+  await expect(input).toHaveValue('');
 });

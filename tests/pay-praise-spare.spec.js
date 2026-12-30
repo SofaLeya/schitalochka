@@ -278,7 +278,7 @@ test('монстрик показывает факт зарплаты, раск�
   ]);
 });
 
-test('явный «По плану» (occ): spare считается, tip нет, спокойная реакция; следующая выплата без suppress', async ({ page }) => {
+test('явный «По плану» (occ): spare считается, tip нет, обычная реплика дня; следующая выплата без suppress', async ({ page }) => {
   const T = '2026-11-25';
   await page.clock.setFixedTime(new Date(2026, 10, 25, 12));
   await open(page, baseState(T, {
@@ -336,9 +336,8 @@ test('явный «По плану» (occ): spare считается, tip нет
   expect(r.life).toBe(true);
   expect(r.spare).toBe(spareBefore);
   expect(r.tip).toBeNull();
-  expect(r.pet.mood).toBe('calm');
-  expect(r.pet.msg).toBe('Часть зарплатки — копилкам, остальное оставим на жизнь');
-  await expect(page.locator('.card.monster')).toContainText('Часть зарплатки — копилкам, остальное оставим на жизнь');
+  expect(r.pet).toBeNull();
+  await expect(page.locator('.card.monster')).not.toContainText('Часть зарплатки');
   await expect(page.locator('.card.monster').getByRole('button', { name: 'Отложить', exact: true })).toHaveCount(0);
 
   await page.reload();
@@ -352,7 +351,7 @@ test('явный «По плану» (occ): spare считается, tip нет
   expect(r.life).toBe(true);
   expect(r.spare).toBe(spareBefore);
   expect(r.tip).toBeNull();
-  expect(r.pet.msg).toBe('Часть зарплатки — копилкам, остальное оставим на жизнь');
+  expect(r.pet).toBeNull();
 
   /* day part без occ — tip снова */
   await page.evaluate(() => {
@@ -504,4 +503,27 @@ test('в ожидании зарплаты каждый из 20 монстрик
     expect(res.ok(),kind).toBe(true);
   }
   expect((await page.evaluate(()=>window.__pps.snap())).got).toBe(false);
+});
+
+test('раннюю выплату не предлагают раскладывать снова в плановый день, незакрытые строки и второй приход не теряются', async ({page}) => {
+  const T=PAYDAY, ym=T.slice(0,7), day=+T.slice(8), early=ym+'-07';
+  const receipts=[{id:'early',type:'i',cat:'salary',iid:'sal',date:early,payYm:ym,acc:'main',amt:1000}];
+  await open(page,baseState(T,{dayLimit:50,
+    incomes:[{id:'sal',name:'А',amt:1000,day,acc:'main'},{id:'second',name:'Б',amt:500,day,acc:'main'}],
+    rules:[{id:'r',name:'Запас',amt:300,day,acc:'pig'}], entries:receipts
+  }));
+  const key=await page.evaluate(()=>__pps.payKeyToday());
+  const first={id:'first',type:'t',amt:100,from:'main',to:'pig',rule:'r',date:early,payYm:ym,payKey:key};
+  const second={id:'second-got',type:'i',cat:'salary',iid:'second',amt:500,date:T,payYm:ym,acc:'main'};
+  await page.evaluate(({key,entries})=>__pps.update({payoutPrefs:{['occ:'+key]:{mode:'part',surplusPolicy:'life'}},entries}),{key,entries:[...receipts,first]});
+  expect((await page.evaluate(()=>__schPayPraise.pet())).pending).toBe(true);
+  await page.evaluate(entries=>__pps.update({entries}),[...receipts,first,second]);
+  expect(await page.evaluate(()=>__schPayPraise.pet())).not.toBeNull();
+  const finished=[...receipts,first,second,{...first,id:'rest',amt:200,date:T}];
+  await page.evaluate(entries=>__pps.update({entries}),finished);
+  expect(await page.evaluate(()=>__schPayPraise.pet())).toBeNull();
+  const before=await page.evaluate(()=>localStorage.getItem('podkopka-v1'));
+  await page.reload();await page.waitForFunction(()=>window.__pps&&window.__schOk);
+  expect(await page.evaluate(()=>__schPayPraise.pet())).toBeNull();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).entries)).toEqual(JSON.parse(before).entries);
 });

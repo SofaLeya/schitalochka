@@ -69,6 +69,7 @@ test('карточка, приветствие и назад на 320 и 390', a
     await expect(page.getByText('Помогу разобраться с бюджетом.')).toBeVisible();
     await expect(page.locator('#vupsen-chat .vc-hero svg')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Почему у меня такой лимит?' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Сколько у меня в копилке?' })).toBeVisible();
     await expect(page.getByPlaceholder('Спроси Вупсеня…')).toBeVisible();
     await page.getByRole('button', { name: 'Назад' }).click();
     await expect(page.locator('#vupsen-chat')).toBeHidden();
@@ -211,6 +212,30 @@ test('покупка показывает полный срок прогноза
   await expect(gapCard).toContainText(gapDay);
   await expect(gapCard).toContainText('Безопасный остаток ' + await page.evaluate(n => window.__VP.money(n), gapBuy.amounts.safe));
   await expect(gapCard).toContainText('Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');
+  expect(await freeze(page)).toEqual(before);
+});
+
+test('чат показывает ответ навыка копилок и не пишет профиль', async ({ page }) => {
+  await open(page, profile({
+    accounts: [
+      { id: 'main', name: 'Карта', type: 'main', start: 8000 },
+      { id: 'sav', name: 'Накопления', type: 'save', start: 3500, goal: 10000 }
+    ]
+  }));
+  await page.waitForFunction(() => (localStorage.getItem('podkopka-v1') || '').includes('planHistRestored'));
+  const before = await freeze(page);
+  await openChat(page);
+  await page.getByPlaceholder('Спроси Вупсеня…').fill('Сколько у меня в копилке Накопления?');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  const ans = await page.evaluate(() => window.__VP.ask('Сколько у меня в копилке Накопления?'));
+  expect(ans.skill).toBe('piggies');
+  await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(ans.text);
+  await expect(page.locator('#vupsen-chat .vc-msg.bot').last().locator('.vc-card')).toHaveCount(0);
+  await page.getByPlaceholder('Спроси Вупсеня…').fill('Сколько у меня в копилке Космос?');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  const clarify = await page.evaluate(() => window.__VP.ask('Сколько у меня в копилке Космос?'));
+  expect(clarify.needClarify).toBeTruthy();
+  await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(clarify.text);
   expect(await freeze(page)).toEqual(before);
 });
 

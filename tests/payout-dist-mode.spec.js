@@ -462,7 +462,7 @@ test('первое открытие 2774/2746: carry и выплаченный �
     const finance = () => {
       const flow = plannedItems('2026-12-03', 35);
       return {budget:dayLimit(), balance:balance(), safe:payPraiseSpare(),
-        life:lifePayoutLeft(date,flow), reserved:payDayEarmarkedLive(date), mood:paydayPet().msg, offer:!!paydayPet().tip};
+        life:lifePayoutLeft(date,flow), reserved:payDayEarmarkedLive(date), mood:paydayPet()?.msg||null, offer:!!paydayPet()?.tip};
     };
     const checkbox = selector => document.querySelector(selector).nextElementSibling.click();
     const counts = () => ({
@@ -509,7 +509,7 @@ test('первое открытие 2774/2746: carry и выплаченный �
   expect(r.saved.transfers).toHaveLength(5);
   expect(r.saved.transfers.reduce((sum,e) => sum+e.amt,0)).toBe(2746);
   expect(r.saved.transfers.filter(e => e.carry === 'carry')).toEqual([expect.objectContaining({amt:100})]);
-  expect(r.saved).toMatchObject({income:2746,carry:0,finance:{balance:10000,budget:r.before.budget,life:0,reserved:0,mood:r.before.mood}});
+  expect(r.saved).toMatchObject({income:2746,carry:0,finance:{balance:10000,budget:r.before.budget,life:0,reserved:0,mood:null}});
   expect(r.before.reserved).toBe(1726);
   expect(r.before.offer).toBe(false);
   expect(r.saved.finance.offer).toBe(false);

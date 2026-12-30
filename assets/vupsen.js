@@ -261,13 +261,23 @@
     skills=skills.filter(function(s){return s.id!==skill.id});
     skills.push(skill);
   }
-  function ask(query){
+  function ask(query,previous){
     var snap=host&&host.read?host.read():null;
     var best=null,score=0;
     skills.forEach(function(skill){
       var s=+skill.match(query,snap)||0;
       if(s>score){score=s;best=skill}
     });
+    var last=previous&&previous.answer,ctx=last&&last.needClarify&&last.followup;
+    if(ctx&&ctx.kind==='piggy-name'){
+      // Exact choices win even when a jar is called «Копилка». Otherwise a new
+      // complete question goes to its own skill without touching the old list.
+      var key=norm(query),exact=ctx.choices.filter(function(c){return norm(c.name)===key});
+      var nameLike=key&&key.split(' ').length<=5&&!/[?？]/.test(query)&&
+        !/^(?:как|какая|какой|какие|какое|какую|когда|где|что|сколько|зачем|почему|хватит|можно|могу|покажи|расскажи|объясни|хочу)(?: |$)/.test(key);
+      if(exact.length||(!best||score<0.75)&&nameLike)
+        return piggySkill.run(query,snap,{intent:ctx.intent,choices:ctx.choices});
+    }
     if(!best||score<0.75)return clarify();
     return best.run(query,snap);
   }
@@ -387,6 +397,11 @@
     }
     return hits;
   }
+  function askPiggyName(text,intent,choices){
+    var answer=clarify(text);
+    answer.followup={kind:'piggy-name',intent:intent,choices:choices.map(function(p){return {id:p.id,name:p.name}})};
+    return answer;
+  }
   function piggyPack(intent,text,p,reasons){
     return {
       ok:true,skill:'piggies',intent:intent,needClarify:false,text:text,
@@ -403,15 +418,26 @@
       if(!intent)return 0;
       return intent==='need-intent'?0.86:0.95;
     },
-    run:function(query,snap){
+    run:function(query,snap,pending){
       if(!snap||!snap.ok)return clarify('Сейчас нет данных, по которым можно ответить. Цифры не выдумываю.');
-      var intent=piggyIntent(query)||'balance';
-      var list=(host&&host.piggies?host.piggies():null)||snap.piggies||[],hits=piggyHits(query,list);
+      var intent=pending?pending.intent:(piggyIntent(query)||'balance');
+      var list=(host&&host.piggies?host.piggies():null)||snap.piggies||[],hits;
       if(!list.length)return clarify('Копилок сейчас нет. Назови копилку, если она появится — без данных сумму не выдумываю.');
-      if(hits.length>1)return clarify('Нашлось несколько похожих копилок: '+hits.map(function(p){return '«'+p.name+'»'}).join(', ')+'. Уточни название.');
+      if(pending){
+        // Re-read live data; never reuse yesterday's balance or silently switch
+        // to a new jar with the same name if the original was deleted/renamed.
+        var valid=list.filter(function(p){return pending.choices.some(function(c){return c.id===p.id&&norm(c.name)===norm(p.name)})});
+        hits=valid.filter(function(p){return norm(p.name)===norm(query)});
+        if(hits.length!==1){
+          var choices=hits.length?hits:valid;
+          if(!choices.length)return clarify('Список копилок изменился. Спроси про копилку ещё раз.');
+          return askPiggyName('Уточни точное название: '+choices.map(function(p){return '«'+p.name+'»'}).join(', ')+'.',intent,choices);
+        }
+      }else hits=piggyHits(query,list);
+      if(hits.length>1)return askPiggyName('Нашлось несколько похожих копилок: '+hits.map(function(p){return '«'+p.name+'»'}).join(', ')+'. Уточни название.',intent,hits);
       if(hits.length!==1){
-        if(piggyIntent(query)==='need-intent'||!hasStem(norm(query).split(' ').filter(Boolean),['копилк']))return clarify('Не понял, про какую копилку речь. Назови её точно.');
-        return clarify(list.length===1?'Уточни название копилки: сейчас есть «'+list[0].name+'».':'Уточни копилку: '+list.map(function(p){return '«'+p.name+'»'}).join(', ')+'.');
+        if(intent==='need-intent'||!hasStem(norm(query).split(' ').filter(Boolean),['копилк']))return askPiggyName('Не понял, про какую копилку речь. Назови её точно.',intent,list);
+        return askPiggyName(list.length===1?'Уточни название копилки: сейчас есть «'+list[0].name+'».':'Уточни копилку: '+list.map(function(p){return '«'+p.name+'»'}).join(', ')+'.',intent,list);
       }
       var p=hits[0],bits=[],reasons=['piggy'];
       if(intent==='need-intent')return clarify('Уточни, что узнать про копилку «'+p.name+'»: баланс, сколько не хватает до цели, следующее пополнение или сколько отложить.');

@@ -1782,7 +1782,15 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 #vupsen-chat .vc-ava{flex:none;width:36px;height:36px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--surface2)}
 #vupsen-chat .vc-ava svg,#vupsen-chat .vc-hero svg{display:block;max-width:100%;height:auto}
 #vupsen-chat .vc-log{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:8px 0 12px}
-#vupsen-chat .vc-hero{border-radius:18px;overflow:hidden;background:var(--surface);padding:10px;text-align:center}
+#vupsen-chat .vc-log>*{flex:none}
+#vupsen-chat .vc-hero{display:flex;align-items:center;justify-content:center;gap:12px;border-radius:18px;background:var(--surface);padding:10px 12px}
+#vupsen-chat .vc-hero .mpic{flex:0 0 auto}
+#vupsen-chat .vc-hero .fine{margin:4px 0 0}
+#vupsen-chat .vc-typing{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;border-radius:16px;padding:10px 12px;background:var(--surface2);color:var(--ink);font-size:14px}
+#vupsen-chat .vc-typing i{color:var(--accent);font-style:normal;display:inline-block;animation:vc-glimmer 1.25s ease-in-out infinite alternate}
+#vupsen-chat .vc-typing i:nth-child(2){animation-delay:-.5s}
+@keyframes vc-glimmer{from{opacity:.5;transform:scale(.8)}to{opacity:1;transform:scale(1.12)}}
+@media(prefers-reduced-motion:reduce){#vupsen-chat .vc-typing i{animation:none}}
 #vupsen-chat .vc-hero .mpic{display:flex;justify-content:center}
 #vupsen-chat .vc-msg{display:flex;gap:8px;align-items:flex-end;max-width:100%}
 #vupsen-chat .vc-msg.me{justify-content:flex-end}
@@ -7930,6 +7938,28 @@ function walletMarkPay(){
     render();toast('Приход записан');
   });
 }
+/* A receipt is not a request to distribute it again. Scope completion to this
+   occurrence; a source/day preference alone is not a completed distribution. */
+function petDistributionFinished(receipts){
+  if(!receipts.length)return false;
+  var handled=receipts.some(function(rec){
+    var key=payKey(rec.row),at=getPayoutPrefAt(occPrefKey(key));
+    return ruleSkipped(+rec.row.day,rec.period)||(S.skips||[]).indexOf('pot:'+key)>=0||
+      (at&&(at.mode==='all'||at.mode==='part'&&at.surplusPolicy==='life'))||
+      rec.got.every(function(x){var a=accById(accOf(x));return a&&a.type==='save'})||
+      S.entries.some(function(e){return e.type==='t'&&!e.demo&&e.payKey===key})||
+      payDayTransferredLive(+rec.row.day,rec.period,key)>0;
+  });
+  if(!handled)return false;
+  var remaining=pendingPayouts();
+  return receipts.every(function(rec){
+    var key=payKey(rec.row);
+    if(remaining.some(function(p){return p.occ?p.occ===key:p.ym===rec.period&&p.day===+rec.row.day}))return false;
+    /* All-to-pots may still have an unallocated remainder even with no rule rows. */
+    if(ruleSkipped(+rec.row.day,rec.period)||(S.skips||[]).indexOf('pot:'+key)>=0)return true;
+    return resolvePayoutPref(+rec.row.day,sourceRootId(rec.row),key).mode!=='all'||payDaySavings([rec]).pending<0.005;
+  });
+}
 function paydayPet(){
   if(S.demo||!isPayDay(T))return null;
   var receipts=payDayReceipts(T);
@@ -7939,6 +7969,7 @@ function paydayPet(){
   var pending=walletPendingPayRows();
   if(pending.length){var direct=walletDirectPayRows(pending).length>0;return {mood:'joy',pending:true,direct:direct,msg:(got?'Часть выплат пришла! Ждём остальные.':'Сегодня день зарплаты! Ждём пополнения')+(!direct&&S.simple?' Запиши приход через «+».':'')}}
   if(!got)return hasIncomeSchedule()?null:{mood:'joy',msg:'Сегодня день зарплаты! Ждём пополнения'};
+  if(petDistributionFinished(receipts))return null;
   var saved=payDaySavings(receipts);
   if(saved.all)return {mood:'happy',msg:'Сегодня кормим копилки! А денежки на жизнь бережём до следующей зарплаты'};
   var lifeChoice=payDayChoseLifeRemainder(receipts);
@@ -14510,7 +14541,7 @@ document.addEventListener('click',function(ev){
   if(a==='vupsenChat'){vupsenChatOpen();return}
   else if(a==='vupsenBack'){history.back();return}
   else if(a==='vupsenMenu'){var menu=document.getElementById('vc-menu');if(menu)menu.hidden=!menu.hidden;return}
-  else if(a==='vupsenClear'){VU_CHAT=[];vupsenChatRender();return}
+  else if(a==='vupsenClear'){vupsenChatCancel();VU_CHAT=[];VU_CHAT_DRAFT='';vupsenChatRender();return}
   else if(a==='vupsenHint'){vupsenChatAsk(v);return}
   else if(a==='vupsenOther'){var inp=document.getElementById('vc-q');if(inp){inp.value='Могу купить вещь за ';inp.focus();try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch(e){}}return}
   else if(a==='vupsenSend'){return}
@@ -16854,7 +16885,7 @@ bigApply();render();try{onbMaybe()}catch(e){}try{rtFetch()}catch(e){}try{remSync
     if(focus&&q!=='i'){setTimeout(function(){var a=document.getElementById('f_amt');if(!a)return;a.focus();try{a.select()}catch(e){}try{if(a.showPicker)a.showPicker()}catch(e){}},120)}
     return}})();
 document.addEventListener('sch-update-draft',function(){toast('Сначала сохрани или закрой открытую форму.',true)});
-var VU_CHAT=[];
+var VU_CHAT=[],VU_CHAT_PENDING=null,VU_CHAT_DRAFT='';
 function vupsenChatFit(){
   var box=document.getElementById('vupsen-chat'),vv=window.visualViewport;
   if(!box||box.hidden)return;
@@ -16896,36 +16927,55 @@ function vupsenChatBotHtml(ans){
   }
   return '<div class="vc-msg bot">'+ava+'<div class="vc-bub">'+esc(ans.text||'')+'</div></div>';
 }
-function vupsenChatRender(keepDraft){
-  var box=document.getElementById('vupsen-chat');if(!box||box.hidden)return;
-  var draft=keepDraft&&document.getElementById('vc-q')?document.getElementById('vc-q').value:'';
+function vupsenChatDrawLog(){
+  var logEl=document.getElementById('vc-log');if(!logEl)return;
   var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?'];
   var log=VU_CHAT.map(function(m){return m.role==='user'?'<div class="vc-msg me"><div class="vc-bub">'+esc(m.text)+'</div></div>':vupsenChatBotHtml(m.ans)}).join('');
-  box.innerHTML='<div class="vc-top"><button type="button" class="ico" data-a="vupsenBack" aria-label="Назад">‹</button><span class="vc-ava" aria-hidden="true">'+vupsenChatAva(36)+'</span><div style="flex:1;min-width:0"><h2 id="vupsen-chat-title">Вупсень</h2><span class="fine">Рядом, даже без интернета</span></div><button type="button" class="ico" data-a="vupsenMenu" aria-label="Ещё">⋯</button><div class="vc-menu" id="vc-menu" hidden><button type="button" class="btn ghost sm" data-a="vupsenClear">Очистить переписку</button></div></div><div class="vc-log" id="vc-log">'+(VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>':'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(148)+'</div><b>Привет!</b><p class="fine">Помогу разобраться с бюджетом.</p></div><p>Я могу объяснить твой дневной лимит, оценить покупку или ответить про копилки. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>')+'</div><form class="vc-compose" id="vc-form"><input id="vc-q" name="q" maxlength="180" placeholder="Спроси Вупсеня…" autocomplete="off" aria-label="Спроси Вупсеня"><button type="submit" data-a="vupsenSend" aria-label="Отправить">↑</button></form><p class="fine vc-foot">Расчёты по твоему текущему плану · ничего не списываю!</p>';
+  logEl.innerHTML=VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+(VU_CHAT_PENDING?'<div class="vc-typing" role="status"><span aria-hidden="true"><i>✦</i><i>✧</i></span>Вупсень колдует…</div>':'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>'):'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(96)+'</div><div><b>Привет!</b><p class="fine">Помогу разобраться с бюджетом.</p></div></div><p>Я могу объяснить твой дневной лимит, оценить покупку или ответить про копилки. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>';
+  logEl.scrollTop=VU_CHAT.length?logEl.scrollHeight:0;
+  var send=document.querySelector('#vc-form [type=submit]');if(send)send.disabled=!!VU_CHAT_PENDING;
+}
+function vupsenChatRender(){
+  var box=document.getElementById('vupsen-chat');if(!box||box.hidden)return;
+  box.innerHTML='<div class="vc-top"><button type="button" class="ico" data-a="vupsenBack" aria-label="Назад">‹</button><span class="vc-ava" aria-hidden="true">'+vupsenChatAva(36)+'</span><div style="flex:1;min-width:0"><h2 id="vupsen-chat-title">Вупсень</h2><span class="fine">Рядом, даже без интернета</span></div><button type="button" class="ico" data-a="vupsenMenu" aria-label="Ещё">⋯</button><div class="vc-menu" id="vc-menu" hidden><button type="button" class="btn ghost sm" data-a="vupsenClear">Очистить переписку</button></div></div><div class="vc-log" id="vc-log"></div><form class="vc-compose" id="vc-form"><input id="vc-q" name="q" maxlength="180" placeholder="Спроси Вупсеня…" autocomplete="off" aria-label="Спроси Вупсеня"><button type="submit" data-a="vupsenSend" aria-label="Отправить">↑</button></form><p class="fine vc-foot">Расчёты по твоему текущему плану · ничего не списываю!</p>';
   var form=document.getElementById('vc-form'),qel=document.getElementById('vc-q');
-  if(form)form.addEventListener('submit',function(ev){ev.preventDefault();vupsenChatAsk(qel?qel.value:'')});
-  if(qel&&draft)qel.value=draft;
-  var logEl=document.getElementById('vc-log');if(logEl)logEl.scrollTop=logEl.scrollHeight;
-  vupsenChatFit();
+  form.addEventListener('submit',function(ev){ev.preventDefault();vupsenChatAsk(qel.value)});
+  qel.value=VU_CHAT_DRAFT;
+  vupsenChatFit();vupsenChatDrawLog();
+}
+function vupsenChatCancel(){
+  var job=VU_CHAT_PENDING;if(!job)return;
+  clearTimeout(job.timer);VU_CHAT_PENDING=null;
+  if(VU_CHAT[VU_CHAT.length-1]===job.message)VU_CHAT.pop();
 }
 function vupsenChatAsk(q){
-  q=String(q||'').trim();if(!q)return;
-  var ans=window.Vupsen&&Vupsen.ask?Vupsen.ask(q):{ok:false,needClarify:true,text:'Сейчас нет данных, по которым можно ответить. Цифры не выдумываю.',amounts:null};
-  VU_CHAT.push({role:'user',text:q});
-  VU_CHAT.push({role:'bot',ans:ans});
-  vupsenChatRender();
+  q=String(q||'').trim();if(!q||VU_CHAT_PENDING)return;
+  var n=VU_CHAT.length,u=VU_CHAT[n-2],b=VU_CHAT[n-1];
+  var previous=u&&b&&u.role==='user'&&b.role==='bot'?{question:u.text,answer:b.ans}:null;
+  var job={message:{role:'user',text:q}};VU_CHAT_PENDING=job;VU_CHAT.push(job.message);
+  var input=document.getElementById('vc-q');if(input)input.value='';
+  vupsenChatDrawLog();
+  job.timer=setTimeout(function(){
+    if(job!==VU_CHAT_PENDING)return;
+    var ans;try{if(window.Vupsen)ans=Vupsen.ask(q,previous)}catch(e){}
+    VU_CHAT_PENDING=null;
+    VU_CHAT.push({role:'bot',ans:ans||{ok:false,needClarify:true,text:'Сейчас нет данных, по которым можно ответить. Цифры не выдумываю.',amounts:null}});
+    vupsenChatDrawLog();
+  },3200);
 }
 function vupsenChatOpen(){
   var box=document.getElementById('vupsen-chat');if(!box)return;
   var fresh=!NAV.vupsenChat;
   box.hidden=false;document.body.style.overflow='hidden';
   if(fresh){NAV.vupsenChat=true;navPush('vupsen')}
-  vupsenChatRender(true);
+  vupsenChatRender();
   if(fresh&&window.visualViewport){visualViewport.addEventListener('resize',vupsenChatFit);visualViewport.addEventListener('scroll',vupsenChatFit)}
 }
 function vupsenChatClose(fromPop){
   var box=document.getElementById('vupsen-chat');if(!box)return;
-  box.hidden=true;box.innerHTML='';document.body.style.overflow='';
+  var qel=document.getElementById('vc-q');
+  VU_CHAT_DRAFT=qel&&qel.value||(VU_CHAT_PENDING?VU_CHAT_PENDING.message.text:'');
+  vupsenChatCancel();box.hidden=true;box.innerHTML='';document.body.style.overflow='';
   NAV.vupsenChat=false;
   if(window.visualViewport){visualViewport.removeEventListener('resize',vupsenChatFit);visualViewport.removeEventListener('scroll',vupsenChatFit)}
   if(!fromPop)return;

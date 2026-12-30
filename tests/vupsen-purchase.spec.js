@@ -61,16 +61,29 @@ test('разбор суммы и формулировки покупки', async
     'Могу купить кольцо за 5к?',
     'Хватит ли на покупку за 5 000 ₽?',
     'Могу купить кольцо за пять тысяч?',
-    'Могу купить кольцо за 5000?'
+    'Могу купить кольцо за 5000?',
+    'Могу купить кольцо за 12 345 ₽?'
   ];
   for (const q of phrases) {
     const { ans, canon } = await askSafe(page, q);
     expect(ans.ok, q).toBeTruthy();
     expect(ans.skill, q).toBe('purchase');
-    expect(ans.amounts.purchase, q).toBe(5000);
+    expect(ans.amounts.purchase, q).toBe(q.includes('12 345') ? 12345 : 5000);
     expect(ans.amounts.left, q).toBe(canon.left);
     expect(ans.text, q).toMatch(/пока не могу оценить/);
     expect(ans.text, q).toMatch(/нет даты следующей выплаты/);
+  }
+  let parsed = await askSafe(page, 'Могу купить кольцо за 500,50 ₽?');
+  expect(parsed.ans.ok).toBeTruthy();
+  expect(parsed.ans.amounts.purchase).toBe(500.5);
+  parsed = await askSafe(page, 'Могу купить кольцо за 8000 ₸?');
+  expect(parsed.ans.amounts && parsed.ans.amounts.purchase).not.toBe(8000);
+  if (parsed.ans.ok) expect(parsed.ans.amounts.purchase).toBe(1280);
+  else expect(parsed.ans.needClarify).toBeTruthy();
+  for (const q of ['Могу купить кольцо за 1000 или 50 ₽?', 'Могу купить кольцо за −500 ₽?', 'Могу купить кольцо за -500 ₽?']) {
+    const { ans } = await askSafe(page, q);
+    expect(ans.needClarify, q).toBeTruthy();
+    expect(ans.amounts, q).toBeNull();
   }
   const afterLoad = net.length;
   await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 5к?'));
@@ -125,7 +138,12 @@ test('временный и ручной лимит, нулевой и отсу�
   await page.reload(); await page.waitForFunction(() => window.__VP);
   r = await askSafe(page, 'Могу купить кольцо за 100?');
   expect(r.canon.left).toBe(0);
+  expect(r.canon.lim).toBe(0);
   expect(r.ans.reasons).toContain('over-available');
+  expect(r.ans.reasons).toContain('over-limit');
+  expect(r.ans.amounts.overLimit).toBe(100);
+  expect(r.ans.text).toMatch(/превышает дневной лимит/);
+  expect(r.ans.text).not.toMatch(/план не задан/);
   await page.evaluate(() => {
     const s = JSON.parse(localStorage.getItem('podkopka-v1'));
     delete s.dayLimitTemp; s.dayLimit = 2000;
@@ -157,13 +175,27 @@ test('несколько счетов, частичная ранняя выпл�
   let r = await askSafe(page, 'Могу купить кольцо за 400?');
   expect(r.canon.bal).toBe(8500);
   expect(r.ans.amounts.left).toBe(r.canon.left);
-  const outlook = await page.evaluate(() => window.__VP.outlook(400));
-  if (outlook.ok) {
-    expect(r.ans.dates.until).toBe(outlook.until);
-    expect(r.ans.text).toMatch(/прогноз|дефицит|не могу оценить/);
-  } else {
-    expect(r.ans.text).toMatch(/пока не могу оценить/);
-  }
+  // Независимый расчёт: живые счета 8500, аренда 3000 на 26-е, остаток выплаты 900 на 30-е.
+  const afterBuy = 8500 - 400;
+  const afterRent = afterBuy - 3000;
+  const afterRest = afterRent + (2400 - 1500);
+  const expectedSafe = Math.max(0, Math.min(afterBuy, afterRent, afterRest));
+  expect(afterRent).toBe(5100);
+  expect(expectedSafe).toBe(5100);
+  expect(r.ans.dates.until).toBe('2027-01-23');
+  expect(r.ans.amounts.safe).toBe(5100);
+  expect(r.ans.amounts.need).toBe(0);
+  expect(r.ans.reasons).toContain('forecast-ok');
+  expect(r.ans.text).toContain(await page.evaluate(v => window.VupsenHost.money(v), 5100));
+  expect(r.ans.text).toMatch(/не показывает дефицит/);
+  r = await askSafe(page, 'Могу купить кольцо за 6000?');
+  const gapAfterRent = 8500 - 6000 - 3000;
+  expect(gapAfterRent).toBe(-500);
+  expect(r.ans.reasons).toContain('forecast-gap');
+  expect(r.ans.dates.gapDate).toBe('2026-12-26');
+  expect(r.ans.amounts.need).toBe(500);
+  expect(r.ans.amounts.safe).toBe(0);
+  expect(r.ans.text).toContain(await page.evaluate(v => window.VupsenHost.money(v), 500));
   await open(page, profile({
     simple: false, cur: 'USD', dayLimit: 0, mrate: {},
     incomes: [{
@@ -204,4 +236,8 @@ test('неоднозначная сумма, чужая дата и правки
   expect(r.ans.amounts).toBeNull();
   r = await askSafe(page, 'сколько денег в копилке?');
   expect(r.ans.needClarify).toBeTruthy();
+  r = await askSafe(page, 'Хватит ли 5000 на копилку?');
+  expect(r.ans.needClarify).toBeTruthy();
+  expect(r.ans.skill).toBeNull();
+  expect(r.ans.amounts).toBeNull();
 });

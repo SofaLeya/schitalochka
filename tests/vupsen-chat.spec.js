@@ -214,6 +214,30 @@ test('покупка показывает полный срок прогноза
   expect(await freeze(page)).toEqual(before);
 });
 
+test('чат показывает ответ навыка копилок и не пишет профиль', async ({ page }) => {
+  await open(page, profile({
+    accounts: [
+      { id: 'main', name: 'Карта', type: 'main', start: 8000 },
+      { id: 'sav', name: 'Накопления', type: 'save', start: 3500, goal: 10000 }
+    ]
+  }));
+  await page.waitForFunction(() => (localStorage.getItem('podkopka-v1') || '').includes('planHistRestored'));
+  const before = await freeze(page);
+  await openChat(page);
+  await page.getByPlaceholder('Спроси Вупсеня…').fill('Сколько у меня в копилке Накопления?');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  const ans = await page.evaluate(() => window.__VP.ask('Сколько у меня в копилке Накопления?'));
+  expect(ans.skill).toBe('piggies');
+  await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(ans.text);
+  await expect(page.locator('#vupsen-chat .vc-msg.bot').last().locator('.vc-card')).toHaveCount(0);
+  await page.getByPlaceholder('Спроси Вупсеня…').fill('Сколько у меня в копилке Космос?');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  const clarify = await page.evaluate(() => window.__VP.ask('Сколько у меня в копилке Космос?'));
+  expect(clarify.needClarify).toBeTruthy();
+  await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(clarify.text);
+  expect(await freeze(page)).toEqual(before);
+});
+
 test('системная кнопка назад закрывает чат, демо ?vupsen=1 сохраняется', async ({ page }) => {
   await open(page, profile());
   await openChat(page);

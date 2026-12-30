@@ -6585,8 +6585,55 @@ function vupsenFinanceRead(){
     tempExpired:expired?{v:Math.max(0,+stored.v||0),until:stored.until}:null,
     spent:spent,left:homeTodayLeft(pd,spent),balance:balance(),
     pd:pd?{val:pd.val,days:pd.days,nextIn:pd.nextIn,waitingToday:!!pd.waitingToday,fxGap:!!pd.fxGap}:null,
-    accounts:live,cur:baseCur(),curSym:sym()
+    accounts:live,cur:baseCur(),curSym:sym(),piggies:vupsenPiggiesRead()
   };
+}
+function vupsenNextRuleDate(day){
+  day=+day||1;
+  var ym=T.slice(0,7),d=planned(ym,day);
+  if(d<T)d=planned(nextYM(ym,1),day);
+  return d;
+}
+function vupsenPiggiesRead(){
+  if(typeof loadCorrupt!=='undefined'&&loadCorrupt||!S)return [];
+  var smartNext=Object.create(null),hasSmart=false;
+  try{
+    if((S.potPlans&&Object.keys(S.potPlans).length)||billStashConfig(S.billStash)){
+      hasSmart=true;
+      potUpcoming().rows.forEach(function(r){
+        (r.items||[]).forEach(function(i){if(i&&i.acc&&!smartNext[i.acc]&&+i.amt>0)smartNext[i.acc]={date:r.date,amt:+i.amt}});
+      });
+    }
+  }catch(e){hasSmart=false}
+  return saveFunds().map(function(a){
+    var fx=isFx(a),cur=accCur(a),balN=accBalN(a),info=fx?rateInfo(a.cur):{v:1,src:'base'};
+    var rateOk=!fx||(info&&info.src!=='none'&&+info.v>0);
+    var goal=+a.goal||0,left=goal>0?goal-balN:null;
+    var plan=potPlan(a.id),rules=potManualRules(a.id).filter(function(r){return ruleOn(r)});
+    var next=null;
+    if(plan&&smartNext[a.id])next={date:smartNext[a.id].date,amt:smartNext[a.id].amt,src:'plan'};
+    else if(rules.length){
+      rules.forEach(function(r){
+        var d=vupsenNextRuleDate(r.day),amt=ruleCap(r);
+        if(!(amt>0))return;
+        if(!next||d<next.date)next={date:d,amt:amt,src:'rule'};
+      });
+    }
+    var bills=potBillSchedules(a.id),bill=bills[0]||null;
+    var monthly=goalPlan(a);
+    return {
+      id:a.id,name:a.name||'',cur:cur,fx:fx,rateOk:rateOk,
+      balance:balN,balanceBase:rateOk?accBal(a):null,balText:mon(balN,cur),
+      goal:goal>0?goal:null,goalText:goal>0?mon(goal,cur):null,
+      goalLeft:left,goalLeftText:left==null?null:mon(Math.max(0,left),cur),
+      goalReached:goal>0&&left<=0,
+      planAmt:plan?+plan.amt:null,planKind:plan?plan.kind:null,planText:plan?potPlanText(plan):null,
+      monthly:monthly>0?monthly:null,monthlyText:monthly>0?money(monthly):null,
+      rules:rules.map(function(r){return {day:+r.day,amt:ruleCap(r)}}),
+      nextTopup:next,nextTopupAmtText:next?money(next.amt):null,
+      bill:bill?{date:bill.date,amt:recurNative(bill.r),name:bill.r.name||'',cur:recurCur(bill.r),amtText:mon(recurNative(bill.r),recurCur(bill.r)),gap:Math.max(0,recurNative(bill.r)-balN),gapText:mon(Math.max(0,recurNative(bill.r)-balN),recurCur(bill.r))}:null
+    };
+  });
 }
 function vupsenPurchaseOutlook(amount){
   amount=Math.max(0,+amount||0);

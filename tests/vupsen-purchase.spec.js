@@ -62,7 +62,9 @@ test('разбор суммы и формулировки покупки', async
     'Хватит ли на покупку за 5 000 ₽?',
     'Могу купить кольцо за пять тысяч?',
     'Могу купить кольцо за 5000?',
-    'Могу купить кольцо за 12 345 ₽?'
+    'Могу купить кольцо за 12 345 ₽?',
+    'Могу купить кольцо за 5 тысяч рублей?',
+    'Могу купить кольцо за 5 тыс. рублей?'
   ];
   for (const q of phrases) {
     const { ans, canon } = await askSafe(page, q);
@@ -80,10 +82,32 @@ test('разбор суммы и формулировки покупки', async
   expect(parsed.ans.amounts && parsed.ans.amounts.purchase).not.toBe(8000);
   if (parsed.ans.ok) expect(parsed.ans.amounts.purchase).toBe(1280);
   else expect(parsed.ans.needClarify).toBeTruthy();
-  for (const q of ['Могу купить кольцо за 1000 или 50 ₽?', 'Могу купить кольцо за −500 ₽?', 'Могу купить кольцо за -500 ₽?']) {
+  for (const q of [
+    'Могу купить кольцо за 1000 или 50 ₽?',
+    'Могу купить кольцо за −500 ₽?',
+    'Могу купить кольцо за -500 ₽?',
+    'Могу купить кольцо за - пять тысяч?',
+    'Могу купить кольцо за 5000 NOK?',
+    '5000 NOK',
+    'Могу купить кольцо через неделю за 5000?',
+    'Могу купить кольцо за 5000 в пятницу?',
+    'через неделю за 5000',
+    'за 5000 в пятницу',
+    'Хватит ли через неделю за 5000?',
+    'Хватит ли за 5000 в пятницу?'
+  ]) {
     const { ans } = await askSafe(page, q);
     expect(ans.needClarify, q).toBeTruthy();
     expect(ans.amounts, q).toBeNull();
+    expect(ans.ok, q).toBeFalsy();
+  }
+  for (const q of ['5 тысяч рублей', '5 тыс. рублей']) {
+    const { ans } = await askSafe(page, q);
+    if (ans.ok) expect(ans.amounts.purchase, q).toBe(5000);
+    else {
+      expect(ans.needClarify, q).toBeTruthy();
+      expect(ans.amounts, q).toBeNull();
+    }
   }
   const afterLoad = net.length;
   await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 5к?'));

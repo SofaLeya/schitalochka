@@ -91,7 +91,9 @@
     return hasStem(tokens,['копилк','зарплат','месяц','плюс','минус'])||/сколько будет/.test(q);
   }
   function otherDay(tokens){
-    return hasAny(tokens,['вчера','завтра','позавчера','послезавтра'])||hasStem(tokens,['январ','феврал','март','апрел','июн','июл','август','сентябр','октябр','ноябр','декабр']);
+    return hasAny(tokens,['вчера','завтра','позавчера','послезавтра'])
+      ||hasStem(tokens,['январ','феврал','март','апрел','июн','июл','август','сентябр','октябр','ноябр','декабр','понедельник','вторник','сред','четверг','пятниц','суббот','воскресен','недел'])
+      ||(hasAny(tokens,['через'])&&hasStem(tokens,['ден','дн','недел','месяц','год']));
   }
   function classifyDayLimit(query){
     var q=norm(query),tokens=q?q.split(' ').filter(Boolean):[];
@@ -119,7 +121,7 @@
     if(limit&&(why||which))return 'why-limit';
     return null;
   }
-  var WORD_AMT={тысяча:1000,тысячи:1000,тысяч:1000,тысячу:1000};
+  var WORD_AMT={тысяча:1000,тысячи:1000,тысяч:1000,тысячу:1000,тыс:1000};
   var WORD_N={один:1,одна:1,две:2,два:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9,десять:10};
   var CUR_MARKS=[
     ['RUB',/₽|руб(?:лей|ля|ль)?|(^|[^a-z])rub([^a-z]|$)/],
@@ -143,26 +145,38 @@
     ['ILS',/₪|(^|[^a-z])ils([^a-z]|$)/],
     ['CAD',/c\$|(^|[^a-z])cad([^a-z]|$)/]
   ];
+  var KNOWN_CUR={RUB:1,USD:1,EUR:1,GEL:1,KZT:1,BYN:1,AMD:1,UZS:1,KGS:1,TJS:1,AZN:1,TRY:1,RSD:1,MDL:1,UAH:1,PLN:1,CZK:1,HUF:1,GBP:1,CHF:1,ILS:1,AED:1,THB:1,VND:1,IDR:1,CNY:1,JPY:1,KRW:1,INR:1,MNT:1,CAD:1};
   function detectCurrencies(low){
-    var found=[];
+    var found=[],re=/(?:^|[^a-z])([a-z]{3})(?![a-z])/g,m,code;
     CUR_MARKS.forEach(function(row){
       if(row[1].test(low)&&found.indexOf(row[0])<0)found.push(row[0]);
     });
+    while((m=re.exec(low))){
+      code=m[1].toUpperCase();
+      if(KNOWN_CUR[code]){if(found.indexOf(code)<0)found.push(code)}
+      else if(found.indexOf('UNK')<0)found.push('UNK');
+    }
     if(/[¥$€£₸₾֏₴₺₼₪฿₫₩₮₹]/.test(low)&&!found.length)found.push('UNK');
     return found;
   }
   function scanMoney(low){
-    var out=[],re=/(^|[^0-9])([−\-–—]\s*)?((?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+)|\d+)(?:[.,](\d{1,2})(?!\d))?(?:\s*([кk])(?![а-яa-z0-9]))?/g,m;
+    var out=[],re=/(^|[^0-9])([−\-–—]\s*)?((?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+)|\d+)(?:[.,](\d{1,2})(?!\d))?(?:\s*(?:([кk])(?![а-яa-z0-9])|(тыс(?:яч[ауи]?)?|тысячи)\.?))?/g,m;
     while((m=re.exec(low))){
       var whole=m[3].replace(/[ \u00a0\u202f]/g,''),frac=m[4]||'';
       var n=parseFloat(whole+(frac?'.'+frac:''));
       if(!isFinite(n))continue;
-      if(m[5])n*=1000;
+      if(m[5]||m[6]){
+        if(n>=1000){out.push(NaN);continue}
+        n*=1000;
+      }
       n=Math.round(n*100)/100;
       if(m[2])n=-n;
       out.push(n);
     }
     return out;
+  }
+  function negativeMoney(low){
+    return /(?:^|[^0-9а-яa-z])(?:[−\-–—]|минус)\s*(?:\d|один|одна|две|два|три|четыре|пять|шесть|семь|восемь|девять|десять|тысяч|тыс)/.test(low);
   }
   function parsePurchaseAmount(query,snap){
     var raw=String(query||''),low=raw.toLowerCase().replace(/ё/g,'е'),q=norm(raw);
@@ -173,11 +187,12 @@
     if(curs.indexOf('UNK')>=0)return {needClarify:true,text:'Валюта суммы неясна. Уточни сумму в валюте профиля.'};
     if(curs.length>1)return {needClarify:true,text:'В вопросе несколько валют. Уточни одну сумму в валюте профиля.'};
     var amounts=scanMoney(low),i;
-    if(amounts.some(function(v){return !(v>0)}))return {needClarify:true,text:'Сумма покупки должна быть положительной. Уточни сумму.'};
+    if(negativeMoney(low)||amounts.some(function(v){return !(v>0)}))return {needClarify:true,text:'Сумма покупки должна быть положительной. Уточни сумму.'};
     for(i=0;i<tokens.length-1;i++){
       if(WORD_N[tokens[i]]&&WORD_AMT[tokens[i+1]])amounts.push(WORD_N[tokens[i]]*WORD_AMT[tokens[i+1]]);
+      if(/^\d+(?:[.,]\d+)?$/.test(tokens[i])&&WORD_AMT[tokens[i+1]])amounts.push(parseFloat(tokens[i].replace(',','.'))*WORD_AMT[tokens[i+1]]);
     }
-    if(hasAny(tokens,['тысяча','тысячу','тысячи'])&&!amounts.length)amounts.push(1000);
+    if(hasAny(tokens,['тысяча','тысячу','тысячи','тыс'])&&!amounts.length)amounts.push(1000);
     var uniq=[];
     amounts.forEach(function(v){if(v>0&&uniq.indexOf(v)<0)uniq.push(v)});
     if(!uniq.length)return {needClarify:true,text:'Назови одну сумму покупки, например 5 000 или 5к. Ничего не угадываю.'};

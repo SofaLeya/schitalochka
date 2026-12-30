@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>И0 — сравнение монстриков (сейчас / референс)</title>
+<style>
+  :root {
+    --bg: #140f1f;
+    --card: #221a33;
+    --line: #3a2f52;
+    --text: #f4eefc;
+    --muted: #b7a8d4;
+    --accent: #c9a0ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.45 system-ui, sans-serif;
+    background: radial-gradient(1200px 600px at 20% -10%, #2a1848, transparent), var(--bg);
+    color: var(--text);
+  }
+  header {
+    padding: 28px 20px 12px;
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 1.55rem; margin: 0 0 8px; }
+  .meta { color: var(--muted); max-width: 70ch; }
+  .meta code { color: var(--accent); }
+  nav {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    max-width: 1100px; margin: 12px auto 0; padding: 0 20px 8px;
+  }
+  nav a {
+    color: var(--text); text-decoration: none;
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 12px; background: #1b1429;
+  }
+  nav a:hover { border-color: var(--accent); }
+  section {
+    max-width: 1100px; margin: 0 auto; padding: 12px 20px 28px;
+  }
+  h2 { font-size: 1.2rem; margin: 22px 0 10px; }
+  .note {
+    background: #1b1429; border: 1px solid var(--line);
+    border-radius: 14px; padding: 12px 14px; color: var(--muted);
+  }
+  .grid { display: grid; gap: 14px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; padding: 14px; overflow: hidden;
+  }
+  .card h3 { margin: 0 0 4px; font-size: 1.05rem; }
+  .ids { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .pair {
+    display: grid; grid-template-columns: 220px 1fr; gap: 12px; align-items: start;
+  }
+  @media (max-width: 720px) {
+    .pair { grid-template-columns: 1fr; }
+  }
+  .col label {
+    display: block; font-size: 12px; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 6px;
+  }
+  .now {
+    background: #1a1228; border-radius: 12px; padding: 10px;
+    display: flex; justify-content: center; align-items: center;
+    min-height: 200px;
+  }
+  .now img { width: 180px; height: 180px; object-fit: contain; }
+  .ref img {
+    width: 100%; max-height: 320px; object-fit: contain;
+    background: #0d0a14; border-radius: 12px; display: block;
+  }
+  .moods {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;
+  }
+  .moods figure {
+    margin: 0; text-align: center; background: #1a1228;
+    border-radius: 10px; padding: 6px; width: 92px;
+  }
+  .moods img { width: 72px; height: 72px; object-fit: contain; }
+  .moods figcaption { font-size: 11px; color: var(--muted); }
+  .newgrid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px;
+  }
+  .newgrid img {
+    width: 100%; height: 180px; object-fit: cover; border-radius: 12px;
+    background: #0d0a14;
+  }
+  footer {
+    max-width: 1100px; margin: 0 auto; padding: 8px 20px 40px;
+    color: var(--muted); font-size: 13px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>И0 — аудит монстриков: сейчас / референс</h1>
+  <p class="meta">
+    Локальная сравнительная галерея для SofaLeya/schitalochka.
+    Слева — <strong>реальные PNG</strong> из текущего SVG-рендера <code>monster()</code> в <code>index.html</code>
+    (сняты 2026-12-01, ветка И0). Справа — утверждённые листы из архива референсов (уменьшенные превью).
+    Prod UI не менялся. Draft PR #7/#9 не трогаем.
+  </p>
+</header>
+<nav>
+  <a href="#existing">12 существующих</a>
+  <a href="#new">5 новых</a>
+  <a href="#plan">План обновления</a>
+  <a href="REPORT.md">Отчёт И0</a>
+  <a href="overview.jpg">Обзорный лист</a>
+</nav>
+
+<section id="existing">
+  <h2>12 существующих</h2>
+  <p class="note">ID в репозитории неизменны: fluff, puff, slime, rat, mouse, frog, duck, cat, skel, skelf, straw, cher. Имена пользователя, theme, acc, hue, size, bg и localStorage <code>podkopka-v1</code> сохраняются.</p>
+  <div class="grid" id="cards"></div>
+</section>
+
+<section id="new">
+  <h2>5 новых (ещё нет в MONS)</h2>
+  <p class="note">Планируемые стабильные ID: <code>odnoglazik</code>, <code>rozhastik</code>, <code>yazykastik</code>, <code>osminozhka</code>, <code>zvezdochka</code>. В И0 только каталог.</p>
+  <div class="newgrid" id="newcards"></div>
+</section>
+
+<section id="plan">
+  <h2>Как обновлять графику без потери механик</h2>
+  <div class="note">
+    <p><strong>Нельзя:</strong> вставлять целый концепт-лист как один sprite вместо персонажа.</p>
+    <p><strong>Можно и нужно:</strong> сохранить текущий pipeline SVG-частей + CSS/ключевые кадры.</p>
+    <ol>
+      <li><b>Слой тела</b> — перерисовать paths в <code>stkChar</code>/<code>skelChar</code> под нейтральную позу референса (силуэт, цвет, детали), оставив якоря глаз/рта/лап.</li>
+      <li><b>Лицо</b> — оставить <code>sEyes</code>/<code>mEyes</code>/<code>mMouth</code>/<code>blinkG</code>/<code>peekG</code>: моргание и радость уже завязаны на mood.</li>
+      <li><b>Сон</b> — mood <code>hungry</code> + класс <code>lying</code> + кроватка в <code>monster()</code>; не ломать.</li>
+      <li><b>Прыжок/трюки</b> — CSS <code>rxhop</code>, <code>t-hop</code>/<code>t-dance</code> в <code>trickTick</code>.</li>
+      <li><b>Сальтуха</b> — <code>pet3d</code> + <code>ballTop</code> + реакция <code>rx10</code>: обновить цвет/ушки шарика, не меняя roll-анимацию.</li>
+      <li><b>Тап</b> — <code>petReact</code> (rx1–rx10, hug): без изменений контракта.</li>
+      <li><b>Аксессуары/темы</b> — <code>TOPP</code>/<code>EARP</code>/<code>EYEG</code>/<code>PTHEME</code>/<code>ITEM</code>: подправить якоря после нового силуэта.</li>
+      <li><b>Новые ID</b> — добавить в <code>MONS</code>+таблицы; старые 12 не переименовывать.</li>
+    </ol>
+    <p>Пилот И1: <b>fluff / rat / skel</b>. Финансовый код не трогать. Полный текст — в <a href="REPORT.md">REPORT.md</a>.</p>
+  </div>
+</section>
+
+<footer>
+  Источник референсов: schitalochka_monster_refs_2026-12-01.zip · Полные PNG листы в архиве; здесь JPEG-превью.
+</footer>
+
+<script>
+const EXISTING = [
+  {id:'fluff', file:'01_mohnatik', name:'Мохнатик', note:'один глаз; у пользователя может быть имя «Вупсень»'},
+  {id:'puff', file:'02_pushistik', name:'Пушистик', note:'розовый, острые пряди, рожки'},
+  {id:'slime', file:'03_slizen', name:'Слизень', note:'один глаз, без лап'},
+  {id:'rat', file:'04_kryska', name:'Крыска', note:'заострённые уши, резцы, не мышка'},
+  {id:'mouse', file:'05_myshka', name:'Мышка', note:'круглее крыски, крупные уши'},
+  {id:'frog', file:'06_lyagushonok', name:'Лягушонок', note:'пятна, лягушачьи лапки'},
+  {id:'duck', file:'07_utenok', name:'Утёнок', note:'хохолок, клюв, крылышки'},
+  {id:'cat', file:'08_kotik', name:'Котик', note:'рыжий полосатый, хвост'},
+  {id:'skel', file:'09_skeleton', name:'Скелетон', note:'капюшон, костяные руки, без хвоста'},
+  {id:'skelf', file:'10_skeletonessa', name:'Скелетесса', note:'венок, костяные кисти/ступни'},
+  {id:'straw', file:'11_klubnichka', name:'Клубничка', note:'ягода, листики, семечки'},
+  {id:'cher', file:'12_vishenka', name:'Вишенка', note:'пара вишен на общем черешке'}
+];
+const NEWONES = [
+  {id:'odnoglazik', file:'13_odnoglazik', name:'Одноглазик', note:'строго 6 лепестковых лап'},
+  {id:'rozhastik', file:'14_rozhastik', name:'Рожастик', note:'рожки и боковые пёрышки'},
+  {id:'yazykastik', file:'15_yazykastik', name:'Языкастик', note:'язык должен анимироваться'},
+  {id:'osminozhka', file:'16_osminozhka', name:'Осьминожка', note:'щупальца-присоски'},
+  {id:'zvezdochka', file:'17_zvezdochka', name:'Звёздочка', note:'5 лучей'}
+];
+const MOODS = [
+  ['happy','idle/happy'],
+  ['joy','радость'],
+  ['calm','спокойствие'],
+  ['hungry','сон']
+];
+
+const cards = document.getElementById('cards');
+EXISTING.forEach(m => {
+  const el = document.createElement('article');
+  el.className = 'card';
+  el.id = m.id;
+  el.innerHTML = `
+    <h3>${m.name}</h3>
+    <div class="ids">repo id: <code>${m.id}</code> · ${m.note}</div>
+    <div class="pair">
+      <div class="col">
+        <label>Сейчас (SVG приложения)</label>
+        <div class="now"><img src="current/${m.id}.png" alt="${m.name} сейчас"></div>
+      </div>
+      <div class="col ref">
+        <label>Референс (утверждённый лист)</label>
+        <img src="refs/${m.file}.jpg" alt="${m.name} референс">
+      </div>
+    </div>
+    <div class="moods">${MOODS.map(([k,l]) => `
+      <figure>
+        <img src="current/${m.id}_${k}.png" alt="${m.name} ${l}">
+        <figcaption>${l}</figcaption>
+      </figure>`).join('')}</div>`;
+  cards.appendChild(el);
+});
+
+const ng = document.getElementById('newcards');
+NEWONES.forEach(m => {
+  const el = document.createElement('article');
+  el.className = 'card';
+  el.innerHTML = `
+    <h3>${m.name}</h3>
+    <div class="ids">план id: <code>${m.id}</code> · ${m.note}</div>
+    <img src="new/${m.file}.jpg" alt="${m.name}">`;
+  ng.appendChild(el);
+});
+</script>
+</body>
+</html>

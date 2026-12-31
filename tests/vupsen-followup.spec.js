@@ -63,9 +63,9 @@ test('живой чат: подсказка → уточнение → Ии да
     cur:'RUB',dayLimit:500,accounts:[{id:'m',name:'Карта',type:'main',start:1200},{id:'ai',name:'ИИ',type:'save',start:325},{id:'x',name:'Комиссии',type:'save',start:700}],incomes:[],recur:[],rules:[],entries:[],carry:[],skips:[],ruleZero:{}};
   await page.addInitScript(s=>localStorage.setItem('podkopka-v1',JSON.stringify(s)),state);
   await page.goto('/index.html');
-  await page.getByRole('button',{name:'Поговорить с Вупсенем'}).click();
+  await page.getByRole('button',{name:'Открыть чат'}).click();
   const bot=page.locator('#vupsen-chat .vc-msg.bot').last(), hint=page.getByRole('button',{name:'Сколько у меня в копилке?'});
-  const send=async q=>{await page.getByPlaceholder('Спроси Вупсеня…').fill(q);await page.getByRole('button',{name:'Отправить'}).click()};
+  const send=async q=>{await page.getByPlaceholder('Задай вопрос…').fill(q);await page.getByRole('button',{name:'Отправить'}).click()};
   await hint.click();
   await expect(bot).toContainText('Уточни копилку',{timeout:8500});
   await send('Ии');

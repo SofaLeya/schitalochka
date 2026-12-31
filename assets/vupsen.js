@@ -288,9 +288,9 @@
     if(document.getElementById('vupsen-demo'))return;
     var box=document.createElement('section');
     box.id='vupsen-demo';
-    box.setAttribute('aria-label','Вупсень, техническое демо');
+    box.setAttribute('aria-label','Помощник, техническое демо');
     box.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:40;background:#14111c;color:#fff;border:1px solid #6a45e8;border-radius:12px;padding:10px;font:14px/1.4 system-ui,sans-serif;max-height:42vh;overflow:auto';
-    box.innerHTML='<b>Вупсень · демо</b><p style="margin:6px 0;opacity:.8">Только чтение текущих данных. Переписка не сохраняется.</p><form id="vupsen-form"><input id="vupsen-q" name="q" placeholder="Почему у меня такой лимит?" style="width:100%;box-sizing:border-box;margin-bottom:6px"><button type="submit">Спросить</button></form><pre id="vupsen-out" style="white-space:pre-wrap;margin:8px 0 0"></pre>';
+    box.innerHTML='<b>Помощник · демо</b><p style="margin:6px 0;opacity:.8">Только чтение текущих данных. Переписка не сохраняется.</p><form id="vupsen-form"><input id="vupsen-q" name="q" placeholder="Почему у меня такой лимит?" style="width:100%;box-sizing:border-box;margin-bottom:6px"><button type="submit">Спросить</button></form><pre id="vupsen-out" style="white-space:pre-wrap;margin:8px 0 0"></pre>';
     document.body.appendChild(box);
     box.querySelector('#vupsen-form').addEventListener('submit',function(ev){
       ev.preventDefault();

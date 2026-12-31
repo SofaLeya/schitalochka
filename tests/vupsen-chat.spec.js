@@ -52,7 +52,7 @@ async function freeze(page) {
 }
 
 async function openChat(page) {
-  await page.getByRole('button', { name: 'Поговорить с Вупсенем' }).click();
+  await page.getByRole('button', { name: 'Открыть чат' }).click();
   await expect(page.getByRole('dialog', { name: 'Вупсень' })).toBeVisible();
 }
 
@@ -62,9 +62,13 @@ test('карточка, приветствие и назад на 320 и 390', a
     await open(page, profile());
     const card = page.locator('.card.monster');
     await expect(card.getByRole('button', { name: 'Сменить' })).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Поговорить с Вупсенем' })).toBeVisible();
-    const talk = await card.getByRole('button', { name: 'Поговорить с Вупсенем' }).boundingBox();
-    expect(talk.width).toBeLessThanOrEqual(width);
+    await expect(card.getByRole('button', { name: 'Открыть чат' })).toBeVisible();
+    const talk = await card.getByRole('button', { name: 'Открыть чат' }).boundingBox();
+    expect(talk.width).toBe(44);
+    expect(talk.height).toBe(44);
+    const change = await card.getByRole('button', { name: 'Сменить' }).boundingBox();
+    expect(talk.x + talk.width).toBeLessThanOrEqual(change.x + 1);
+    expect(Math.abs((talk.y + talk.height / 2) - (change.y + change.height / 2))).toBeLessThan(2);
     await openChat(page);
     await expect(page.getByText('Привет!')).toBeVisible();
     await expect(page.getByText('Помогу разобраться с бюджетом.')).toBeVisible();
@@ -88,7 +92,7 @@ test('карточка, приветствие и назад на 320 и 390', a
     await page.setViewportSize({width,height:740});
     await expect(page.getByRole('button', { name: 'Почему у меня такой лимит?' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Сколько у меня в копилке?' })).toBeVisible();
-    await expect(page.getByPlaceholder('Спроси Вупсеня…')).toBeVisible();
+    await expect(page.getByPlaceholder('Задай вопрос…')).toBeVisible();
     await page.getByRole('button', { name: 'Назад' }).click();
     await expect(page.locator('#vupsen-chat')).toBeHidden();
     await expect(page.locator('.hero')).toBeVisible();
@@ -117,7 +121,7 @@ test('подсказки, покупка, уточнение и очистка �
   const why = await page.evaluate(() => window.__VP.ask('Почему у меня такой лимит?'));
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(why.text);
 
-  await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо за 5к?');
+  await page.getByPlaceholder('Задай вопрос…').fill('Могу купить кольцо за 5к?');
   await page.getByRole('button', { name: 'Отправить' }).click();
   await page.clock.fastForward(3200);
   const buy = await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 5к?'));
@@ -135,8 +139,8 @@ test('подсказки, покупка, уточнение и очистка �
   await expect(card).toContainText('пока не могу оценить');
 
   await page.getByRole('button', { name: 'Другая покупка' }).click();
-  await expect(page.getByPlaceholder('Спроси Вупсеня…')).toHaveValue('Могу купить вещь за ');
-  await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо через неделю за 5000?');
+  await expect(page.getByPlaceholder('Задай вопрос…')).toHaveValue('Могу купить вещь за ');
+  await page.getByPlaceholder('Задай вопрос…').fill('Могу купить кольцо через неделю за 5000?');
   await page.getByRole('button', { name: 'Отправить' }).click();
   await page.clock.fastForward(3200);
   const clarify = await page.evaluate(() => window.__VP.ask('Могу купить кольцо через неделю за 5000?'));
@@ -158,13 +162,22 @@ test('клавиатура не перекрывает ввод, длинный 
   await page.setViewportSize({ width: 390, height: 740 });
   await open(page, profile());
   await openChat(page);
-  await page.getByPlaceholder('Спроси Вупсеня…').focus();
-  await page.setViewportSize({ width: 390, height: 420 });
-  const input = page.getByPlaceholder('Спроси Вупсеня…');
-  await expect(input).toBeVisible();
-  const box = await input.boundingBox();
-  expect(box.y + box.height).toBeLessThanOrEqual(420);
-  await page.setViewportSize({ width: 390, height: 740 });
+  await page.getByPlaceholder('Задай вопрос…').focus();
+  const input = page.getByPlaceholder('Задай вопрос…');
+  for (const height of [420, 740, 410, 740, 420, 740]) {
+    await page.setViewportSize({ width: 390, height });
+    await expect(input).toBeVisible();
+    // visualViewport resize is delivered asynchronously by Chromium. Check the
+    // rendered bounds, not a transient layout from before the event.
+    await expect.poll(async () => {
+      const box = await input.boundingBox();
+      return box.y + box.height;
+    }).toBeLessThanOrEqual(height);
+    await expect.poll(async () => {
+      const box = await page.locator('#vupsen-chat').boundingBox();
+      return Math.round(box.height);
+    }).toBe(height);
+  }
 
   await page.getByRole('button', { name: 'Могу купить вещь за 5 000 ₽?' }).click();
   await page.clock.fastForward(3200);
@@ -178,7 +191,7 @@ test('клавиатура не перекрывает ввод, длинный 
   }
 
   await context.setOffline(true);
-  await page.getByPlaceholder('Спроси Вупсеня…').fill('Почему у меня такой лимит?');
+  await page.getByPlaceholder('Задай вопрос…').fill('Почему у меня такой лимит?');
   await page.getByRole('button', { name: 'Отправить' }).click();
   await page.clock.fastForward(3200);
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText('Лимит');
@@ -209,7 +222,7 @@ test('покупка показывает полный срок прогноза
   const before = await freeze(page);
   await openChat(page);
 
-  await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо за 400?');
+  await page.getByPlaceholder('Задай вопрос…').fill('Могу купить кольцо за 400?');
   await page.getByRole('button', { name: 'Отправить' }).click();
   await page.clock.fastForward(3200);
   const okBuy = await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 400?'));
@@ -223,7 +236,7 @@ test('покупка показывает полный срок прогноза
   await expect(okCard).toContainText('Это оценка по текущему плану, а не обещание.');
   await expect(okCard).not.toContainText('пока не могу оценить');
 
-  await page.getByPlaceholder('Спроси Вупсеня…').fill('Могу купить кольцо за 6000?');
+  await page.getByPlaceholder('Задай вопрос…').fill('Могу купить кольцо за 6000?');
   await page.getByRole('button', { name: 'Отправить' }).click();
   await page.clock.fastForward(3200);
   const gapBuy = await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 6000?'));
@@ -251,14 +264,14 @@ test('чат показывает ответ навыка копилок и не
   await page.waitForFunction(() => (localStorage.getItem('podkopka-v1') || '').includes('planHistRestored'));
   const before = await freeze(page);
   await openChat(page);
-  await page.getByPlaceholder('Спроси Вупсеня…').fill('Сколько у меня в копилке Накопления?');
+  await page.getByPlaceholder('Задай вопрос…').fill('Сколько у меня в копилке Накопления?');
   await page.getByRole('button', { name: 'Отправить' }).click();
   await page.clock.fastForward(3200);
   const ans = await page.evaluate(() => window.__VP.ask('Сколько у меня в копилке Накопления?'));
   expect(ans.skill).toBe('piggies');
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(ans.text);
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last().locator('.vc-card')).toHaveCount(0);
-  await page.getByPlaceholder('Спроси Вупсеня…').fill('Сколько у меня в копилке Космос?');
+  await page.getByPlaceholder('Задай вопрос…').fill('Сколько у меня в копилке Космос?');
   await page.getByRole('button', { name: 'Отправить' }).click();
   await page.clock.fastForward(3200);
   const clarify = await page.evaluate(() => window.__VP.ask('Сколько у меня в копилке Космос?'));
@@ -272,11 +285,11 @@ test('системная кнопка назад закрывает чат, де
   await openChat(page);
   await page.goBack();
   await expect(page.locator('#vupsen-chat')).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Поговорить с Вупсенем' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Открыть чат' })).toBeVisible();
 
   await open(page, profile({ nopet: true, pet: undefined }), today, '/index.html?vupsen=1');
-  await expect(page.getByRole('region', { name: 'Вупсень, техническое демо' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Поговорить с Вупсенем' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Помощник, техническое демо' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Открыть чат' })).toHaveCount(0);
 });
 
 test('магическая пауза, безопасный повтор и черновик; выход и очистка отменяют отложенный ответ', async ({page}) => {
@@ -319,4 +332,27 @@ test('магическая пауза, безопасный повтор и че
   await expect(page.getByText('Привет!')).toBeVisible();
   await expect(page.locator('#vc-log .vc-msg')).toHaveCount(0);
   await expect(input).toHaveValue('');
+});
+
+test('разные профили: имя на карточке, в чате и при наборе только своё', async ({ browser, baseURL }) => {
+  const cases = [['Лис & Луна','Лис & Луна'], ['Туман','Туман'], ['', 'Копейка']];
+  const contexts = [];
+  try {
+    for (const [name, shown] of cases) {
+      const ctx = await browser.newContext({ baseURL }); contexts.push(ctx);
+      const page = await ctx.newPage();
+      await open(page, profile({pet: { name }}));
+      await expect(page.locator('.pet-name')).toHaveText(shown);
+      await page.locator('[data-a="vupsenChat"]').click();
+      await expect(page.getByRole('dialog',{name: shown, exact:true})).toBeVisible();
+      await expect(page.locator('#vc-q')).toHaveAttribute('aria-label','Вопрос монстрику');
+      await page.locator('.vc-hints button').first().click();
+      await expect(page.locator('.vc-typing')).toContainText(shown+' колдует');
+      await expect(page.locator('#vupsen-chat')).not.toContainText('Вупсень');
+    }
+    for (const [i, ctx] of contexts.entries()) {
+      const page = ctx.pages()[0];
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).pet.name)).toBe(cases[i][0]);
+    }
+  } finally { await Promise.all(contexts.map(c=>c.close())); }
 });

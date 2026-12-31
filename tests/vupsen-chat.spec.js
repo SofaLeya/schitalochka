@@ -66,9 +66,9 @@ test('карточка, приветствие и назад на 320 и 390', a
     const talk = await card.getByRole('button', { name: 'Открыть чат' }).boundingBox();
     expect(talk.width).toBe(44);
     expect(talk.height).toBe(44);
-    const change = await card.getByRole('button', { name: 'Сменить' }).boundingBox();
-    expect(talk.x + talk.width).toBeLessThanOrEqual(change.x + 1);
-    expect(Math.abs((talk.y + talk.height / 2) - (change.y + change.height / 2))).toBeLessThan(2);
+    const pet = await card.getByRole('button', { name: 'Погладить монстрика' }).boundingBox();
+    expect(talk.y).toBeGreaterThanOrEqual(pet.y + pet.height);
+    await expect(card.locator('.pet-heading .vupsen-talk')).toHaveCount(0);
     await openChat(page);
     await expect(page.getByText('Привет!')).toBeVisible();
     await expect(page.getByText('Помогу разобраться с бюджетом.')).toBeVisible();
@@ -356,3 +356,37 @@ test('разные профили: имя на карточке, в чате и 
     }
   } finally { await Promise.all(contexts.map(c=>c.close())); }
 });
+
+for (const width of [320, 360, 390]) for (const [name, size] of [['Вупсень','m'], ['Сумеречный Дракон','m'], ['Вупсень','l']]) {
+  test('маленький значок на магическом фоне, крупный текст: '+width+' '+name+' '+size, async ({ page }) => {
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(() => localStorage.setItem('sch-big','1'));
+    await open(page,profile({pet:{name,size,bg:'forest',bgo:100}}));
+    const card=page.locator('.card.monster.magic-bg');
+    await expect(card).toBeVisible();
+    await expect(page.locator('html')).toHaveClass(/bigtext/);
+    await expect(card.locator('.pet-name')).toHaveText(name);
+    await expect(card.locator('.pet-heading .vupsen-talk')).toHaveCount(0);
+    const talk=card.getByRole('button',{name:'Открыть чат'});
+    await expect(talk).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+    await expect(talk).toHaveCSS('box-shadow','none');
+    await expect(talk).toHaveCSS('backdrop-filter','none');
+    const tapBox=await talk.boundingBox(),iconBox=await talk.locator('svg').boundingBox();
+    expect(tapBox.width).toBeGreaterThanOrEqual(44);expect(tapBox.height).toBeGreaterThanOrEqual(44);
+    expect(iconBox.width).toBeGreaterThanOrEqual(14);expect(iconBox.width).toBeLessThanOrEqual(18);
+    await card.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const geometry=await card.evaluate(el=>{
+      const title=el.querySelector('.pet-name'),range=document.createRange();range.selectNodeContents(title);
+      const lines=[...range.getClientRects()],b=el.querySelector('.vupsen-talk'),pet=el.querySelector('.mbox'),pick=el.querySelector('[data-a=petPick]');
+      const box=b.getBoundingClientRect(),p=pet.getBoundingClientRect(),c=el.getBoundingClientRect(),t=title.getBoundingClientRect(),ch=pick.getBoundingClientRect();
+      const overlap=(a,d)=>Math.min(a.right,d.right)-Math.max(a.left,d.left)>.5&&Math.min(a.bottom,d.bottom)-Math.max(a.top,d.top)>.5;
+      const center=(r)=>document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
+      return {lines:lines.length, readable:lines.every(r=>r.left>=t.left-.5&&r.right<=t.right+.5), overlaps:overlap(box,p)||overlap(box,t)||overlap(box,ch)||overlap(t,ch), inside:box.left>=c.left&&box.right<=c.right&&box.top>=c.top&&box.bottom<=c.bottom, hit:b.contains(center(box))&&pet.contains(center(p)), noOverflow:el.scrollWidth<=el.clientWidth+1};
+    });
+    expect(geometry.readable).toBeTruthy();
+    if(name==='Вупсень')expect(geometry.lines).toBe(1);
+    expect(geometry.overlaps).toBeFalsy();expect(geometry.inside).toBeTruthy();expect(geometry.hit).toBeTruthy();expect(geometry.noOverflow).toBeTruthy();
+    await talk.click();
+    await expect(page.getByRole('dialog',{name,exact:true})).toBeVisible();
+  });
+}

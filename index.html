@@ -1772,11 +1772,13 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .import-preview ul{max-height:min(28dvh,12rem);overflow:auto;margin:8px 0 0;padding-inline-start:1.25rem}
 .import-preview li+li{margin-top:5px}
 .import-preview .import-preview-warning{font-weight:600}
-.card.monster .mt .vupsen-talk,.card.monster.hasbg .mt .vupsen-talk{display:inline-grid;place-items:center;flex:0 0 44px;width:44px;height:44px;padding:0;border:0;border-radius:10px;box-shadow:none;background:transparent;color:var(--muted)}
-.card.monster .mt .vupsen-talk svg{width:18px;height:18px}
-.card.monster.hasbg .mt .vupsen-talk svg{color:#fff;filter:drop-shadow(0 1px 2px #24182f) drop-shadow(0 0 1px #24182f)}
-.card.monster .mt .pet-heading{display:grid;grid-template-columns:minmax(0,1fr) 44px auto;gap:2px}
-.card.monster .mt .pet-heading .pet-name{justify-self:start;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.card.monster .pet-stage-controls{position:relative;display:flex;flex-direction:column;align-items:center;min-width:0}
+.card.monster .pet-stage-controls .vupsen-talk{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;padding:0;border:0;border-radius:10px;box-shadow:none;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;color:var(--muted);position:relative;z-index:3;align-self:center}
+.card.monster .pet-stage-controls .vupsen-talk svg{display:block;width:15px;height:15px}
+.card.monster.hasbg .pet-stage-controls .vupsen-talk svg{color:#fff;filter:drop-shadow(0 1px 2px #24182f) drop-shadow(0 0 1px #24182f)}
+.card.monster.big .pet-stage-controls .vupsen-talk{position:absolute;right:0;bottom:0}
+@media(max-width:340px){.card.monster.big .pet-stage-controls .vupsen-talk{position:relative;right:auto;bottom:auto}}
+.card.monster .mt .pet-heading .pet-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
 #vupsen-chat{position:fixed;left:0;right:0;top:0;bottom:0;height:100%;max-height:100vh;max-height:100dvh;z-index:46;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--ink);padding:env(safe-area-inset-top) 12px 0}
 #vupsen-chat[hidden]{display:none}
 #vupsen-chat .vc-top{position:relative;display:flex;align-items:center;gap:8px;min-height:52px;flex:none}
@@ -7991,7 +7993,7 @@ function dayNet(d){var l0=S.entries.filter(function(x){return x.date===d&&!x.dem
 var SCENE='cloud';
 function stage(mood,hr,lvl,act){
   var z=PSIZES.filter(function(x){return x.id===petSize()})[0],px=z.px,h=Math.round(px*1.2)+(z.id==='s'?4:10),on=petBgOn(),sc=bgScene(mood,hr),mode=petBgMode(),opacity=petBgOp(),img=bgImg();SCENE=sc;
-  return (on?'<div class="mbgl" style="opacity:'+opacity+'">'+bgHtml(mode,img,sc)+'<i class="msc"></i>'+(opacity>0?(MAGIC_BGS.indexOf(mode)>=0?magicAmbient(mode):mode===3?'':legacyAmbient(legacyScene(mode,sc),false,opacity)):'')+'</div>':'')+(on&&opacity>0&&mode!==3&&MAGIC_BGS.indexOf(mode)<0?legacyAmbient(legacyScene(mode,sc),true,opacity):'')+'<div class="mstage" style="height:'+h+'px;width:'+(px+6)+'px"><button class="mbox" data-a="petTap" data-m="'+mood+'" data-l="'+(lvl||0)+'" data-x="'+(act||'')+'" data-px="'+px+'" aria-label="Погладить монстрика" style="width:'+px+'px;height:'+px+'px">'+monster(mood,px,null,lvl,act)+'</button></div>'}
+  return (on?'<div class="mbgl" style="opacity:'+opacity+'">'+bgHtml(mode,img,sc)+'<i class="msc"></i>'+(opacity>0?(MAGIC_BGS.indexOf(mode)>=0?magicAmbient(mode):mode===3?'':legacyAmbient(legacyScene(mode,sc),false,opacity)):'')+'</div>':'')+(on&&opacity>0&&mode!==3&&MAGIC_BGS.indexOf(mode)<0?legacyAmbient(legacyScene(mode,sc),true,opacity):'')+'<div class="pet-stage-controls"><div class="mstage" style="height:'+h+'px;width:'+(px+6)+'px"><button class="mbox" data-a="petTap" data-m="'+mood+'" data-l="'+(lvl||0)+'" data-x="'+(act||'')+'" data-px="'+px+'" aria-label="Погладить монстрика" style="width:'+px+'px;height:'+px+'px">'+monster(mood,px,null,lvl,act)+'</button></div><button type="button" class="vupsen-talk" data-a="vupsenChat" aria-label="Открыть чат" title="Открыть чат"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14a3 3 0 0 1-3 3H9l-5 4V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/><path d="M8 9h8m-8 4h5"/></svg></button></div>'}
 /* имя пользователя: монстрик зовёт по имени редко - только в приветствии и в крупной похвале, примерно через день */
 function uName(){var n=S&&S.uname;return n&&String(n).trim()?String(n).trim():''}
 function withName(msg,tag){var n=uName();if(!n||!msg||hsh(petDay()+tag)%2)return msg;
@@ -8073,7 +8075,7 @@ function monsterCard(me,net,dnum){
   if(aboveDay&&hr>=7&&(mood==='joy'||mood==='happy'||mood==='calm'))mood='think';
   var message='<div class="bub">'+esc(msg)+'</div>',extra=sb||(tb&&tb.html);
   var bubble=payday?message+(extra||''):na||extra||message;
-  return '<div class="monster-panel"><div class="card monster'+(petSize()==='l'?' big':'')+(petBgOn()&&petBgOp()>0?' hasbg'+(MAGIC_BGS.indexOf(petBgMode())>=0?' magic-bg':''):'')+'">'+stage(mood,hr,lim?g2().L:(+S.g2L||1),pp?'pay':(mood==='sad'&&lim&&r>1.3?'shrug':''))+'<div class="mt"><b class="pet-heading"><span class="pet-name">'+esc(petName())+'</span><button type="button" class="vupsen-talk" data-a="vupsenChat" aria-label="Открыть чат" title="Открыть чат"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14a3 3 0 0 1-3 3H9l-5 4V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/><path d="M8 9h8m-8 4h5"/></svg></button><button class="fine"'+petPickAttrs('app')+' style="text-decoration:underline"><span>Сменить</span></button></b>'+bubble+nsBtn+'</div></div>'+progCard()+'</div>'+planAsk();
+  return '<div class="monster-panel"><div class="card monster'+(petSize()==='l'?' big':'')+(petBgOn()&&petBgOp()>0?' hasbg'+(MAGIC_BGS.indexOf(petBgMode())>=0?' magic-bg':''):'')+'">'+stage(mood,hr,lim?g2().L:(+S.g2L||1),pp?'pay':(mood==='sad'&&lim&&r>1.3?'shrug':''))+'<div class="mt"><b class="pet-heading"><span class="pet-name">'+esc(petName())+'</span><button class="fine"'+petPickAttrs('app')+' style="text-decoration:underline"><span>Сменить</span></button></b>'+bubble+nsBtn+'</div></div>'+progCard()+'</div>'+planAsk();
 }
 function oneNote(){return newsNote()||backupNote()||''}
 function walletDetailLine(label,value){return '<div class="wd-row"><span>'+label+'</span><b>'+value+'</b></div>'}

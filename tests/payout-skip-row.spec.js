@@ -185,6 +185,9 @@ for(const width of [320,390])test('вторичная ссылка пропус�
   await page.locator('[data-a=applyP]').first().click();
   const btn=skip(page,'Копилка А'),sheet=page.locator('#ov .payout-sheet');
   await expect(sheet).toBeVisible();await expect(btn).toBeVisible();
+  // The opening slide uses a fractional transform. Measure the settled geometry,
+  // otherwise DOMRect may report 43.999969px for a 44px target.
+  await expect(sheet).toHaveCSS('transform','none');
   const geometry=await btn.evaluate(b=>{
     const row=b.closest('.po-row'),inp=row.querySelector('.po_in'),ck=row.querySelector('.po_ck');
     const box=b.getBoundingClientRect(),r=row.getBoundingClientRect(),i=inp.getBoundingClientRect(),c=ck.getBoundingClientRect();

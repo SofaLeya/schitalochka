@@ -71,7 +71,7 @@ test('навык лимита: ручной план, регистр, опеча
   const afterLoad = net.length;
   await page.evaluate(() => window.__VP.ask('Почему у меня такой лимит?'));
   expect(net.slice(afterLoad)).toEqual([]);
-  await expect(page.getByRole('region', { name: 'Вупсень, техническое демо' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Помощник, техническое демо' })).toBeVisible();
 });
 
 test('чужие и неоднозначные вопросы не получают суммы дневного лимита', async ({ page }) => {

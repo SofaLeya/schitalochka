@@ -281,7 +281,7 @@ test('копилки: пропуск, раннее получение, выпо�
 
 test('чат: подсказка про копилки', async ({ page }) => {
   await open(page, profile({ nopet: false, pet: { name: 'Вупсень' } }));
-  await page.getByRole('button', { name: 'Поговорить с Вупсенем' }).click();
+  await page.getByRole('button', { name: 'Открыть чат' }).click();
   await expect(page.getByRole('button', { name: 'Сколько у меня в копилке?' })).toBeVisible();
   await expect(page.getByText('ответить про копилки')).toBeVisible();
 });

@@ -163,12 +163,21 @@ test('клавиатура не перекрывает ввод, длинный 
   await open(page, profile());
   await openChat(page);
   await page.getByPlaceholder('Задай вопрос…').focus();
-  await page.setViewportSize({ width: 390, height: 420 });
   const input = page.getByPlaceholder('Задай вопрос…');
-  await expect(input).toBeVisible();
-  const box = await input.boundingBox();
-  expect(box.y + box.height).toBeLessThanOrEqual(420);
-  await page.setViewportSize({ width: 390, height: 740 });
+  for (const height of [420, 740, 410, 740, 420, 740]) {
+    await page.setViewportSize({ width: 390, height });
+    await expect(input).toBeVisible();
+    // visualViewport resize is delivered asynchronously by Chromium. Check the
+    // rendered bounds, not a transient layout from before the event.
+    await expect.poll(async () => {
+      const box = await input.boundingBox();
+      return box.y + box.height;
+    }).toBeLessThanOrEqual(height);
+    await expect.poll(async () => {
+      const box = await page.locator('#vupsen-chat').boundingBox();
+      return Math.round(box.height);
+    }).toBe(height);
+  }
 
   await page.getByRole('button', { name: 'Могу купить вещь за 5 000 ₽?' }).click();
   await page.clock.fastForward(3200);

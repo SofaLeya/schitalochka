@@ -8025,6 +8025,22 @@ function monsterCard(me,net,dnum){
     if(lim&&r>1)msg+=' В среднем за месяц тоже выше плана.';
     if(lim&&r>1.3)mood='sad';
   }
+  else if(td.length&&tn<=0){
+    /* Факт дня уже за вычетом возвратов. Не называем возвращённую покупку днём без покупок. */
+    var grossToday=tdl.some(function(x){return x.type==='e'&&!x.skip&&x.amt>0}),
+      anyExpenseToday=td.some(function(x){return x.type==='e'});
+    mood=hr>=15&&!ns?'joy':'happy';
+    msg=grossToday?'Сегодня после возвратов '+money(tn)+'.':anyExpenseToday?'Сегодня по дневному плану трат '+money(tn)+'.':'Сегодня трат пока '+money(tn)+'.';
+    if(lim&&r>1){
+      var period=perOn(PD);
+      if(period){mood=period.kind==='sick'?'calm':'happy';msg+=period.kind==='sick'?' Сейчас главное - выздоравливай!':' Сейчас отдыхай, к плану вернёмся потом.'}
+      else{msg+=' В среднем за месяц на '+money(over)+' в день выше плана.';if(hr<15||ns)mood='think'}
+    }
+    if(!ns&&hr>=20&&S.entries.some(function(x){return !x.demo})){
+      msg+=' Завтра утром можно забрать за этот день звёзды.';
+      if(hr>=21)nsBtn='<button class="btn sm" style="align-self:flex-start" data-a="noSpend">Сегодня без трат ⭐</button>';
+    }
+  }
   else if(!ns&&tn<=0&&hr>=15&&S.entries.some(function(x){return !x.demo})){
     if(hr<20){mood='joy';msg=pk(['День перевалил за середину, а сегодня ни рубля не потрачено - так держать!','Ни одной траты за день, и вечер уже близко. Горжусь!','День пока без трат - мне нравится. Дотянем до вечера?'])}
     else{mood='joy';msg=pk(['Целый день без трат - отличный результат! Завтра утром можно забрать за это звёзды.','Сегодня ни рубля. Вот это выдержка! Завтра утром заберёшь звёзды.','Ни одной траты за день! Горжусь тобой. Звёзды за этот день можно будет забрать завтра.']);msg=withName(msg,'ns')}
@@ -8051,10 +8067,10 @@ function monsterCard(me,net,dnum){
   else if(!td.length&&ns){mood='joy';msg=pk(['День без трат - красота!','Ни рубля за день? Горжусь!','День без трат! Так держать.']);nsBtn='<button class="fine" style="align-self:flex-start;text-decoration:underline" data-a="noSpendUndo">отменить «без трат»</button>'}
   else if(!lim&&!tempDay){mood='happy';msg=pk(['Спасибо за запись! Сегодня '+money(tn)+'.','Запись есть! Сегодня '+money(tn)+'.'])}
   else if(net<=0){mood='joy';msg=dnum<=3?'Новый месяц, трат пока нет. Хорошее начало!':'В этом месяце трат пока нет - красота!'}
-  else if(dnum<=3&&r>1){mood='think';msg='Месяц только начался: в среднем '+money(avg)+' в день. Посмотрим, как пойдёт.'}
-  else if(r>1.3){mood='sad';msg=pk(['Заметно выше плана: '+money(avg)+' в день.','Сильно выбиваемся: '+money(avg)+' в день вместо '+money(lim)+'.'])+tail()}
-  else if(r>1.1){mood='worried';msg=pk(['Выше плана на '+money(over)+' в день.','Немного выбиваемся из плана. Завтра можно полегче.'])+tail()}
-  else if(r>1){mood='think';msg=pk(['Хм, в среднем чуть выше плана. Что-то разовое?','Чуть-чуть выше плана: +'+money(over)+' в день. Пока не страшно.','Почти в плане, совсем немного сверху. Присмотримся?'])}
+  else if(dnum<=3&&r>1){mood='think';msg='Месяц только начался: в среднем за месяц '+money(avg)+' в день. Посмотрим, как пойдёт.'}
+  else if(r>1.3){mood='sad';msg=pk(['В среднем за месяц заметно выше плана: '+money(avg)+' в день.','В среднем за месяц сильно выбиваемся из плана: '+money(avg)+' в день вместо '+money(lim)+'.'])+tail()}
+  else if(r>1.1){mood='worried';msg=pk(['В среднем за месяц выше плана на '+money(over)+' в день.','В среднем за месяц немного выбиваемся из плана. Завтра можно полегче.'])+tail()}
+  else if(r>1){mood='think';msg=pk(['Хм, в среднем за месяц чуть выше плана. Что-то разовое?','В среднем за месяц чуть-чуть выше плана: +'+money(over)+' в день. Пока не страшно.','В среднем за месяц почти в плане, совсем немного сверху. Присмотримся?'])}
   else if(tempDay&&tn>0){
     mood=tn<=dl*0.7?'happy':'calm';
     msg='Сегодня '+money(tn)+' из '+money(dl)+'.';

@@ -61,3 +61,76 @@ test('Связанный возврат, в отличие от кэшбэка, 
   const card=await boot(page,[purchase('чек',2000),{id:'r',type:'i',cat:'refund',amt:1000,for:'чек',date:DAY,acc:'main'}],cap(1475));
   await expect(card.locator('.bub').first()).toHaveText('Сегодня 1 000 ₽ из 1 475 ₽.');
 });
+
+const refund=(id,amt,forId,date=DAY)=>({id,type:'i',cat:'refund',amt,for:forId,date,acc:'main'});
+const oldHigh=purchase('История',243000,'2026-12-03');
+const oldLow=purchase('История',12000,'2026-12-03');
+const fullyReturned=[
+  purchase('a',120),purchase('b',900),purchase('c',200),
+  refund('ra',120,'a'),refund('rb',900,'b'),refund('rc',200,'c')
+];
+const funds={accounts:[{id:'main',type:'main',name:'Карта',start:500000}]};
+
+test('14:42 — три полностью возвращённые покупки: ноль сегодня, месячный перерасход явно отдельно',async({page})=>{
+  const card=await boot(page,[oldHigh,...fullyReturned],null,funds,'14:42:00');
+  await expect(page.getByRole('button',{name:/На сегодня/}).locator('b')).toHaveText('8 000 ₽');
+  await expect(card.locator('.bub').first()).toHaveText('Сегодня после возвратов 0 ₽. В среднем за месяц на 1 000 ₽ в день выше плана.');
+  await expect(card.locator('[data-a=noSpend]')).toHaveCount(0);
+  await expect(card.locator('.mbox')).toHaveAttribute('data-m','think');
+});
+
+test('полный возврат с обычным месячным запасом и временным лимитом: нет ложного превышения',async({page})=>{
+  const card=await boot(page,[oldLow,...fullyReturned],cap(1400),funds,'14:42:00');
+  await expect(page.getByRole('button',{name:/На сегодня/}).locator('b')).toHaveText('1 400 ₽');
+  await expect(card.locator('.bub').first()).toHaveText('Сегодня после возвратов 0 ₽.');
+  await expect(card.locator('.mbox')).toHaveAttribute('data-m','happy');
+});
+
+test('днём только доход: нулевые траты, без притворных возвратов',async({page})=>{
+  const card=await boot(page,[oldHigh,cashback],null,funds,'14:42:00');
+  await expect(card.locator('.bub').first()).toHaveText('Сегодня трат пока 0 ₽. В среднем за месяц на 1 000 ₽ в день выше плана.');
+});
+
+test('возврат частичный: превышение действующего временного лимита не скрывается',async({page})=>{
+  const card=await boot(page,[oldHigh,purchase('a',1500),refund('ra',300,'a')],cap(500),funds,'14:42:00');
+  await expect(card.locator('.bub').first()).toHaveText('Сегодня 1 200 ₽ из 500 ₽. На 700 ₽ выше дневного плана. В среднем за месяц тоже выше плана.');
+});
+
+test('месячные реплики при положительной трате и дневном запасе содержат период',async({page})=>{
+  const card=await boot(page,[oldHigh,purchase('a',6000)],null,funds,'14:42:00');
+  await expect(card.locator('.bub').first()).toContainText('В среднем за месяц');
+  await expect(card.locator('.bub').first()).not.toContainText('выше дневного плана');
+});
+
+test('без трат после возврата в 15:20 — честная формулировка; после 21 звезда по прежнему правилу',async({page})=>{
+  const card=await boot(page,[oldHigh,...fullyReturned],null,funds,'15:20:00');
+  await expect(card.locator('.bub').first()).toContainText('Сегодня после возвратов 0 ₽.');
+  await expect(card.locator('[data-a=noSpend]')).toHaveCount(0);
+  await page.clock.setFixedTime(new Date(DAY+'T21:15:00'));await page.reload();
+  await expect(card.locator('.bub').first()).toContainText('Сегодня после возвратов 0 ₽.');
+  const star=card.locator('[data-a=noSpend]');await expect(star).toBeVisible();await star.click();
+  await expect(star).toHaveCount(0);
+  expect(await page.evaluate(d=>JSON.parse(localStorage.getItem('podkopka-v1')).noSpend.includes(d),DAY)).toBe(true);
+});
+
+test('в больничный не упрекаем за месячный перерасход при нуле после возвратов',async({page})=>{
+  const card=await boot(page,[oldHigh,...fullyReturned],null,{...funds,periods:[{id:'s',kind:'sick',from:DAY,to:DAY,status:'done'}]},'14:42:00');
+  await expect(card.locator('.bub').first()).toContainText('Сегодня после возвратов 0 ₽.');
+  await expect(card.locator('.bub').first()).not.toContainText('выше плана');
+  await expect(card.locator('.bub').first()).toContainText('выздоравливай');
+});
+
+test('обычный дневной перерасход остаётся дневным даже при возвращённой части покупки',async({page})=>{
+  const card=await boot(page,[oldLow,purchase('a',9500),refund('ra',500,'a')],null,funds,'14:42:00');
+  await expect(card.locator('.bub').first()).toHaveText('Сегодня 9 000 ₽ из 8 000 ₽. На 1 000 ₽ выше дневного плана.');
+});
+test('трату вне дневного плана не выдаём за полное отсутствие покупок',async({page})=>{
+  const card=await boot(page,[oldLow,purchase('b',900)],null,{...funds,rare:[{name:'b',cat:'other',amt:900,mon:1}]},'14:42:00');
+  await expect(card.locator('.bub').first()).toHaveText('Сегодня по дневному плану трат 0 ₽.');
+});
+test('отпуск: честный ноль после возвратов, вместо месячного упрёка отдых',async({page})=>{
+  const card=await boot(page,[oldHigh,...fullyReturned],null,{...funds,periods:[{id:'p',kind:'vac',from:DAY,to:DAY,status:'done'}]},'14:42:00');
+  await expect(card.locator('.bub').first()).toContainText('Сегодня после возвратов 0 ₽.');
+  await expect(card.locator('.bub').first()).not.toContainText('выше плана');
+  await expect(card.locator('.bub').first()).toContainText('отдыхай');
+});

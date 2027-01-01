@@ -285,3 +285,75 @@ test('сегодня с категорией, остаток фразы, demo/в
   expect((await askSafe(page, 'Почему у меня такой лимит?')).intent).toBe('why-limit');
   expect(await page.evaluate(() => window.__VP.catsCalls)).toBe(before);
 });
+
+test('топ прошлого месяца, рост без сравнения и категорийный лимит не путаются', async ({ page }) => {
+  await open(page, profile({
+    entries: [
+      { id: 'n1', type: 'e', amt: 100, date: '2026-11-10', cat: 'prod', acc: 'main' },
+      { id: 'n2', type: 'e', amt: 800, date: '2026-11-12', cat: 'cafe', acc: 'main' },
+      { id: 'd1', type: 'e', amt: 400, date: '2026-12-10', cat: 'prod', acc: 'main' },
+      { id: 'd2', type: 'e', amt: 200, date: '2026-12-11', cat: 'cafe', acc: 'main' },
+      { id: 't', type: 'e', amt: 80, date: today, cat: 'prod', acc: 'main' }
+    ]
+  }));
+  const money = v => page.evaluate(n => window.VupsenHost.money(n), v);
+  const left = await page.evaluate(() => window.VupsenHost.read().left);
+
+  const topPrev = await askSafe(page, 'На что я больше всего потратила в прошлом месяце?');
+  expect(topPrev.intent).toBe('top');
+  expect(topPrev.amounts.rows.map(r => r.id)).toEqual(['cafe', 'prod']);
+  expect(topPrev.amounts.rows[0].amt).toBe(800);
+  expect(topPrev.text).toMatch(/прошлом месяце/);
+  expect(topPrev.text).not.toMatch(/выросли|Сравниваю/);
+
+  for (const q of [
+    'На что я больше всего потратила в этом месяце?',
+    'На что больше всего потратила в прошлом месяце?'
+  ]) {
+    const ans = await askSafe(page, q);
+    expect(ans.intent, q).toBe('top');
+    expect(ans.needClarify, q).toBeFalsy();
+  }
+
+  for (const q of [
+    'На чём я стала тратить больше, чем в прошлом месяце?',
+    'На чём я стала тратить больше?',
+    'На чём тратить больше чем в прошлом месяце?'
+  ]) {
+    const ans = await askSafe(page, q);
+    expect(ans.intent, q).toBe('growth');
+    expect(ans.text, q).toMatch(/Сравниваю/);
+  }
+
+  for (const q of [
+    'Сколько больше потратила на продукты чем в прошлом месяце?',
+    'На продукты стала тратить больше?',
+    'На сколько больше ушло на продукты чем в прошлом месяце?',
+    'Сколько больше потратила на Корм коту чем в прошлом месяце?'
+  ]) {
+    const ans = await askSafe(page, q);
+    expect(ans.needClarify, q).toBeTruthy();
+    expect(ans.amounts, q).toBeNull();
+    expect(ans.intent, q).not.toBe('growth');
+    expect(ans.text, q).not.toContain(await money(380));
+  }
+
+  for (const q of [
+    'Сколько можно потратить сегодня на продукты?',
+    'Сколько могу потратить сегодня на продукты?',
+    'Сколько ещё можно потратить сегодня на кафе?',
+    'Можно ли сегодня потратить на продукты 500?'
+  ]) {
+    const ans = await askSafe(page, q);
+    expect(ans.needClarify, q).toBeTruthy();
+    expect(ans.amounts, q).toBeNull();
+    expect(ans.text, q).not.toContain(await money(left));
+    expect(ans.intent, q).not.toBe('spend-today');
+  }
+
+  expect((await askSafe(page, 'Сколько ушло на продукты за прошлый месяц?')).amounts.amt).toBe(100);
+  expect((await askSafe(page, 'Сколько можно потратить сегодня?')).intent).toBe('spend-today');
+  expect((await askSafe(page, 'Сколько могу потратить сегодня?')).intent).toBe('spend-today');
+  expect((await askSafe(page, 'Сколько я сегодня потратила?')).amounts.spent).toBe(80);
+  expect((await askSafe(page, 'Почему у меня такой лимит?')).intent).toBe('why-limit');
+});

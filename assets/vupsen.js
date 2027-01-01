@@ -867,17 +867,25 @@
     if(!q)return null;
     if(hasStem(tokens,['копилк','купить','покупк','кольц']))return null;
     if(classifyPurchase(query))return null;
-    if(classifyDayLimit(query)==='why-limit'||classifyDayLimit(query)==='spend-today'||classifyDayLimit(query)==='why-zero'||classifyDayLimit(query)==='temp-until')return null;
+    var dayIntent=classifyDayLimit(query);
+    if(dayIntent==='why-limit'||dayIntent==='why-zero'||dayIntent==='temp-until')return null;
     var names=(host&&host.catNames?host.catNames():null)||[];
     var hits=catHits(query,names);
     var spent=hasAny(tokens,['потратила','потратил','потратили','потрачено','тратила','тратил']);
-    var top=/на что/.test(q)&&( /больше всего/.test(q)||hasAny(tokens,['больше']))&&(spent||hasStem(tokens,['трат','расход']));
-    var growth=(/стала тратить больше|тратить больше|больше чем в прошлом|выросли трат/.test(q)||(hasAny(tokens,['больше'])&&hasStem(tokens,['прошл'])&&(spent||hasStem(tokens,['трат']))));
+    var canSpend=tokens.some(function(tok){return tok==='можно'||tok==='могу'||tok==='потратить'||tok==='потрать'});
+    var top=/на что/.test(q)&&(/больше всего/.test(q)||hasAny(tokens,['больше']))&&(spent||hasStem(tokens,['трат','расход']));
+    var growthChange=/стала тратить больше|стали тратить больше|тратить больше|выросли трат|траты выросли/.test(q);
+    var growthCompare=/чем в прошлом|чем в предыдущ|по сравнению|больше чем в прошлом/.test(q)||(hasAny(tokens,['больше'])&&hasStem(tokens,['прошл'])&&!/больше всего/.test(q)&&(spent||hasStem(tokens,['трат'])));
+    var growth=!top&&(growthChange||growthCompare);
     var askAmt=hasAny(tokens,['сколько','скока','скоко'])||/ушло на|ушло в/.test(q);
     var named=tokens.some(function(tok,i){var next=tokens[i+1]||'';return tok==='на'&&next&&['сколько','скока','скоко','что','чем'].indexOf(next)<0});
-    var one=hits.length&&askAmt;
-    if(!(top||growth||one||(askAmt&&named&&!hits.length)))return null;
+    var one=hits.length&&askAmt&&!canSpend;
+    var catBudget=(hits.length||named)&& (dayIntent==='spend-today'||canSpend&&hasAny(tokens,['сегодня','сейчас']));
+    if(dayIntent==='spend-today'&&!catBudget)return null;
+    if(!(top||growth||one||catBudget||(askAmt&&named&&!hits.length)))return null;
     if(hits.length>1)return {intent:'need-clarify',clarify:'Нашлось несколько похожих категорий. Назови одну точно, сумму не угадываю.'};
+    if(catBudget)return {intent:'need-clarify',clarify:'Отдельного лимита категории нет. Общий доступный лимит на сегодня не подставляю как бюджет категории.'};
+    if(growth&&(hits.length||named&&!hasAny(tokens,['жизнь','жизни'])))return {intent:'need-clarify',clarify:'Рост по одной категории пока не считаю. Спроси, на чём траты выросли в целом, сумму не подставляю.'};
     var rest=catsRest(q,hits),unknown=rest.filter(function(tok){return !catsAllowedTok(tok)});
     if(unknown.length){
       if(!hits.length&&unknown.every(function(tok){return tok==='жизнь'||tok==='жизни'}))return null;
@@ -888,8 +896,8 @@
     var cur=hasAny(tokens,['этот','этом','этого','текущий','текущем','текущего']);
     if(prev&&cur)return {intent:'need-clarify',clarify:'В вопросе несколько периодов. Уточни этот месяц или прошлый месяц.'};
     if(askAmt&&named&&!hits.length&&!hasAny(tokens,['жизнь','жизни']))return {intent:'need-clarify',clarify:'Не узнала категорию. Назови её как в профиле, сумму не подставляю.'};
-    if(growth)return {intent:'growth'};
     if(top)return {intent:'top',period:prev&&!cur?'prev':'month'};
+    if(growth)return {intent:'growth'};
     if(one)return {intent:'one',period:prev&&!cur?'prev':'month',cat:hits[0]};
     return null;
   }

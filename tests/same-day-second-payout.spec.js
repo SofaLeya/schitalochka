@@ -270,8 +270,8 @@ const patch = (page, o) => page.evaluate(o => {
 const stored = page => page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1') || '{}'));
 
 async function markIncome(page, id, amount) {
-  // Не трогаем «Не отмечено» прошлого месяца (там data-v) — только кнопку дня в календаре.
-  const btn = page.locator(`[data-a=toggle][data-k=i][data-id="${id}"]:not([data-v])`);
+  // Календарь передаёт точный номинальный месяц и occurrence; не выбираем строку октября.
+  const btn = page.locator(`[data-a=toggle][data-k=i][data-id="${id}"][data-v="2026-11"][data-occ="${id}@2026-11#25"]`);
   await expect(btn).toBeVisible();
   await btn.click();
   const dlg = page.locator('.dlg');

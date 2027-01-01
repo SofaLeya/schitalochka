@@ -3664,10 +3664,13 @@ function billPayLink(eid){
   var p=sh&&sh.billPay;if(!p)return;
   var c=S.entries.filter(function(e){return e.id===eid})[0];
   if(!c||!billPayFree(c)){toast('Этот расход уже привязан к другому платежу',true);return}
-  c.rid=p.rid;
-  if(p.ro){c.recurOn=p.ro;c.recurLinked=1}
-  else{c.payYm=p.ym;c.recurLinked=1}
-  save();closeSheet();render();billPayAfter(p,c.amt);
+  c.rid=p.rid;c.recurLinked=1;
+  /* A historical expense may still point at a removed payment. New linkage
+     must replace both kinds of due-date identity, never keep the other one. */
+  delete c.recurOn;delete c.payYm;delete c.payDue;
+  if(p.ro)c.recurOn=p.ro;
+  else c.payYm=p.ym;
+  entryTouch(c);save();closeSheet();render();billPayAfter(p,c.amt);
 }
 function billPayNew(){
   var p=sh&&sh.billPay;if(!p)return;
@@ -3722,8 +3725,30 @@ function poRulePeriodSkipped(r,ym){
 }
 function ruleRemaining(r,ym){
   if(S.ruleZero&&S.ruleZero[r.id+'|'+ym]||poRulePeriodSkipped(r,ym))return 0;
-  var rem=Math.round((ruleCap(r)-rulePaidAmt(r,ym))*100)/100;
-  return rem>0?rem:0;
+  return ruleUnpaidAt(r,ym);
+}
+/* Amount already transferred reduces the rule budget, not the remaining goal
+   a second time: the current account balance already includes that transfer. */
+function ruleUnpaidAt(r,ym){
+  if(!ruleOn(r))return 0;
+  var a=accById(r.acc),rem=Math.max(0,Math.round(((+r.amt||0)-rulePaidAmt(r,ym))*100)/100);
+  if(ruleStops(r,a))rem=Math.min(rem,Math.max(0,Math.round(ruleLeft(a,accBal(a))*100)/100));
+  return rem;
+}
+/* Sharing one account's remaining goal across proposed rows is not a transfer.
+   Done rows are already reflected in balance; leave manual uncapped rules alone. */
+function capPayoutRules(rows){
+  var room={};
+  return rows.map(function(r){
+    var a=accById(r.acc);
+    if(r.done||!ruleStops(r,a)||potIsSmart(r.id))return r;
+    if(room[r.acc]==null)room[r.acc]=Math.max(0,Math.round(ruleLeft(a,accBal(a))*100));
+    var cents=Math.min(room[r.acc],Math.max(0,Math.round((+r.amt||0)*100)));
+    room[r.acc]-=cents;
+    var out=Object.assign({},r,{amt:cents/100});
+    if(r.savedSkip)out.restoreMax=Math.min(r.restoreMax,cents/100);
+    return out;
+  }).filter(function(r){return r.done||r.savedSkip||r.amt>0});
 }
 function ruleDone(r,ym){return !!(S.ruleZero&&S.ruleZero[r.id+'|'+ym])||poRulePeriodSkipped(r,ym)||S.entries.some(function(x){return ruleEntryForPeriod(x,r,ym)})}
 function planFromYM(){return (S.planFrom||T).slice(0,7)}
@@ -4074,9 +4099,18 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
 }
 
 function pendingPayouts(){
-  var out=[],ym=planFromYM(),end=T.slice(0,7),last=nextYM(end,1);
-  /* Include next nominal month when its payday shifted into the current/past calendar month. */
-  for(var k=0;k<24&&ym<=last;k++,ym=nextYM(ym,1)){
+  var out=[],from=planFromYM(),end=T.slice(0,7),last=nextYM(end,1),floor=nextYM(end,-23),months=new Set();
+  /* Bound inferred missed payments to the recent window, rather than the
+     first 24 months of the profile. Include the next shifted nominal month. */
+  for(var m=from>floor?from:floor;m<=last;m=nextYM(m,1))months.add(m);
+  /* Older real receipts remain eligible; do not generate unrelated missed
+     payouts just because they share an old month with an actual receipt. */
+  S.entries.forEach(function(e){
+    if(e.type!=='i'||e.cat==='refund'||!e.iid||e.skip||e.date>T||e.demo&&!S.demo)return;
+    var period=e.payYm||e.date.slice(0,7);
+    if(/^\d{4}-\d\d$/.test(period)&&period>=from&&period<floor)months.add(period);
+  });
+  Array.from(months).sort().forEach(function(ym){
     var days={};S.rules.forEach(function(r){(days[r.day]=days[r.day]||[]).push(r)});
     Object.keys(days).forEach(function(d){
       var date=payDateIn(ym,+d),early=date>T;
@@ -4085,7 +4119,7 @@ function pendingPayouts(){
       var active=days[d].filter(function(r){return accById(r.acc)&&potRuleActive(r,T)&&ruleDateActive(r,date)&&ruleOn(r)});
       var rs=active.map(function(r){return Object.assign({},r,{amt:ruleRemaining(r,ym)})}).filter(function(r){return r.amt>0});
       if(!rs.length)return;
-      var sum=rs.reduce(function(a,r){return a+r.amt},0);
+      var grouped=capPayoutRules(rs),sum=grouped.reduce(function(a,r){return a+r.amt},0);
       // A linked, actually received salary may arrive before the nominal/shifted
       // payday. Preserve the rule's period and occurrence instead of waiting.
       var receipts=early?payoutIncomes(+d,ym,null).filter(function(r){
@@ -4094,7 +4128,9 @@ function pendingPayouts(){
         var period=r.sourceYM||ym;
         return {row:r,period:period,got:incomeReceived(r,period).filter(function(e){return e.date<=T&&(!e.demo||S.demo)&&isLiveId(accOf(e))})};
       }).filter(function(rec){return rec.got.length>0}):payDayReceipts(date);
+      if(ym<floor)receipts=receipts.filter(function(rec){return rec.period===ym&&rec.got.some(function(e){return e.date<=T&&(!e.demo||S.demo)&&isLiveId(accOf(e))})});
       var hadReceipts=receipts.length>0;
+      if(ym<floor&&!hadReceipts)return;
       receipts=receipts.filter(function(rec){return (S.skips||[]).indexOf('pot:'+payKey(rec.row))<0});
       if((early||hadReceipts)&&!receipts.length)return;
       var partial=active.some(function(r){return rulePaidAmt(r,ym)>0||poRuleHasSkip(r.id,ym)});
@@ -4117,12 +4153,12 @@ function pendingPayouts(){
             if(!savedHere)return true;
             var carried=(S.carry||[]).filter(function(c){return c.acc===r.acc&&c.fromPayKey===occ&&c.note===r.name}).reduce(function(n,c){return n+(+c.amt||0)},0);
             return carried+0.005<r.amt;
-          });if(!available.length)return;
+          });available=capPayoutRules(available);if(!available.length)return;
           out.push({day:+d,ym:ym,date:early?T:date,early:early,occ:occ,from:from,received:got,rules:available.map(function(r){return Object.assign({},r)}),sum:available.reduce(function(a,r){return a+r.amt},0)});
         });
         return;
       }
-      var item={day:+d,ym:ym,date:date,rules:rs,sum:sum};
+      var item={day:+d,ym:ym,date:date,rules:grouped,sum:sum};
       var receiptFroms={};
       receipts.forEach(function(rec){rec.got.forEach(function(e){var id=accOf(e);if(isLiveId(id))receiptFroms[id]=1})});
       /* Разные карты в один день — отдельные пункты, чтобы не списывать всю раскладку с первой карты. */
@@ -4135,7 +4171,7 @@ function pendingPayouts(){
           if(!(left>0))return;
           var paidBy={};rec.got.forEach(function(e){var id=accOf(e);if(isLiveId(id))paidBy[id]=(paidBy[id]||0)+(+e.amt||0)});
           var from=Object.keys(paidBy).sort(function(a,b){return paidBy[b]-paidBy[a]})[0]||rec.row.acc||defAcc();
-          var available=rs.filter(function(r){return !poRuleSkipped(r.id,ym,occ,d)});if(!available.length)return;
+          var available=capPayoutRules(rs.filter(function(r){return !poRuleSkipped(r.id,ym,occ,d)}));if(!available.length)return;
           out.push({day:+d,ym:ym,date:date,occ:occ,from:from,received:got,rules:available.map(function(r){return Object.assign({},r)}),sum:available.reduce(function(a,r){return a+r.amt},0)});
         });
         return;
@@ -4147,13 +4183,13 @@ function pendingPayouts(){
           var got0=only.got.reduce(function(a,x){return a+(+x.amt||0)},0);
           var by0={};only.got.forEach(function(e){var id=accOf(e);if(isLiveId(id))by0[id]=(by0[id]||0)+(+e.amt||0)});
           item.occ=occ0;item.received=got0;
-          item.rules=item.rules.filter(function(r){return !poRuleSkipped(r.id,ym,occ0,d)});item.sum=item.rules.reduce(function(a,r){return a+r.amt},0);if(!item.rules.length)return;
+          item.rules=capPayoutRules(rs.filter(function(r){return !poRuleSkipped(r.id,ym,occ0,d)}));item.sum=item.rules.reduce(function(a,r){return a+r.amt},0);if(!item.rules.length)return;
           item.from=Object.keys(by0).sort(function(a,b){return by0[b]-by0[a]})[0]||only.row.acc||defAcc();
         }
       }
       out.push(item);
     });
-  }
+  });
   potUpcoming(T).rows.forEach(function(r){
     if(!r.actual||!r.items.length)return;
     var add=r.items.reduce(function(a,x){return a+x.amt},0);
@@ -4337,7 +4373,7 @@ function payoutSheet(day,ym,edit,occKey,draftSkips){
     if(done)return Object.assign({},r,{amt:planAmt,planAmt:planAmt,done:done});
     if(saved){
       // Another payout may already have fulfilled this rule.
-      var cap=potIsSmart(r.id)?Math.max(0,+saved.base||0):Math.max(0,Math.round((planAmt-rulePaidTotal(r))*100)/100);
+      var cap=potIsSmart(r.id)?Math.max(0,+saved.base||0):ruleUnpaidAt(r,ym);
       if((S.ruleZero||{})[r.id+'|'+ym]||inactive)cap=0;
       var laterSmart=potIsSmart(r.id)&&S.entries.some(function(e){return potTransfer(e,r.acc)&&e.date>=saved.date});
       if(laterSmart)cap=0;
@@ -4347,7 +4383,7 @@ function payoutSheet(day,ym,edit,occKey,draftSkips){
     if(inactive)return Object.assign({},r,{amt:0,planAmt:planAmt,done:false});
     // Часть уже ушла с другой выплаты того же дня — предлагаем только остаток.
     // Полностью закрытое правило (remaining=0) отфильтруем: защита от двойной раскладки.
-    var remaining=Math.max(0,Math.round((planAmt-rulePaidTotal(r))*100)/100);
+    var remaining=ruleUnpaidAt(r,ym);
     // A skip-only history row can reopen a receipt whose other contribution was
     // explicitly moved to a future payout. Do not offer the same debt twice.
     if(savedRows.length){
@@ -4357,6 +4393,7 @@ function payoutSheet(day,ym,edit,occKey,draftSkips){
     return Object.assign({},r,{amt:remaining,planAmt:planAmt,done:false});
   }).filter(function(r){return r.done||r.savedSkip||r.amt>0});
   else rules=p.rules;
+  rules=capPayoutRules(rules);
   if(!rules.length&&!cr.length&&!paidCarry.length&&!restExisting.length)return;
   sh={id:'po',day:+day,ym:ym,date:ctx.date,edit:edit,allSave:pref.mode==='all',pref:pref,carryTo:tgt,occKey:ctx.occKey,prefKey:ctx.prefKey,sourceId:ctx.sourceId,from:p&&p.from,gateOcc:occKey||null};
   if(!sh.from&&ctx.occKey){
@@ -6140,11 +6177,11 @@ function payrollExpected(r,ym,opts){
    var wd=parse(dt).getDay();
    /* перенесённый рабочий день (как 2027-02-20) — считать пн для графика пн–пт */
    if(calSrc.calendar==='ru'&&!isWorkday(dt)&&isPayWorkday(dt,calSrc))wd=1;
-   if(dt==='2027-02-20')wd=1;
+   if(calSrc.calendar==='ru'&&dt==='2027-02-20')wd=1;
    var short=(sd[a[0]]||[]).indexOf(dt.slice(5))>=0;
    if(!sd[a[0]])short=['01-01','02-23','03-08','05-01','05-09','06-12','11-04'].indexOf(iso(addDays(parse(dt),1)).slice(5))>=0;
-   if(p.workStart&&calSrc.calendar==='none')short=false;
-   var onSchedule=p.days.indexOf(wd)>=0,standardDay=!p.workStart||calSrc.calendar!=='none'||(wd>=1&&wd<=5),actualHours=Math.max(0,(+p.hours||stdDay)-(short?1:0));
+   if(calSrc.calendar==='none')short=false;
+   var onSchedule=p.days.indexOf(wd)>=0,standardDay=calSrc.calendar!=='none'||(wd>=1&&wd<=5),actualHours=Math.max(0,(+p.hours||stdDay)-(short?1:0));
    if(p.mode==='hours')total+=p.ownHours?(onSchedule?actualHours:0):(standardDay?stdDay-(short?1:0):0);
    else if(onSchedule)total++;
    if(!onSchedule||(p.part==='second'?d<=15:d>15)||(p.workStart&&dt<p.workStart))continue;

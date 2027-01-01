@@ -8818,15 +8818,20 @@ try{window.fcCalc=function(){return fcCalc()}}catch(e){}
 /* итог недели: в воскресенье вечером (или в понедельник до обеда, если не видели) - один раз за неделю */
 /* итоги завершённого года: с 1 по 10 января, один раз после подтверждения. Старый yrSeen мог быть выставлен до конца года. */
 function yearTip(PD){var m=+PD.slice(5,7),d=+PD.slice(8,10);if(m!==1||d<1||d>10)return null;var y=+PD.slice(0,4)-1;if(S.yrClosedSeen===y)return null;
-  var LK=refLinks(y+'-12-31'),tot=0,byM={},inPlan=0,saved=0,nsp=0,ns={};(S.noSpend||[]).forEach(function(x){ns[x]=1});
+  var LK=refLinks(y+'-12-31'),byM={},byD={},inPlan=0,saved=0,nsp=0,ns={};(S.noSpend||[]).forEach(function(x){if(x.slice(0,4)===String(y))ns[x]=1});
   var ye=S.entries.filter(function(x){return !x.demo&&x.date.slice(0,4)===String(y)});if(ye.length<30)return null;
-  var byD={};ye.forEach(function(x){(byD[x.date]=byD[x.date]||[]).push(x)});
-  Object.keys(byD).forEach(function(dd){var v=Math.max(0,lifeNetL(life(byD[dd]),LK)),dl=dayLimitAt(dd);tot+=v;byM[dd.slice(5,7)]=(byM[dd.slice(5,7)]||0)+v;if(dayLimitExact(dd)&&dl&&v<=dl)inPlan++;if(v===0)nsp++});
-  Object.keys(ns).forEach(function(dd){if(dd.slice(0,4)===String(y)&&!byD[dd]){nsp++;if(dayLimitExact(dd)&&dayLimitAt(dd))inPlan++}});
+  // Непривязанные возвраты уменьшают траты всего выбранного периода, а не только своего дня.
+  var tot=lifeNetL(ye,LK);
+  ye.forEach(function(x){var mm=x.date.slice(5,7);(byD[x.date]=byD[x.date]||[]).push(x);(byM[mm]=byM[mm]||[]).push(x)});
+  Object.keys(byD).forEach(function(dd){var v=lifeNetL(byD[dd],LK),dl=dayLimitAt(dd);if(dayLimitExact(dd)&&dl&&v<=dl)inPlan++;if(v===0)nsp++});
+  Object.keys(ns).forEach(function(dd){if(!byD[dd]){nsp++;if(dayLimitExact(dd)&&dayLimitAt(dd))inPlan++}});
   ye.forEach(function(x){if(x.type==='t'){var to=accById(x.to);if(to&&to.type==='save')saved+=x.amt;var fr=accById(x.from);if(fr&&fr.type==='save')saved-=x.amt}});
-  var ms=Object.keys(byM).filter(function(k){return byM[k]>0}),best=ms.sort(function(a,b){return byM[a]-byM[b]})[0],MN=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'],MN1=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+  var monthNet={};Object.keys(byM).forEach(function(mm){monthNet[mm]=lifeNetL(byM[mm],LK)});
+  var ms=Object.keys(monthNet).filter(function(k){return monthNet[k]>0}),best=ms.sort(function(a,b){return monthNet[a]-monthNet[b]||+a-+b})[0],MN=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'],MN1=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+  var first=Object.keys(ns).concat(ye.filter(function(x){return !x.skip}).map(function(x){return x.date})).sort()[0];
+  var coverage=first&&first>y+'-01-01'?' (по записям с '+(+first.slice(8,10))+' '+MN[+first.slice(5,7)-1]+')':'';
   var hadLim=inPlan>0||Object.keys(byD).some(function(dd){return dayLimitAt(dd)>0});
-  var txt='🎄 Итоги '+y+' года: на жизнь ушло '+money(tot)+(saved>0?', отложено в копилки '+money(saved):'')+(hadLim?', в плане '+inPlan+' '+plw(inPlan,'день','дня','дней'):'')+(nsp?', без трат '+nsp+' '+plw(nsp,'день','дня','дней'):'')+(best&&ms.length>1?'. Самый экономный месяц - '+MN1[+best-1]:'')+'. С Новым годом!';
+  var txt='🎄 Итоги '+y+' года'+coverage+': на жизнь по дневному плану '+money(tot)+' с учётом возвратов'+(saved>0?', в копилки за вычетом обратных переводов '+money(saved):'')+(hadLim?', в плане '+inPlan+' '+plw(inPlan,'день','дня','дней'):'')+(nsp?', без трат на жизнь '+nsp+' '+plw(nsp,'день','дня','дней'):'')+(best&&ms.length>1?'. Самый экономный месяц - '+MN1[+best-1]:'')+'. С Новым годом!';
   return {mood:'happy',html:'<div class="bub">'+esc(txt)+'<div style="margin-top:8px"><button class="btn sm" data-a="yrOk" data-v="'+y+'">Ура!</button></div></div>'}}
 function weekTip(PD,hr){var d=parse(PD),wd=d.getDay();if(!(wd===0&&hr>=18)&&!(wd===1&&hr<14))return null;
   var sun=wd===0?d:addDays(d,-1),mon=addDays(sun,-6),key=iso(mon);if(S.wkSeen===key)return null;

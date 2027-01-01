@@ -5988,10 +5988,17 @@ function cashGapTermProposal(until,temp,defaultRec){
   if(c.pack.fxGap||pi.fxGap||!Number.isFinite(ordinary)||!Number.isFinite(actualOrdinary))return {status:'fx'};
   var base={day:T,old:old,from:temp&&temp.from||T,oldUntil:oldUntil,ordinary:ordinary,actualOrdinary:actualOrdinary,uncertain:c.uncertain.length,end:c.end,until:until,snapshot:JSON.stringify([full.start,full.spentToday,ordinary,actualOrdinary,full.pack.ev,full.pack.fxDates])};
   var regular=cashGapWalk({from:T,until:until,v:Math.max(ordinary,actualOrdinary)},c);
+  // A monthly plan is not a safety ceiling for an already active temporary limit.
+  // Keep the existing limit when it is safe and the monthly cap would otherwise
+  // lower it. Still offer an explicitly confirmed safe return to the ordinary plan.
+  var keepActive=temp&&Number.isFinite(old)&&old>ordinary&&
+    (regular.min< -0.5||actualOrdinary<old)&&
+    cashGapWalk({from:T,until:until,v:old},c).min>=-0.5;
+  if(keepActive)return Object.assign(base,{status:until===oldUntil?'same':'change',limit:old,later:cashGapRecalcLater(full,until,old)});
   if(regular.min>=-0.5)return Object.assign(base,{status:temp?'restore':'unneeded',limit:actualOrdinary,later:cashGapRecalcLater(full,until,Math.max(ordinary,actualOrdinary))});
   var zero=cashGapWalk({from:T,until:until,v:0},c);
   if(zero.min< -0.5)return Object.assign(base,{status:'hard',deficit:Math.ceil(-zero.min),date:zero.minDate});
-  var lo=0,hi=Math.max(0,Math.floor(ordinary)),best=0;
+  var lo=0,hi=Math.max(0,Math.floor(temp?Math.max(ordinary,old):ordinary)),best=0;
   while(lo<=hi){
     var mid=Math.floor((lo+hi)/2),sim=cashGapWalk({from:T,until:until,v:mid},c);
     if(sim.min>=-0.5){best=mid;lo=mid+1}else hi=mid-1;
@@ -6014,7 +6021,7 @@ function cashGapRecalcAsk(){
   if(p.status==='horizon'){toast('Текущий срок выходит за пределы прогноза на 60 дней. Лимит не меняю.',true);return}
   var uncertain=p.uncertain?' Неподтверждённые доходы не учтены.':'';
   if(p.status==='hard'){uiConfirm('Даже без повседневных трат до '+dlabel(p.end)+' не хватит '+cashGapMoney(p.deficit)+' ('+dlabel(p.date)+'). Безопасного лимита нет; текущий '+cashGapMoney(p.old)+' в день оставлю.'+uncertain,'Понятно','Закрыть');return}
-  if(p.status==='same'){toast('Лимит не изменился: '+cashGapMoney(p.old)+' в день до '+dlabel(p.oldUntil)+'.');return}
+  if(p.status==='same'){toast('Текущий лимит безопасен по прогнозу: '+cashGapMoney(p.old)+' в день до '+dlabel(p.oldUntil)+'.'+uncertain);return}
   var restore=p.status==='restore';
   var msg='Сейчас: '+cashGapMoney(p.old)+' в день до '+dlabel(p.oldUntil)+'. '+(restore?'Обычный план на сегодня: ':'Новая безопасная сумма: ')+cashGapMoney(p.limit)+' в день. '+
     (restore?'До '+dlabel(p.oldUntil)+' включительно обычный план по прогнозу безопасен, можно убрать временный лимит. Обычная сумма будет пересчитываться.':('До '+dlabel(p.until)+' включительно.'))+cashGapRecalcLaterText(p.later)+
@@ -6053,8 +6060,8 @@ function cashGapTermAsk(){
     else if(p.status==='hard')message='Даже без повседневных трат до '+dlabel(p.end)+' не хватит '+cashGapMoney(p.deficit)+' ('+dlabel(p.date)+'). Выбери другой срок.';
     else if(p.status==='unneeded')message='До '+dlabel(p.end)+' обычного плана хватит. Временный лимит не нужен.';
     else if(p.status==='restore')message='До '+dlabel(p.end)+' обычный план ('+cashGapMoney(p.limit)+' на сегодня) безопасен. Можно вернуть его.';
-    else if(p.status==='same')message='Лимит не изменился: '+cashGapMoney(p.limit)+' в день до '+dlabel(p.until)+'.';
-    else message=(temp?'Новая безопасная сумма: ':'Временный лимит: ')+cashGapMoney(p.limit)+' в день до '+dlabel(p.until)+'. Обычный план вернётся '+dlabel(iso(addDays(parse(p.until),1)))+'.';
+    else if(p.status==='same')message='Текущий лимит безопасен по прогнозу: '+cashGapMoney(p.limit)+' в день до '+dlabel(p.until)+'.';
+    else message=(temp?(p.limit===p.old?'Текущая безопасная сумма: ':'Новая безопасная сумма: '):'Временный лимит: ')+cashGapMoney(p.limit)+' в день до '+dlabel(p.until)+'. Обычный план вернётся '+dlabel(iso(addDays(parse(p.until),1)))+'.';
     preview.textContent=message+cashGapRecalcLaterText(p.later)+(p.uncertain?' Неподтверждённые доходы не учтены.':'')+(canApply?' Деньги не спишутся и не переведутся.':'');
   }
   function close(){document.removeEventListener('keydown',key,true);d.remove()}

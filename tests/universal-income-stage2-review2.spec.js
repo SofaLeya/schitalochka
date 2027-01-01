@@ -156,13 +156,15 @@ test('R2-5: restoreCarriesForIncome ignores other payout transfers', async ({ pa
 });
 
 test('R2-6 real UI E2E: Пришло → Разложить → carry → second → cancel → reload', async ({ page }) => {
+  // Same ordinary payout day in both the browser and the fixture.
+  const t = new Date(2026, 11, 15, 12);
+  await page.clock.setFixedTime(t);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
   await page.goto('/index.html');
   await page.click('[data-a=onbSkip]');
 
-  const t = new Date();
   const ym = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0');
   const day = Math.min(28, t.getDate());
   const ids = {

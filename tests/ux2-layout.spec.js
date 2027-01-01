@@ -197,6 +197,8 @@ test('фильтры открываются отдельно и применяю
 });
 
 test('новая навигация открывает план, анализ и настройки на 320 px', async ({ page }) => {
+  // ui-audit seed uses 1 December 2026; keep the browser's month aligned.
+  await page.clock.setFixedTime(new Date(2026, 11, 1, 12));
   await page.setViewportSize({ width: 320, height: 568 });
   await standardWallet(page);
   await page.locator('#tabs [data-v=plan]').click();
@@ -398,6 +400,8 @@ test('дополнительные способы резервного копи�
 
 
 test('как считается доступна без подробностей разбора', async ({ page }) => {
+  // ui-audit seed uses 1 December 2026; keep the browser's month aligned.
+  await page.clock.setFixedTime(new Date(2026, 11, 1, 12));
   await page.setViewportSize({ width: 320, height: 568 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await seed(page, () => {

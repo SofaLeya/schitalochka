@@ -19,14 +19,17 @@ const patch = (page, o) => page.evaluate(o => {
 }, o);
 const stored = page => page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1') || '{}'));
 
+// These UI scenarios assume an ordinary payout day, not a New Year bank holiday.
+const PAYOUT_DAY = new Date(2026, 11, 15, 12);
 async function boot(page) {
+  await page.clock.setFixedTime(PAYOUT_DAY);
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
   await page.goto('/index.html');
   await page.click('[data-a=onbSkip]');
 }
 
 function ymDay() {
-  const t = new Date();
+  const t = PAYOUT_DAY;
   const ym = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0');
   const day = Math.min(28, t.getDate());
   const date = ym + '-' + String(day).padStart(2, '0');

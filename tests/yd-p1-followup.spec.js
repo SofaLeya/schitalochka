@@ -29,8 +29,8 @@ function ledger(extra) {
   }, extra || {});
 }
 
-test('two tabs: failed sync save does not overwrite the other tab write', async ({ browser }) => {
-  const context = await browser.newContext({ baseURL: 'http://127.0.0.1:8771' });
+test('two tabs: failed sync save does not overwrite the other tab write', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
   const a = await context.newPage();
   const b = await context.newPage();
   await a.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());

@@ -1,0 +1,108 @@
+const { test, expect } = require('@playwright/test');
+
+async function probe(page, scenario, arg) {
+  await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
+  await page.route(/\/index\.html(?:\?.*)?$/, async route => {
+    const response = await route.fetch();
+    const html = await response.text();
+    const marker = '})();\n/* Новая версия на сайте:';
+    if (!html.includes(marker)) throw new Error('probe marker missing');
+    await route.fulfill({
+      response,
+      body: html.replace(marker, 'window.__ydSafe = () => (' + scenario.toString() + ')(' + JSON.stringify(arg) + ');\n' + marker),
+    });
+  });
+  await page.goto('/index.html');
+  return page.evaluate(async () => await window.__ydSafe());
+}
+
+function base() {
+  return {
+    cur: 'RUB', demo: false, simple: true,
+    accounts: [{ id: 'a1', type: 'main', start: 10000, name: 'Карта' }],
+    entries: [], incomes: [], recur: [], rules: [], tomb: {},
+    pet: { kind: 'fluff', visualStyle: 'glossy', name: 'Тест' },
+  };
+}
+
+test('two offline devices record one planned receipt, third device and repeat see one income', async ({page})=>{
+  const got=await probe(page,async function(seed){
+    T='2027-01-15';const clone=x=>JSON.parse(JSON.stringify(x));
+    const row={id:'salary1',name:'Оклад',day:10};
+    function device(){
+      S=clone(seed);S.incomes=[row];
+      const added=payoutIncomeApply(row,'2027-01',{amt:50000,date:'2027-01-10',acc:'a1'});
+      if(!added.ok||!payoutIncomeApply(row,'2027-01',{amt:50000}).existed)throw Error('receipt');
+      return clone(S);
+    }
+    const a=device(),b=device();
+    ydListDevPacks=async()=>[{path:'a'},{path:'b'}];
+    ydDownloadPath=async k=>({data:clone(k==='a'?a:b)});
+    const cloud=await ydCloudUnion({data:a}), again=await ydCloudUnion({data:cloud});
+    S=again;
+    return [balance(),incomeReceived(row,'2027-01').length,again.entries.length,ydLocalCoveredByCloud(a,again),ydLocalCoveredByCloud(b,again)];
+  },base());
+  expect(got).toEqual([60000,1,1,true,true]);
+});
+
+test('conflicting amounts, mixed versions and independent legacy IDs stop without changing either copy',async({page})=>{
+  const got=await probe(page,async function(seed){
+    const cl=x=>JSON.parse(JSON.stringify(x)), row={id:'salary1',name:'Оклад',day:10};
+    const one=(v,id)=>{S=cl(seed);payoutIncomeApply(row,'2027-01',{amt:v,date:'2027-01-10',acc:'a1'});if(id)S.entries[0].id=id;return cl(S)};
+    const a=one(50000),b=one(40000),oldA=one(50000,'legacy-a'),oldB=one(50000,'legacy-b');
+    const changed=cl(a),changed2=cl(a);changed.entries[0].amt=51000;changed2.entries[0].amt=52000;
+    let out=[];
+    for(const [x,y] of [[a,b],[a,oldA],[oldA,oldB],[changed,changed2]]){
+      const before=JSON.stringify([x,y]);ydListDevPacks=async()=>[{path:'shadow'}];ydDownloadPath=async()=>({data:y});
+      try{await ydCloudUnion({data:x});out.push('unexpected')}catch(e){out.push([e.code,JSON.stringify([x,y])===before])}
+    }
+    return out;
+  },base());
+  expect(got).toEqual(Array(4).fill(['pay-conflict',true]));
+});
+
+test('manual deposits, distinct occurrences and known partials survive; stale skip undo and re-skip converge',async({page})=>{
+  const got=await probe(page,async function(seed){
+    T='2027-01-15';const cl=x=>JSON.parse(JSON.stringify(x)),s=cl(seed),e=(id,iid,period,amt)=>({id,type:'i',cat:'salary',iid,payYm:period,date:'2027-01-10',amt,acc:'a1'});
+    s.entries=[e('a','i~01','2027-01',100),e('b','i~01','2027-01',200),e('c','i~02','2027-01',300),e('d','i~01','2027-02',400),e('x',null,null,100)];
+    const peer=cl(s);peer.entries=peer.entries.filter(x=>x.id!=='a');peer.entries.push(e('y',null,null,100));
+    const g=merge3State(null,s,peer);S=g;const money=balance();
+    const key='r:bill:2027-01';S=cl(seed);S.markSkip=[key];const legacy=cl(S);
+    setMarkSkip(key,false);const after=cl(S);
+    const transport=async(main,packs)=>{ydListDevPacks=async()=>packs.map((_,i)=>({path:String(i)}));ydDownloadPath=async p=>({data:cl(packs[p])});return await ydCloudUnion({data:cl(main)})};
+    const a=await transport(after,[legacy,after]),b=await transport(legacy,[a,legacy]),lost=ydLocalCoveredByCloud(after,legacy);
+    S=a;const skipped=markSkipped('r','bill','2027-01');setMarkSkip(key,true);
+    const again=await transport(after,[S,b,legacy]);S=again;
+    return [g.entries.length,money,skipped,b.markSkip.length,lost,ydLocalCoveredByCloud(after,b),markSkipped('r','bill','2027-01'),again.markSkipRev[key]];
+  },base());
+  expect(got).toEqual([6,11200,false,0,false,true,true,2]);
+});
+
+test('already-inflated legacy cloud is not coverage; deliberate partial payments from two devices still union',async({page})=>{
+  const got=await probe(page,function(seed){
+    const cl=x=>JSON.parse(JSON.stringify(x));
+    const a=cl(seed),b=cl(seed),e={id:'a',iid:'i',payYm:'2027-01',amt:50000,acc:'a1',type:'i',date:'2027-01-01'};
+    a.entries.push(e);b.entries.push({...e,id:'b'});const bad={...a,entries:[...a.entries,...b.entries]};
+    const covered=ydLocalCoveredByCloud(a,bad);let error='';
+    try{merge3State(null,a,bad)}catch(e){error=e.code}
+    a.entries[0].payPart=b.entries[0].payPart=true;
+    return [covered,error,merge3State(null,a,b).entries.length];
+  },base());expect(got).toEqual([false,'pay-conflict',2]);
+});
+
+test('actual sync refuses divergent receipts before PUT or adoption, retains pending state; delete beats stale shadow',async({page})=>{
+  const got=await probe(page,async function(seed){
+    const cl=x=>JSON.parse(JSON.stringify(x)),row={id:'i',day:1,name:'Оклад'}, mk=v=>{S=cl(seed);payoutIncomeApply(row,'2027-01',{amt:v,acc:'a1',date:'2027-01-01'});return cl(S)};
+    const a=mk(50000),b=mk(49900);S=cl(a);const old=JSON.stringify(S);
+    ydSet({tok:'test',prov:'yd',dev:'A',mod:'old',chg:101,sent:100,bk:T});
+    ydBaseSet(seed);YD.busy=false;YD.phrBusy=false;YD.again=false;
+    let writes=0;ydUpload=async()=>{writes++};ydMeta=async()=>({modified:'new'});
+    ydDownload=async()=>({data:cl(b)});ydListDevPacks=async()=>[];await ydSync();
+    const intact=JSON.stringify(S)===old;const id=a.entries[0].id,del=cl(a);del.tomb[id]=del.entries[0].upd+100;del.entries=[];
+    const deleted=merge3State(null,del,a);
+    S=cl(deleted);payoutIncomeApply(row,'2027-01',{amt:50000,acc:'a1',date:'2027-01-01'});
+    const restored=merge3State(null,del,S);
+    return [YD.st,YD.msg,writes,ydDirty(),intact,deleted.entries.length,restored.entries.length,restored.entries[0].id===id];
+  },base());expect(got[0]).toBe('err');expect(got[1]).toContain('разные записи одной выплаты');
+  expect(got.slice(2)).toEqual([0,true,true,0,1,true]);
+});

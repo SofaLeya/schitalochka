@@ -2384,6 +2384,7 @@ async function applyBackup(o,opts){
     var raw=localStorage.getItem(KEY),stateRaw=JSON.stringify(S);
     if(raw!==lastRaw){toast('Данные изменились в другом окне. Обнови приложение и повтори восстановление.',true);return false}
     var draft=JSON.parse(JSON.stringify(o)),ids=Object.create(null);
+    if(!wasCorrupt&&!opts.exact){var yearDismissals=yearForestClosedYears(draft,S);if(yearDismissals.length)draft.yrForestClosedYears=yearDismissals;}
     draft.entries.forEach(function(e){if(e&&e.id)ids[e.id]=1});
     var extra=wasCorrupt||opts.exact?[]:(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
     if(!Array.isArray(draft.accounts)||!draft.accounts.length)draft.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+draft.start||0}];
@@ -9322,8 +9323,18 @@ document.addEventListener('pointerdown',function(ev){var b=ev.target.closest&&ev
 try{window.tipsNow=function(){return tipsNow()}}catch(e){}
 try{window.fcCalc=function(){return fcCalc()}}catch(e){}
 /* итог недели: в воскресенье вечером (или в понедельник до обеда, если не видели) - один раз за неделю */
-/* итоги завершённого года: с 1 по 10 января, один раз после подтверждения. Старый yrSeen мог быть выставлен до конца года. */
-function yearTip(PD){var m=+PD.slice(5,7),d=+PD.slice(8,10);if(m!==1||d<1||d>10)return null;var y=+PD.slice(0,4)-1;if(S.yrClosedSeen===y)return null;
+/* Старый yrClosedSeen отмечал прежнюю карточку, а не новый лес.
+ * Отдельный набор лет сохраняет явное скрытие леса при обновлении и sync. */
+function yearForestClosedYears(){
+  var years=new Set();
+  Array.from(arguments).forEach(function(state){
+    if(state&&Array.isArray(state.yrForestClosedYears))state.yrForestClosedYears.forEach(function(y){
+      if(Number.isInteger(y)&&y>=1900&&y<=9999)years.add(y);
+    });
+  });
+  return Array.from(years).sort(function(a,b){return a-b});
+}
+function yearTip(PD){var m=+PD.slice(5,7),d=+PD.slice(8,10);if(m!==1||d<1||d>10)return null;var y=+PD.slice(0,4)-1;if(yearForestClosedYears(S).indexOf(y)>=0)return null;
   var LK=refLinks(y+'-12-31'),byM={},byD={},inPlan=0,saved=0,nsp=0,ns={};(S.noSpend||[]).forEach(function(x){if(x.slice(0,4)===String(y))ns[x]=1});
   var ye=S.entries.filter(function(x){return !x.demo&&x.date.slice(0,4)===String(y)});if(ye.length<30)return null;
   // Непривязанные возвраты уменьшают траты всего выбранного периода, а не только своего дня.
@@ -15744,7 +15755,7 @@ document.addEventListener('click',function(ev){
   else if(a==='planManual'){var pv=num(document.getElementById('pl_v').value);if(pv>0){S.dayLimit=Math.round(pv);delete S.planCalc;S.planAsked=1;save();closeSheet();render();toast('План: '+money(S.dayLimit)+' в день')}}
   else if(a==='planClear'){delete S.dayLimit;delete S.planCalc;S.planAsked=1;save();closeSheet();render()}
   else if(a==='planKeep'){S.planAsked=1;S.dayLimit=+v;save();render();toast('План оставлен: '+money(+v)+' в день')}
-  else if(a==='yrOk'){yearForestClose(false);S.yrClosedSeen=+v;save();render()}
+  else if(a==='yrOk'&&NAV.yearForest){var yr=yearTip(petDay());if(!yr||yr.year!==+v)return;yearForestClose(false);S.yrForestClosedYears=yearForestClosedYears(S,{yrForestClosedYears:[yr.year]});S.yrClosedSeen=yr.year;save();render()}
   else if(a==='wkOk'){S.wkSeen=v;save();render()}
   else if(a==='noSpend'){var pd0=petDay();S.noSpend=(S.noSpend||[]).filter(function(d){return d>=iso(addDays(parse(T),-400))});if(S.noSpend.indexOf(pd0)<0)S.noSpend.push(pd0);save();render();toast('Отмечено: день без трат')}
   else if(a==='noSpendY'){var yy=iso(addDays(parse(T),-1));S.noSpend=S.noSpend||[];if(S.noSpend.indexOf(yy)<0)S.noSpend.push(yy);save();render();toast('Вчера засчитано: день без трат')}
@@ -17363,6 +17374,8 @@ function merge3State(b,l,r){
   var merged=merge3(b,l,r);
   if(!merged)return merged;
   ydCheckPayMerge(b,l,r,merged);
+  var yearDismissals=yearForestClosedYears(b,l,r);
+  if(yearDismissals.length)merged=Object.assign({},merged,{yrForestClosedYears:yearDismissals});
   if(!(b&&b.markSkipRev||l&&l.markSkipRev||r&&r.markSkipRev))return merged;
   var rev={},marks=new Set(merged.markSkip||[]);
   [b,l,r].forEach(function(s){Object.entries(s&&s.markSkipRev||{}).forEach(function(pair){

@@ -655,13 +655,18 @@
     var ahead=/что меня ждет|что ждет по деньгам|по деньгам/.test(q);
     var expectPay=hasStem(tokens,['ожида']);
     if(/средн/.test(q)||/осталось до/.test(q)&&!hasStem(tokens,['следующ']))return null;
-    var otherPeriod=/прошл|предыдущ|через неделю|за неделю|на неделю/.test(q);
-    var namedPay=/работодател|конкретн/.test(q);
+    var unknown=tokens.some(function(tok){
+      if(/^\d+$/.test(tok))return true;
+      if(['я','мне','за','в','во','и','или','же','ли','все','всех','пожалуйста','подскажи','скажи','по','до','у','на'].indexOf(tok)>=0)return false;
+      if(['когда','сколько','скока','скоко','какие','какая','какой','что','следующая','следующей','следующую','ближайшая','ближайшей','этот','этом','этого','текущий','текущем','осталось','остались','меня','ждет','ждут','еще'].indexOf(tok)>=0)return false;
+      if(hasStem([tok],['выплат','зарплат','поступлен','аванс','платеж','обязател','оплат','месяц','ожида','денег','деньг']))return false;
+      return true;
+    });
     var intents=[];
     if(bills&&until)intents.push('bills-until');
     else if(payout&&(next||expectPay||ahead))intents.push('next-payout');
     if(bills&&month&&(left||howMuch))intents.push('month-left');
-    if((payout||bills||ahead)&&(otherPeriod||namedPay||intents.length>1))
+    if((payout||bills||ahead)&&(unknown||intents.length>1))
       return {intent:'need-clarify',clarify:'Уточни одно: следующая выплата, платежи до неё или сколько осталось оплатить в этом месяце.'};
     if(ahead&&!intents.length)return {intent:'overview'};
     if(intents.length===1)return {intent:intents[0]};

@@ -67,19 +67,24 @@ test('следующая выплата, платежи до неё и оста�
 
   const pay = await askSafe(page, 'Когда следующая выплата и сколько ожидается?');
   expect(pay.skill).toBe('ahead');
+  expect(pay.intent).toBe('next-payout');
   expect(pay.amounts.expected).toBe(2400);
   expect(pay.text).toContain(await page.evaluate(v => window.VupsenHost.money(v), 2400));
   expect(pay.text).toMatch(/ожидается/);
 
   const until = await askSafe(page, 'Какие обязательные платежи до следующей выплаты?');
+  expect(until.intent).toBe('bills-until');
   expect(until.amounts.free).toBe(1000);
   expect(until.amounts.pot).toBe(200);
   expect(until.text).toMatch(/свободных денег/);
   expect(until.text).toMatch(/копил/);
 
   const month = await askSafe(page, 'Сколько осталось оплатить в этом месяце?');
+  expect(month.intent).toBe('month-left');
   expect(month.amounts.free).toBe(1000);
   expect(month.amounts.pot).toBe(200);
+  expect((await askSafe(page, 'Когда следующая выплата?')).intent).toBe('next-payout');
+  expect((await askSafe(page, 'Что меня ждёт по деньгам?')).intent).toBe('overview');
 });
 
 test('частичная выплата, оплаченный и пропущенный платёж, перенос даты', async ({ page }) => {
@@ -138,12 +143,16 @@ test('нет курса, нет графика, неоднозначный во�
   for (const q of [
     'Сколько осталось оплатить в прошлом месяце?',
     'Сколько осталось оплатить через неделю?',
-    'Когда следующая зарплата конкретного работодателя?'
+    'Когда следующая зарплата конкретного работодателя?',
+    'Когда следующая зарплата ОТП?',
+    'Когда зарплата Эклефт?',
+    'Сколько осталось оплатить в следующем месяце?',
+    'Какие платежи до пятницы?'
   ]) {
     const ans = await askSafe(page, q);
     expect(ans.needClarify, q).toBeTruthy();
     expect(ans.amounts, q).toBeNull();
-    expect(ans.text, q).not.toMatch(/ожидается ещё|осталось оплатить \d/);
+    expect(ans.text, q).not.toMatch(/ожидается ещё|осталось оплатить \d|Следующая выплата|До \d/);
   }
   expect(await page.evaluate(() => window.__VP.aheadCalls)).toBe(callsAfterMix);
 

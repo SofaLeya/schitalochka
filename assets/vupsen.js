@@ -844,10 +844,136 @@
       return aheadPack('month-left',m,{free:facts.monthFreeSum,pot:facts.monthPotSum},['month']);
     }
   };
+  function catHits(query,list){
+    var q=norm(query),matches=[],hits=[];
+    (list||[]).forEach(function(c){
+      var n=norm(c.name),ranges=n?phraseRanges(q,n):[];
+      if(ranges.length)matches.push({c:c,n:n,ranges:ranges});
+    });
+    matches.forEach(function(m){
+      var longer=[];
+      matches.forEach(function(o){if(o!==m&&o.n.length>m.n.length)longer=longer.concat(o.ranges)});
+      if(m.ranges.some(function(r){return !phraseCovered(r,longer)}))hits.push(m.c);
+    });
+    if(hits.length===1){
+      var n=norm(hits[0].name);
+      var extra=(list||[]).filter(function(c){var m=norm(c.name);return m!==n&&phrasePrefix(m,n)});
+      if(extra.length)return hits.concat(extra);
+    }
+    return hits;
+  }
+  function classifyCats(query){
+    var p=spendTokens(query),q=p.q,tokens=p.tokens;
+    if(!q)return null;
+    if(hasStem(tokens,['копилк','купить','покупк','кольц']))return null;
+    if(classifyPurchase(query))return null;
+    var dayIntent=classifyDayLimit(query);
+    if(dayIntent==='why-limit'||dayIntent==='why-zero'||dayIntent==='temp-until')return null;
+    var names=(host&&host.catNames?host.catNames():null)||[];
+    var hits=catHits(query,names);
+    var spent=hasAny(tokens,['потратила','потратил','потратили','потрачено','тратила','тратил']);
+    var canSpend=tokens.some(function(tok){return tok==='можно'||tok==='могу'||tok==='потратить'||tok==='потрать'});
+    var top=/на что/.test(q)&&(/больше всего/.test(q)||hasAny(tokens,['больше']))&&(spent||hasStem(tokens,['трат','расход']));
+    var growthChange=/стала тратить больше|стали тратить больше|тратить больше|выросли трат|траты выросли/.test(q);
+    var growthCompare=/чем в прошлом|чем в предыдущ|по сравнению|больше чем в прошлом/.test(q)||(hasAny(tokens,['больше'])&&hasStem(tokens,['прошл'])&&!/больше всего/.test(q)&&(spent||hasStem(tokens,['трат'])));
+    var growth=!top&&(growthChange||growthCompare);
+    var askAmt=hasAny(tokens,['сколько','скока','скоко'])||/ушло на|ушло в/.test(q);
+    var named=tokens.some(function(tok,i){var next=tokens[i+1]||'';return tok==='на'&&next&&['сколько','скока','скоко','что','чем'].indexOf(next)<0});
+    var one=hits.length&&askAmt&&!canSpend;
+    var catBudget=(hits.length||named)&& (dayIntent==='spend-today'||canSpend&&hasAny(tokens,['сегодня','сейчас']));
+    if(dayIntent==='spend-today'&&!catBudget)return null;
+    if(!(top||growth||one||catBudget||(askAmt&&named&&!hits.length)))return null;
+    if(hits.length>1)return {intent:'need-clarify',clarify:'Нашлось несколько похожих категорий. Назови одну точно, сумму не угадываю.'};
+    if(catBudget)return {intent:'need-clarify',clarify:'Отдельного лимита категории нет. Общий доступный лимит на сегодня не подставляю как бюджет категории.'};
+    if(growth&&(hits.length||named&&!hasAny(tokens,['жизнь','жизни'])))return {intent:'need-clarify',clarify:'Рост по одной категории пока не считаю. Спроси, на чём траты выросли в целом, сумму не подставляю.'};
+    var rest=catsRest(q,hits),unknown=rest.filter(function(tok){return !catsAllowedTok(tok)});
+    if(unknown.length){
+      if(!hits.length&&unknown.every(function(tok){return tok==='жизнь'||tok==='жизни'}))return null;
+      if(askAmt&&named&&!hits.length)return {intent:'need-clarify',clarify:'Не узнала категорию. Назови её как в профиле, сумму не подставляю.'};
+      return {intent:'need-clarify',clarify:'Такой период или уточнение для категорий пока не считаю. Уточни этот месяц или прошлый месяц и одну категорию.'};
+    }
+    var prev=hasAny(tokens,['прошлый','прошлом','прошлого','предыдущий','предыдущем','предыдущего']);
+    var cur=hasAny(tokens,['этот','этом','этого','текущий','текущем','текущего']);
+    if(prev&&cur)return {intent:'need-clarify',clarify:'В вопросе несколько периодов. Уточни этот месяц или прошлый месяц.'};
+    if(askAmt&&named&&!hits.length&&!hasAny(tokens,['жизнь','жизни']))return {intent:'need-clarify',clarify:'Не узнала категорию. Назови её как в профиле, сумму не подставляю.'};
+    if(top)return {intent:'top',period:prev&&!cur?'prev':'month'};
+    if(growth)return {intent:'growth'};
+    if(one)return {intent:'one',period:prev&&!cur?'prev':'month',cat:hits[0]};
+    return null;
+  }
+  function catsAllowedTok(tok){
+    return ['я','мне','пожалуйста','подскажи','скажи','ли','же','сколько','скока','скоко','ушло','на','что','чем','больше','всего','потратила','потратил','потратили','потрачено','тратила','тратил','тратить','стала','за','в','во','этот','этом','этого','текущий','текущем','текущего','прошлый','прошлом','прошлого','предыдущий','предыдущем','предыдущего','месяц','месяца','месяце'].indexOf(tok)>=0;
+  }
+  function catsRest(q,hits){
+    var rest=q;
+    (hits||[]).slice().sort(function(a,b){return norm(b.name).length-norm(a.name).length}).forEach(function(c){
+      var n=norm(c.name);if(!n)return;
+      var ranges=phraseRanges(rest,n),i;
+      for(i=ranges.length-1;i>=0;i--)rest=rest.slice(0,ranges[i].start)+' '+rest.slice(ranges[i].end);
+      rest=rest.replace(/\s+/g,' ').trim();
+    });
+    return rest?rest.split(' ').filter(Boolean):[];
+  }
+  function catsPeriodText(facts,period){
+    if(period==='prev')return 'В прошлом месяце ('+dlabel(facts.prevFrom)+' — '+dlabel(facts.prevTo)+')';
+    return 'В этом месяце ('+dlabel(facts.monthFrom)+' — '+dlabel(facts.monthTo)+')';
+  }
+  function catsRank(rows,key){
+    return (rows||[]).slice(0,3).map(function(r,i){return (i+1)+') '+r.name+' '+money(key?r[key]:r.amt)}).join('; ');
+  }
+  var catsSkill={
+    id:'cats',
+    title:'Категории расходов',
+    match:function(query){
+      var c=classifyCats(query);
+      if(!c)return 0;
+      if(c.intent==='need-clarify')return 0.93;
+      return 0.94;
+    },
+    run:function(query){
+      var c=classifyCats(query);
+      if(!c)return clarify();
+      if(c.intent==='need-clarify')return clarify(c.clarify);
+      var need=c.intent==='growth'?'growth':(c.period==='prev'?'prev':'month');
+      var facts=host&&host.cats?host.cats(need):null;
+      if(!facts||!facts.ok)return clarify('Сейчас нет данных о категориях. Цифры не выдумываю.');
+      if(facts.fxGap)return {ok:true,skill:'cats',intent:c.intent,needClarify:false,text:'Нет надёжного курса валюты, суммы по категориям не называю.',amounts:null,dates:{today:facts.today},reasons:['fx-gap']};
+      if(c.intent==='top'){
+        var pack=c.period==='prev'?facts.prev:facts.month;
+        var head=catsPeriodText(facts,c.period);
+        if(pack.empty||!pack.rows.length)return {ok:true,skill:'cats',intent:'top',needClarify:false,text:head+': трат по категориям нет.',amounts:{rows:[]},dates:{from:c.period==='prev'?facts.prevFrom:facts.monthFrom,to:c.period==='prev'?facts.prevTo:facts.monthTo},reasons:['empty']};
+        var note=pack.hasDemo?(pack.hasReal?' Есть демонстрационные записи.':' Это демонстрационные записи, не реальные траты.'):'';
+        if(pack.future)note+=' Записи с будущей датой в этот итог не входят.';
+        if(pack.unlinked>0.005)note+=' Возвраты без покупки категории не уменьшают.';
+        return {ok:true,skill:'cats',intent:'top',needClarify:false,text:head+' больше всего: '+catsRank(pack.rows)+'.'+note,amounts:{rows:pack.rows.slice(0,3)},dates:{from:c.period==='prev'?facts.prevFrom:facts.monthFrom,to:c.period==='prev'?facts.prevTo:facts.monthTo},reasons:['top']};
+      }
+      if(c.intent==='one'){
+        var src=c.period==='prev'?facts.prev:facts.month;
+        var row=(src.rows||[]).filter(function(r){return r.id===c.cat.id})[0];
+        var amt=row?row.amt:0;
+        var head1=catsPeriodText(facts,c.period);
+        var extra=c.period==='month'&&!hasStem(norm(query).split(' ').filter(Boolean),['месяц'])?' Текущий месяц.':'';
+        if(src.hasDemo)extra+=src.hasReal?' Есть демонстрационные записи.':' Это демонстрационные записи, не реальные траты.';
+        if(src.future)extra+=' Записи с будущей датой в этот итог не входят.';
+        if(src.unlinked>0.005)extra+=' Возвраты без покупки эту категорию не уменьшают.';
+        return {ok:true,skill:'cats',intent:'one',needClarify:false,text:head1+' на «'+c.cat.name+'» ушло '+money(amt)+'.'+extra,amounts:{amt:amt,cat:c.cat.id},dates:{from:c.period==='prev'?facts.prevFrom:facts.monthFrom,to:c.period==='prev'?facts.prevTo:facts.monthTo},reasons:amt>0.005?['cat']:['zero']};
+      }
+      var g=facts.growth||[];
+      var span='Сравниваю '+dlabel(facts.spanPrevFrom)+' — '+dlabel(facts.spanPrevTo)+' и '+dlabel(facts.spanCurFrom)+' — '+dlabel(facts.spanCurTo)+' ('+facts.span+' дн.)';
+      var gDemo=(facts.curSpan&&facts.curSpan.hasDemo)||(facts.prevSpan&&facts.prevSpan.hasDemo);
+      var gReal=(facts.curSpan&&facts.curSpan.hasReal)||(facts.prevSpan&&facts.prevSpan.hasReal);
+      var gUnlinked=((facts.curSpan&&facts.curSpan.unlinked)||0)+((facts.prevSpan&&facts.prevSpan.unlinked)||0);
+      var gNote=gDemo?(gReal?' Есть демонстрационные записи.':' Это демонстрационные записи, не реальные траты.'):'';
+      if(gUnlinked>0.005)gNote+=' Возвраты без покупки категории не уменьшают.';
+      if(!g.length)return {ok:true,skill:'cats',intent:'growth',needClarify:false,text:span+': категорий с ростом нет.'+gNote,amounts:{rows:[]},dates:{span:facts.span,prevTo:facts.spanPrevTo,curTo:facts.spanCurTo},reasons:['no-growth']};
+      return {ok:true,skill:'cats',intent:'growth',needClarify:false,text:span+': больше всего выросли '+catsRank(g,'delta')+'.'+gNote,amounts:{rows:g.slice(0,3)},dates:{span:facts.span,prevTo:facts.spanPrevTo,curTo:facts.spanCurTo},reasons:['growth']};
+    }
+  };
   register(dayLimitSkill);
   register(purchaseSkill);
   register(piggySkill);
   register(spendSkill);
   register(aheadSkill);
+  register(catsSkill);
   root.Vupsen={register:register,ask:ask,attach:attach,skills:function(){return skills.map(function(s){return s.id})},norm:norm};
 })(typeof window!=='undefined'?window:this);

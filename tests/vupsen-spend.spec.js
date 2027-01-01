@@ -195,7 +195,6 @@ test('неподдерживаемые и смешанные периоды не
   for (const q of [
     'Сколько средняя зарплата за месяц?',
     'Сколько в среднем трачу в день за неделю?',
-    'Сколько потратила на продукты за месяц?',
     'Сколько потратила на кофе за месяц?',
     'Сколько потратила на хобби за месяц?',
     'Сколько я потратила за этот и прошлый месяц?',
@@ -214,6 +213,11 @@ test('неподдерживаемые и смешанные периоды не
   expect((await askSafe(page, 'скока я патратила за этот месяц')).amounts.life).toBe(950);
   expect((await askSafe(page, 'Сколько в среднем трачу в день в этом месяце?')).intent).toBe('avg-month');
   expect((await askSafe(page, 'Сколько потратила на жизнь за этот месяц?')).amounts.life).toBe(950);
+  const prod = await askSafe(page, 'Сколько потратила на продукты за месяц?');
+  expect(prod.skill).toBe('cats');
+  expect(prod.intent).toBe('one');
+  expect(prod.amounts.amt).toBe(0);
+  expect(prod.text).not.toContain(monthMoney);
   expect((await askSafe(page, 'Сколько все расходы за этот месяц?')).amounts.life).toBe(950);
 });
 
@@ -352,7 +356,8 @@ test('живой чат отвечает про траты и не пишет п
   await page.getByRole('button', { name: 'Отправить' }).click();
   await page.clock.fastForward(3200);
   const cat = await page.evaluate(() => window.__VP.ask('Сколько потратила на продукты за месяц?'));
-  expect(cat.needClarify).toBeTruthy();
+  expect(cat.skill).toBe('cats');
+  expect(cat.intent).toBe('one');
   await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(cat.text);
   expect(await freeze(page)).toEqual(before);
   expect(net.slice(afterLoad)).toEqual([]);

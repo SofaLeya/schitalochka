@@ -3962,7 +3962,8 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
   }
   bills.sort(function(a,b){return a.date.localeCompare(b.date)});
   reserveBills.sort(function(a,b){return a.date.localeCompare(b.date)});
-  var bi=0,ri=0;
+  var bi=0,ri=0,manualDate=null,manualSnapshot=new Map();
+  function manualBefore(a){if(!manualSnapshot.has(a.id))manualSnapshot.set(a.id,forecastBalance(a));return manualSnapshot.get(a.id)}
   function payFromReserve(row,through){
     while(ri<reserveBills.length&&through(reserveBills[ri].date)){
       var bill=reserveBills[ri++],bal=potCents(Math.max(0,forecastBalance(bill.account))),covered=Math.min(bill.amt,bal);
@@ -3971,11 +3972,12 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
     }
   }
   rows.forEach(function(row,i){
-    var group=row.day+'|'+row.ym,legacy=0,paid=0,carry=0,fixed=0,staged=[];
+    var group=row.day+'|'+row.ym,legacy=0,paid=0,carry=0,fixed=0,staged=[],manualAssigned=new Map();
     if(stage!==null){
       row.phaseIndex=stage;row.phaseLabel=cfg.labels[stage];
       payFromReserve(row,function(date){return date<row.date});
     }
+    if(manualDate!==row.date){manualDate=row.date;manualSnapshot=new Map();activeAccounts().forEach(manualBefore)}
     if(track)row.manualItems=[];
     {
       rules.forEach(function(r,ruleIndex){
@@ -3987,10 +3989,15 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
         lseen.add(ruleGroup);
         var p=plans[r.acc];
         if((p&&row.date>=p.since)||!ruleDateActive(r,row.date)||ruleDone(r,row.ym))return;
-        var v=potCents(r.stageMask?ruleCapAt(r,forecastBalance,stage):ruleCap(r));
+        var a=accById(r.acc),v=0;
+        if(a&&ruleOnAt(r,r.stageMask?forecastBalance:manualBefore,stage)){
+          v=potCents(+r.amt||0);
+          if(ruleStops(r,a))v=Math.min(v,potCents(Math.max(0,ruleLeft(a,forecastBalance(a)+(manualAssigned.get(a.id)||0)/100))));
+        }
+        if(a&&v>0)manualAssigned.set(a.id,(manualAssigned.get(a.id)||0)+v);
         legacy+=v;
         if(track&&v>0)row.manualItems.push({acc:r.acc,name:r.name,amt:v/100});
-        if(r.stageMask&&v>0)staged.push({account:accById(r.acc),amount:v/100});
+        if(v>0)staged.push({account:a,amount:v/100});
       });
     }
     if(row.actual)entries.forEach(function(e){if(e.type==='t'&&e.payKey===row.key&&e.from===row.account&&!e.demo&&!e.hist&&!e.skip&&!e.nobal&&isLiveId(e.from)&&!isLiveId(e.to))paid+=potCents(e.amt)});
@@ -3999,7 +4006,7 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
     row.room=Math.max(0,row.gross-legacy-paid-carry);
     // Forecasts may reach a later stage, but never activate it in storage.
     // Avoid forecasting a milestone as reached if this payout cannot cover its allocations.
-    if(stage!==null&&legacy+paid+carry<=row.gross)staged.forEach(function(x){
+    if(legacy+paid+carry<=row.gross)staged.forEach(function(x){
       projected.set(x.account.id,forecastBalance(x.account)+x.amount);
     });
     if(i===dateLast[row.date]){
@@ -4893,7 +4900,7 @@ function recurEveryOptions(every){
   return values.map(function(o){return '<option value="'+o[0]+'"'+((every||1)===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('');
 }
 function plannedItems(from,days){
-  var out=[],end=iso(addDays(parse(from),days)),ym0=from.slice(0,7);
+  var out=[],manual=[],end=iso(addDays(parse(from),days)),ym0=from.slice(0,7);
   for(var k=0;k<=Math.ceil(days/28);k++){
     var ym=nextYM(ym0,k);
     recurRows(ym).forEach(function(r){if(markSkipped('r',r.id,ym))return;var d=itemDate('r',r,ym),base=recurBase(r),rc=recurCur(r);if(!(base>0)&&rc!==baseCur()&&!recurRateMissing(rc)&&!(recurNative(r)>0))return;if(d>=from&&d<=end&&!doneFor('rid',r.id,ym))out.push({date:d,kind:'out',name:r.name,amt:Number.isFinite(base)?base:0,id:r.id,cat:r.cat,ym:ym,acc:r.acc||'',cur:rc,native:recurNative(r),fxGap:recurRateMissing(rc),fxApprox:recurRateApprox(rc)})});
@@ -4906,9 +4913,9 @@ function plannedItems(from,days){
       out.push({date:d,kind:'in',name:r.name,amt:Number.isFinite(exp)?exp:0,id:r.id,ym:period,payDay:+r.day,acc:r.acc||'',allSave:asIn,allSaveRest:arIn,cur:ic,native:nat,fxApprox:recurRateApprox(ic)});
     });
     if(S.planFrom)S.rules.forEach(function(r){
-      if(!accById(r.acc)||ym<planFromYM()||ruleDone(r,ym)||ruleSkipped(r.day,ym)||!potRuleActive(r,T)||!ruleOn(r))return;
-      var d=payDateIn(ym,r.day);if(payBeforePlan(ym,r.day,d)||!ruleDateActive(r,d))return;var scheduled=d;if(d<from)d=from;
-      if(d<=end)out.push({date:d,kind:'out',name:'→ '+r.name,amt:ruleCap(r)||r.amt,id:r.id,ym:ym,rule:1,payDay:+r.day,scheduled:scheduled,acc:r.acc||''});
+      if(!accById(r.acc)||ym<planFromYM()||ruleDone(r,ym)||ruleSkipped(r.day,ym))return;
+      var d=payDateIn(ym,r.day);if(payBeforePlan(ym,r.day,d)||!ruleDateActive(r,d)||!potRuleActive(r,d))return;var scheduled=d;if(d<from)d=from;
+      if(d<=end)manual.push({date:d,rule:r,ym:ym,scheduled:scheduled});
     });
   }
   potUpcoming(end).rows.forEach(function(r){
@@ -4923,6 +4930,30 @@ function plannedItems(from,days){
     var a=accById(c.acc),pd=null,m=/^day:(\d+)\|/.exec(String(c.toPayKey||''));
     if(m)pd=+m[1];
     out.push({date:d,kind:'out',name:'↪ '+(a?a.name:'копилка'),amt:+c.amt,id:c.id,ym:d.slice(0,7),carry:1,payDay:pd,acc:c.acc||'',toPayKey:c.toPayKey||''});
+  });
+  // Project capped rules in actual date order: a goal reached by a prior
+  // forecast allocation cannot be funded again. Dependency gates see the day
+  // opening balance; multiple caps on the same account share its remaining room.
+  var balances=new Map(),orig=new Map(),byDate=new Map();
+  function projected(a){if(!balances.has(a.id))balances.set(a.id,accBal(a));return balances.get(a.id)}
+  function opening(a){if(!orig.has(a.id))orig.set(a.id,projected(a));return orig.get(a.id)}
+  function bucket(date){if(!byDate.has(date))byDate.set(date,{manual:[],events:[]});return byDate.get(date)}
+  manual.forEach(function(m){bucket(m.date).manual.push(m)});
+  out.forEach(function(e){if(e.acc&&offMain(e))bucket(e.date).events.push(e)});
+  Array.from(byDate.keys()).sort().forEach(function(date){
+    var b=byDate.get(date);orig=new Map();
+    b.events.forEach(function(e){var a=accById(e.acc);if(!a||e.rule||e.carry)return;
+      balances.set(a.id,projected(a)+(e.kind==='in'?1:-1)*(+e.amt||0))});
+    var phase=phaseIndex(S.planPhase,projected);
+    activeAccounts().forEach(opening);
+    b.manual.sort(function(a,b){return a.scheduled.localeCompare(b.scheduled)||(+a.rule.day)-(+b.rule.day)});
+    b.manual.forEach(function(m){var r=m.rule,a=accById(r.acc);if(!a||!ruleOnAt(r,opening,phase))return;
+      var v=+r.amt||0;if(ruleStops(r,a))v=Math.min(v,Math.max(0,ruleLeft(a,projected(a))));
+      v=Math.round(v*100)/100;if(!(v>0))return;
+      out.push({date:m.date,kind:'out',name:'→ '+r.name,amt:v,id:r.id,ym:m.ym,rule:1,payDay:+r.day,scheduled:m.scheduled,acc:r.acc||''});
+      balances.set(a.id,projected(a)+v);
+    });
+    b.events.forEach(function(e){var a=accById(e.acc);if(a&&(e.rule||e.carry))balances.set(a.id,projected(a)+(+e.amt||0))});
   });
   return out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
 }

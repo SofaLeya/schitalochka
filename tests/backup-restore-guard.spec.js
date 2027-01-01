@@ -105,3 +105,25 @@ test('invalid funding in imported or preserved entries rejects before checkpoint
  expect(await page.evaluate(()=>JSON.stringify(QA.actual()))).toBe(current);
  expect(await page.evaluate(k=>localStorage.getItem(k),KEY)).toBe(raw);
 });
+
+test('старый подтверждённый снимок обновления без пустых списков плана открывается и восстанавливается',async({page})=>{
+ await boot(page);
+ const legacySnapshot={v:1,start:8500,accounts:[{id:'a1',type:'main',start:8500},{id:'pot',type:'save',start:2400}],demo:false,onb:1,setup:1,entries:[]};
+ await page.evaluate(raw=>new Promise((resolve,reject)=>{
+   const r=indexedDB.open('schitalochka-snaps',1);r.onerror=reject;r.onsuccess=()=>{
+     const tx=r.result.transaction('kv','readwrite');tx.oncomplete=resolve;tx.onerror=reject;
+     tx.objectStore('kv').put([{id:'oldsnap123',why:'update',t:1,d:'2026-01-01',raw,n:0,source:'old',target:'new'}],'before-update');
+   }
+ }),JSON.stringify(legacySnapshot));
+ await page.reload();await page.waitForFunction(()=>window.QA);await backupPage(page);
+ // Settings body is hidden until the section opens in the real UI.
+ await page.getByRole('button',{name:'Автокопии и копии в Telegram'}).click();
+ await page.getByText('Автокопии в браузере',{exact:true}).click();
+ await page.locator('#browser-snap-list [data-a=updateSnapBack]').first().click();
+ await expect(page.getByText('Восстановить копию?',{exact:true})).toBeVisible();
+ await page.locator('.dlg .yes').click();
+ await expect.poll(()=>page.evaluate(()=>QA.actual().balance)).toBe(8500);
+ await page.reload();await page.waitForFunction(()=>window.QA);
+ expect(await page.evaluate(()=>[QA.native('a1'),QA.native('pot'),QA.actual().incomes.length,QA.actual().rules.length])).toEqual([8500,2400,0,0]);
+ expect((await page.evaluate(()=>QA.snapshots())).length).toBeGreaterThan(0);
+});

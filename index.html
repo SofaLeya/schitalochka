@@ -2393,6 +2393,19 @@ async function applyBackup(o,opts){
   }finally{restoreBusy=false}
 }
 function isFullBackup(o){return o&&!Array.isArray(o)&&Array.isArray(o.entries)&&Array.isArray(o.accounts)}
+/* Old internal checkpoints were verified against entries+accounts, and a
+   profile with no configured plan could omit the two empty plan lists.
+   Recover that known local schema without treating incomplete external files
+   (or explicit malformed null/string lists) as complete backups. */
+function localSnapshotProfile(raw){
+  var o=JSON.parse(raw);
+  if(isFullBackup(o)||o&&o.v===1&&Number.isFinite(o.start)&&Array.isArray(o.entries)){
+    if(o.incomes===undefined)o.incomes=[];
+    if(o.recur===undefined)o.recur=[];
+  }
+  return o;
+}
+
 /* ---------- автокопии внутри телефона: снимок раз в день и перед восстановлением/стиранием ---------- */
 var SNAPKEY='podkopka-snap';
 /* снимки храним в IndexedDB: там места намного больше, чем в localStorage (~5 млн символов на весь сайт), и они не мешают сохранять основные данные */
@@ -2592,6 +2605,7 @@ function repairTransferNative(e,o){
   if(unc){e.fxTransferUncertain=1; /* fa/ta не заполняем rough/1:1 */ }
 }
 function migrate(o){
+  if(o.incomes===undefined)o.incomes=[];if(o.recur===undefined)o.recur=[];
   if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];
   o.accounts.forEach(function(a){if(!Array.isArray(a.adj))return;a.adj=a.adj.filter(function(x){if(!x.ms)return true;a.start=(+a.start||0)+(+x.amt||0);return false});if(!a.adj.length)delete a.adj});if(o.simple===undefined)o.simple=true;
   // Старые версии удаляли сам счёт, но оставляли его id в записях. Не переносим такие операции на основную карту.
@@ -15108,12 +15122,12 @@ document.addEventListener('click',function(ev){
   else if(a==='splitSave'){var sz=sh&&S.entries.filter(function(e){return e.id===sh.id})[0],gv=num(document.getElementById('f_spgot').value);
     if(!(gv>0)){var er=document.getElementById('f_sperr');er.textContent='Впиши сумму больше нуля.';er.hidden=false;return}
     if(sz){gv=Math.round(gv*100)/100;var rid=uid();S.entries.push({id:rid,type:'i',amt:gv,cat:'refund',date:petDay(),note:'Возврат: '+(sz.note||(CMAP[sz.cat]||CMAP.other).name),acc:defAcc()});sz.splitDone=rid;save();closeSheet();render();toast('Возврат записан: '+money(gv))}}
-  else if(a==='updateSnapBack'){updateSnapStore('readonly').then(function(rows){var row=rows.find(function(x){return x.id===v});if(!row)throw Error();var obj=JSON.parse(row.raw);if(!isFullBackup(obj))throw Error();return applyBackup(obj)}).catch(function(){toast('Не удалось прочитать копию',true)})}
+  else if(a==='updateSnapBack'){updateSnapStore('readonly').then(function(rows){var row=rows.find(function(x){return x.id===v});if(!row)throw Error();var obj=localSnapshotProfile(row.raw);if(!isFullBackup(obj))throw Error();return applyBackup(obj)}).catch(function(){toast('Не удалось прочитать копию',true)})}
   else if(a==='restoreSnapBack'){updateSnapStore('readonly',null,'before-restore').then(function(rows){
     var sx=rows.find(function(x){return x.id===v});if(!sx)throw Error();
-    return uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(y)return applyBackup(JSON.parse(sx.raw),{confirmed:true,exact:true})})
+    return uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(y)return applyBackup(localSnapshotProfile(sx.raw),{confirmed:true,exact:true})})
   }).catch(function(){toast('Не удалось прочитать копию',true)})}
-  else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(y)return applyBackup(JSON.parse(sx.raw),{confirmed:true,exact:true})}).catch(function(){toast('Не удалось прочитать копию',true)})}
+  else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(y)return applyBackup(localSnapshotProfile(sx.raw),{confirmed:true,exact:true})}).catch(function(){toast('Не удалось прочитать копию',true)})}
 
   else if(a==='ydIn'){ydLogin()}
   else if(a==='gdIn'){gdLogin(false)}

@@ -16964,7 +16964,7 @@ var YD={cid:'7e1b24adf33f4365ba5fb9ab37619532',redir:'https://sofaleya.github.io
   api:'https://cloud-api.yandex.net/v1/disk/resources',file:'app:/schitalochka.json',dir:'app:/Копии',
   key:'yd-sync',st:'off',msg:'',busy:false,again:false,t:null};
 function ydGet(){try{return JSON.parse(localStorage.getItem(YD.key)||'{}')||{}}catch(e){return {}}}
-function ydSet(p){var m=ydGet();Object.keys(p).forEach(function(k){if(p[k]===undefined)delete m[k];else m[k]=p[k]});try{localStorage.setItem(YD.key,JSON.stringify(m))}catch(e){}return m}
+function ydSet(p){var m=ydGet();Object.keys(p).forEach(function(k){if(p[k]===undefined)delete m[k];else m[k]=p[k]});try{var js=JSON.stringify(m);localStorage.setItem(YD.key,js);if(localStorage.getItem(YD.key)!==js)return false;return m}catch(e){return false}}
 function ydOn(){return !!ydGet().tok}
 function ydDirty(m){m=m||ydGet();return (m.chg||0)>(m.sent||0)}
 // The explicit update waits for the same cloud guard as ordinary navigation.
@@ -17027,28 +17027,38 @@ function ydRemoteProfile(pack){
   return null}
 function ydInternalEmptySeed(d){return !!(d&&Array.isArray(d.entries)&&!d.entries.length&&Array.isArray(d.accounts)&&!d.accounts.length)}
 function ydCloudProfileOk(d){
-  /* Полнота до merge: {entries:[]} без счетов/legacy start — не профиль. Не требуем все поля validRestoreBackup,
-     чтобы валидные/тестовые копии без recur/incomes не отбрасывались; restore по-прежнему через validRestoreBackup. */
+  /* Строгое ядро для main и теней. Legacy может не иметь recur/incomes; остальные поля проверяются как restore.
+     Внутренний пустой seed не считается удалённым профилем. */
   if(!d||typeof d!=='object'||Array.isArray(d)||!Array.isArray(d.entries))return false;
-  if(validRestoreBackup(d))return true;
-  var hasAcc=Array.isArray(d.accounts)&&d.accounts.length>0;
-  var legacy=d.v===1&&typeof d.start==='number'&&Number.isFinite(d.start);
-  if(!hasAcc&&!legacy)return false;
-  if(hasAcc){
-    var main=false;
-    for(var i=0;i<d.accounts.length;i++){
-      var a=d.accounts[i];
-      if(!a||typeof a!=='object'||a.id==null||typeof a.start!=='number'||!Number.isFinite(a.start))return false;
-      if(a.type==='main'&&!a.archived)main=true;
+  if(ydInternalEmptySeed(d))return false;
+  if(d.recur!==undefined&&!Array.isArray(d.recur))return false;
+  if(d.incomes!==undefined&&!Array.isArray(d.incomes))return false;
+  var chk=d;
+  if(d.recur===undefined||d.incomes===undefined){
+    chk=Object.assign({},d);
+    if(chk.recur===undefined)chk.recur=[];
+    if(chk.incomes===undefined)chk.incomes=[];
+  }
+  /* Ядро как restore, но живые облачные доходы могут быть без amt — это поле старой/плановой схемы. */
+  if(!validRestoreBackup(chk)){
+    var probe=JSON.parse(JSON.stringify(chk));
+    if(Array.isArray(probe.incomes))probe.incomes=probe.incomes.map(function(r){
+      if(r&&typeof r==='object'&&r.amt===undefined&&!r.source)return Object.assign({},r,{amt:0});
+      return r;
+    });
+    if(!validRestoreBackup(probe))return false;
+  }
+  try{
+    var funded=[];
+    for(var i=0;i<d.entries.length;i++)if(d.entries[i]&&d.entries[i].funding!==undefined)funded.push(String(d.entries[i].id));
+    if(funded.length){
+      var mig=migrate(JSON.parse(JSON.stringify(chk)));
+      for(var j=0;j<mig.entries.length;j++){
+        var e=mig.entries[j];
+        if(e&&funded.indexOf(String(e.id))>=0&&!validFunding(e))return false;
+      }
     }
-    if(!main)return false;
-  }
-  for(var j=0;j<d.entries.length;j++){
-    var e=d.entries[j];
-    if(!e||typeof e!=='object'||e.id==null||['i','e','t'].indexOf(e.type)<0||typeof e.amt!=='number'||!/^\d{4}-\d\d-\d\d$/.test(e.date||''))return false;
-  }
-  if(d.recur!=null&&!Array.isArray(d.recur))return false;
-  if(d.incomes!=null&&!Array.isArray(d.incomes))return false;
+  }catch(eF){return false}
   return true;
 }
 function ydReq(method,url){var o={method:method,headers:{Authorization:'OAuth '+ydGet().tok}};
@@ -17509,7 +17519,7 @@ function ydEntityCovered(localArr,cloudArr,localGone,cloudGone,kind){
 
 var YDBASE='yd-base';
 function ydBase(){try{var t=localStorage.getItem(YDBASE);return t?JSON.parse(t):undefined}catch(e){return undefined}}
-function ydBaseSet(d){try{localStorage.setItem(YDBASE,typeof d==='string'?d:JSON.stringify(d))}catch(e){}}
+function ydBaseSet(d){try{var js=typeof d==='string'?d:JSON.stringify(d);localStorage.setItem(YDBASE,js);return localStorage.getItem(YDBASE)===js}catch(e){return false}}
 function ydPack(d){
   var data=d||S;
   if(data&&typeof data==='object'&&!data.demo&&data.dlForm==null)data.dlForm=DL_FORM;
@@ -17597,6 +17607,31 @@ function ydDurableProfileSaved(){
     return !!(o&&Array.isArray(o.entries));
   }catch(e){return false}
 }
+function ydApplySaveFail(prevS,prevRaw,prevCan,prevQuota,prevToast,ourJs){
+  var cur=null;try{cur=localStorage.getItem(KEY)}catch(eC){cur=null}
+  if(cur!=null&&cur!==prevRaw&&cur!==ourJs){
+    try{
+      var baseObj=undefined,foreign=null;
+      try{if(prevRaw)baseObj=JSON.parse(prevRaw)}catch(eB){baseObj=undefined}
+      try{foreign=JSON.parse(cur)}catch(eF){foreign=null}
+      if(foreign&&isValidStoredState(foreign)){
+        var base=baseObj&&isValidStoredState(baseObj)?migrate(JSON.parse(JSON.stringify(baseObj))):undefined;
+        S=migrate(merge3State(base,JSON.parse(JSON.stringify(prevS)),migrate(JSON.parse(JSON.stringify(foreign)))));
+        lastRaw=cur;canSave=true;quotaBlocked=prevQuota;quotaToastShown=prevToast;
+        try{syncIdxReset()}catch(e0){}try{syncCats()}catch(e1){}try{render()}catch(e2){}
+        return;
+      }
+    }catch(eM){}
+    try{adoptStored(cur)}catch(eA){}
+    return;
+  }
+  S=prevS;lastRaw=prevRaw;canSave=prevCan;quotaBlocked=prevQuota;quotaToastShown=prevToast;
+  if(ourJs&&cur===ourJs&&prevRaw!=null){
+    try{localStorage.setItem(KEY,prevRaw);lastRaw=prevRaw}catch(eR){}
+  }
+  try{syncIdxReset()}catch(e1){}try{syncCats()}catch(e2){}
+  try{render()}catch(e3){}
+}
 function ydApplyMerged(merged,mod){
   if(loadCorrupt)return false;
   var prevS=S,prevRaw=lastRaw,prevCan=canSave,prevQuota=quotaBlocked,prevToast=quotaToastShown;
@@ -17610,24 +17645,23 @@ function ydApplyMerged(merged,mod){
   if(keepF!=null&&S.dlForm==null)S.dlForm=keepF;
   g2ProgressLift(keepG2);g2ProgressLift(g2ProgressFromState(merged));
   ensureDlForm();
+  var ourJs=null;try{ourJs=JSON.stringify(S)}catch(eJ){ourJs=null}
   var saved=false;try{saved=!!saveLocal()}catch(eS){saved=false}
   if(!saved||!ydDurableProfileSaved()){
-    S=prevS;lastRaw=prevRaw;canSave=prevCan;quotaBlocked=prevQuota;quotaToastShown=prevToast;
-    try{if(prevRaw!=null)localStorage.setItem(KEY,prevRaw)}catch(eR){}
-    try{syncIdxReset()}catch(e1){}try{syncCats()}catch(e2){}
-    try{render()}catch(e3){}
+    ydApplySaveFail(prevS,prevRaw,prevCan,prevQuota,prevToast,ourJs);
     return false;
   }
   syncCats();
-  if(mod!=null)ydSet({mod:mod});
   if(document.getElementById('ov')&&!document.getElementById('ov').hidden&&!document.getElementById('yd_box')){try{closeSheet()}catch(e){}}render();
   return true;
 }
 function ydAdopt(r,mod){
   if(loadCorrupt)return false;
   var data=r&&r.data?r.data:r;
-  if(!ydApplyMerged(data,mod))return false;
-  ydSet({sent:ydGet().chg||0});ydBaseSet(data);
+  if(!ydApplyMerged(data,null))return false;
+  if(!ydBaseSet(data))return false;
+  if(mod!=null&&!ydSet({mod:mod}))return false;
+  if(!ydSet({sent:ydGet().chg||0}))return false;
   return true;
 }
 async function ydPushConfirmed(snapObj,chg,prevBase){
@@ -17651,17 +17685,17 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   var live=JSON.parse(JSON.stringify(S));
   var merged=merge3State(prevBase,live,union);
   if(!ydLocalCoveredByCloud(snapObj,union)||!ydLocalCoveredByCloud(live,union)){
-    if(!m3eq(merged,live)&&!ydApplyMerged(merged,null))return {ok:false};
-    ydSet({chg:Math.max(Date.now(),(ydGet().sent||0)+1,(ydGet().chg||0)+1)}); // pending не сбрасываем, пока live не покрыт
+    if(!m3eq(merged,live)&&!ydApplyMerged(merged,null))return {ok:false,local:true};
+    if(!ydSet({chg:Math.max(Date.now(),(ydGet().sent||0)+1,(ydGet().chg||0)+1)}))return {ok:false,local:true}; // pending не сбрасываем, пока live не покрыт
     return {ok:false,merged:merged,union:union};
   }
   if(loadCorrupt)return {ok:false};
   // успех: подтянуть в S всё из union (напр. B222), не теряя live; base = облачный консенсус
-  if(!m3eq(merged,live)&&!ydApplyMerged(merged,nm2&&nm2.modified))return {ok:false};
+  if(!m3eq(merged,live)&&!ydApplyMerged(merged,null))return {ok:false,local:true};
   if(loadCorrupt)return {ok:false};
-  if(!ydDurableProfileSaved())return {ok:false};
-  ydSet({mod:nm2&&nm2.modified,sent:Math.min(chg,ydGet().chg||chg),bk:ydGet().bk||iso(new Date()),shadowAt:Date.now()});
-  ydBaseSet(union);
+  if(!ydDurableProfileSaved())return {ok:false,local:true};
+  if(!ydBaseSet(union))return {ok:false,local:true};
+  if(!ydSet({mod:nm2&&nm2.modified,sent:Math.min(chg,ydGet().chg||chg),bk:ydGet().bk||iso(new Date()),shadowAt:Date.now()}))return {ok:false,local:true};
   return {ok:true,union:union,merged:merged,meta:nm2};
 }
 async function ydSync(){
@@ -17698,26 +17732,27 @@ async function ydSync(){
     var cloudChanged=!!(cloud&&(!base||!m3eq(cloud,base)|| (meta&&meta.modified!==m.mod)));
     if(cloud&&cloudChanged){
       var same=JSON.stringify(cloud)===JSON.stringify(S);
-      if(same){if(meta)ydSet({mod:meta.modified});ydBaseSet(cloud)}
+      if(same){if(!ydBaseSet(cloud))throw {code:'save'};if(meta&&!ydSet({mod:meta.modified}))throw {code:'save'}}
       else if(!m.mod&&!ydEmpty()){
         var cnt=(cloud.entries||[]).filter(function(e){return !e.demo}).length;
         // пустой Диск — не спрашиваем, просто отправим локальные данные
-        if(ydEmpty(cloud)){ydBaseSet(cloud);ydSet({chg:Date.now()});if(meta)ydSet({mod:meta.modified})}
+        if(ydEmpty(cloud)){if(!ydBaseSet(cloud))throw {code:'save'};if(!ydSet({chg:Date.now()}))throw {code:'save'};if(meta&&!ydSet({mod:meta.modified}))throw {code:'save'}}
         else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){if(loadCorrupt){YD.busy=false;ydBadge();return}if(!ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
-        else{await ydDir();if(loadCorrupt){YD.busy=false;ydBadge();return}if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));if(loadCorrupt){YD.busy=false;ydBadge();return}ydSet({mod:meta&&meta.modified,chg:Date.now()});ydBaseSet(cloud)}
+        else{await ydDir();if(loadCorrupt){YD.busy=false;ydBadge();return}if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));if(loadCorrupt){YD.busy=false;ydBadge();return}if(!ydBaseSet(cloud))throw {code:'save'};if(!ydSet({mod:meta&&meta.modified,chg:Date.now()}))throw {code:'save'}}
       }
       else if(ydEmpty()){if(!ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
       else{
         var mine=JSON.parse(JSON.stringify(S)),merged=merge3State(ydBase(),mine,cloud);
         if(m3eq(merged,cloud)){if(!ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
         else{
-          if(!m3eq(merged,mine)){if(!ydApplyMerged(merged,meta&&meta.modified))throw {code:'save'}}
-          else if(meta)ydSet({mod:meta.modified});
-          ydSet({chg:Date.now()});ydBaseSet(cloud);
+          if(!m3eq(merged,mine)){if(!ydApplyMerged(merged,null))throw {code:'save'}}
+          else if(meta&&!ydSet({mod:meta.modified}))throw {code:'save'};
+          if(!ydSet({chg:Date.now()}))throw {code:'save'};
+          if(!ydBaseSet(cloud))throw {code:'save'};
         }
       }
     }else if(meta&&meta.modified!==m.mod){
-      ydSet({mod:meta.modified});
+      if(!ydSet({mod:meta.modified}))throw {code:'save'};
     }
     m=ydGet();
     if(loadCorrupt){YD.busy=false;ydBadge();return}
@@ -17727,14 +17762,18 @@ async function ydSync(){
       if(pre&&pre.modified!==ydGet().mod){YD.again=true}
       else{
         var day=iso(new Date());
-        if(pre&&m.bk!==day){try{await ydDaily(day);ydSet({bk:day})}catch(e){if(e&&e.code===401)throw e}}
+        if(pre&&m.bk!==day){try{await ydDaily(day);if(!ydSet({bk:day}))throw {code:'save'}}catch(e){if(e&&e.code===401)throw e;if(e&&e.code==='save')throw e}}
         if(loadCorrupt){YD.busy=false;ydBadge();return}
         var chg=ydGet().chg||Date.now(),prevBase=ydBase(),snapObj=JSON.parse(JSON.stringify(S));
         var push=await ydPushConfirmed(snapObj,chg,prevBase);
-        if(!push.ok){YD.again=true}
+        if(!push.ok){if(push.local)throw {code:'save'};YD.again=true}
       }
     }
-    if(!YD.again){ydSet({at:Date.now()});YD.st=ydDirty()?'wait':'ok';YD.msg='';if(YD.st==='ok')schedulePlanHistRestore()}
+    if(!YD.again){
+      if(!ydEmpty()&&!ydDurableProfileSaved())throw {code:'save'};
+      if(!ydSet({at:Date.now()}))throw {code:'save'};
+      YD.st=ydDirty()?'wait':'ok';YD.msg='';if(YD.st==='ok')schedulePlanHistRestore()
+    }
     else {YD.st='wait'}
   }catch(e){YD.st=ydOn()?'err':'off';if(!(e&&e.code===401))YD.msg=ydErr(e)}
   YD.busy=false;ydBadge();

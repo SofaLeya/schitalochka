@@ -191,7 +191,7 @@ test('backup preview + confirmed restore keeps extras; cancel no-op', async ({ p
     S.pet = { kind: 'bunny', visualStyle: 'flat', name: 'Новое' };
     const preview = backupRestorePreview(backup);
     const before = JSON.stringify(S.entries.map(e => ({ id: e.id, amt: e.amt })));
-    applyBackup(JSON.parse(JSON.stringify(backup)), { confirmed: true });
+    await applyBackup(JSON.parse(JSON.stringify(backup)), { confirmed: true });
     return {
       preview,
       before: JSON.parse(before),
@@ -266,7 +266,7 @@ test('backup confirm UI on 320 and 390 shows compact warning', async ({ page }) 
 });
 
 test('linked refund/transfer survive confirmed restore with extras', async ({ page }) => {
-  const r = await probe(page, () => {
+  const r = await probe(page, async () => {
     T = '2026-12-14';
     const backup = {
       cur: 'RUB', demo: false, simple: true,
@@ -288,7 +288,7 @@ test('linked refund/transfer survive confirmed restore with extras', async ({ pa
     S = migrate(JSON.parse(JSON.stringify(backup)));
     S.demo = false;
     S.entries.push({ id: 'newE', type: 'e', amt: 30, cat: 'cafe', date: '2026-12-10', acc: 'a1' });
-    applyBackup(JSON.parse(JSON.stringify(backup)), { confirmed: true });
+    await applyBackup(JSON.parse(JSON.stringify(backup)), { confirmed: true });
     return {
       ids: S.entries.map(e => e.id).sort(),
       refFor: S.entries.find(e => e.id === 'ref').for,
@@ -933,7 +933,7 @@ test('REVIEW2-P1: confirmed restore keeps 100 vs cloud 250; peer-only id survive
       entries: [{ id: 'x', type: 'e', amt: 100, cat: 'cafe', date: '2026-12-01', acc: 'a1', upd: 10 }],
       incomes: [], recur: [], rules: [], tomb: {}, gone: {},
     };
-    applyBackup(JSON.parse(JSON.stringify(backup)), { confirmed: true });
+    await applyBackup(JSON.parse(JSON.stringify(backup)), { confirmed: true });
     const afterRestore = {
       amt: (S.entries.find(e => e.id === 'x') || {}).amt,
       upd: (S.entries.find(e => e.id === 'x') || {}).upd,

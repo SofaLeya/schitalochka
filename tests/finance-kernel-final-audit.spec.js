@@ -477,7 +477,7 @@ test('F23 AUD-1 both directions + no own rate → uncertain, no rough fa/ta, rem
 });
 
 test('F24 AUD-1 applyBackup / edit clear / delete+undo keep transfer semantics', async ({ page }) => {
-  const r = await probe(page, () => {
+  const r = await probe(page, async () => {
     T = '2026-12-01';
     const backup = {
       demo: false, simple: true, cur: 'RUB', mrate: { EUR: 100 },
@@ -493,7 +493,7 @@ test('F24 AUD-1 applyBackup / edit clear / delete+undo keep transfer semantics',
     const afterMig = { ta: S.entries[0].ta, eur: accBalN(accById('eur')) };
     // Local newer transfer then restore backup — extras kept, legacy repaired again
     S.entries.push({ id: 't2', type: 't', amt: 100, fa: 1, ta: 1, date: '2026-11-20', from: 'a1', to: 'eur' });
-    applyBackup(JSON.parse(JSON.stringify(backup)),{confirmed:true});
+    await applyBackup(JSON.parse(JSON.stringify(backup)),{confirmed:true});
     const afterBak = {
       ids: S.entries.map(e => e.id).sort(),
       t1ta: S.entries.find(e => e.id === 't1').ta,
@@ -555,7 +555,7 @@ test('F30 synthetic legacy migrate twice is idempotent; uncertain funding kept',
 });
 
 test('F31 applyBackup keeps post-backup extras; second restore does not duplicate extras', async ({ page }) => {
-  const r = await probe(page, () => {
+  const r = await probe(page, async () => {
     T = '2026-12-01';
     const backup = {
       cur: 'RUB', demo: false, simple: true,
@@ -567,10 +567,10 @@ test('F31 applyBackup keeps post-backup extras; second restore does not duplicat
     S.demo = false;
     // Local newer entry
     S.entries.push({ id: 'new1', type: 'e', amt: 50, cat: 'cafe', date: '2026-11-20', acc: 'a1', cls: 'need' });
-    applyBackup(JSON.parse(JSON.stringify(backup)),{confirmed:true});
+    await applyBackup(JSON.parse(JSON.stringify(backup)),{confirmed:true});
     const after1 = S.entries.map(e => e.id).sort();
     const bal1 = accBalN(accById('a1'));
-    applyBackup(JSON.parse(JSON.stringify(backup)),{confirmed:true});
+    await applyBackup(JSON.parse(JSON.stringify(backup)),{confirmed:true});
     const after2 = S.entries.map(e => e.id).sort();
     const bal2 = accBalN(accById('a1'));
     return { after1, after2, bal1, bal2 };

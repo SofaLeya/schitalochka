@@ -639,9 +639,94 @@
       return spendPack('over-today','Сегодня план не превышен: на жизнь '+money(spent)+' при лимите '+money(limit)+'.',snap,{life:facts.todayDay.life,spent:spent,limit:limit,over:0,period:facts.today},facts.temp?['within','temp']:['within']);
     }
   };
+  function classifyAhead(query){
+    var p=spendTokens(query),q=p.q,tokens=p.tokens;
+    if(!q)return null;
+    if(hasStem(tokens,['копилк','купить','покупк','кольц']))return null;
+    if(classifyPurchase(query))return null;
+    if(classifyDayLimit(query))return null;
+    var payout=hasStem(tokens,['выплат','зарплат','поступлен','аванс']);
+    var bills=hasStem(tokens,['платеж','платёж','обязател','оплат']);
+    var next=hasAny(tokens,['следующая','следующей','следующую','ближайшая','ближайшей'])||hasAny(tokens,['когда']);
+    var month=hasStem(tokens,['месяц']);
+    var until=hasAny(tokens,['до'])||/до следующей|до выплаты|до зарплаты/.test(q);
+    var left=hasAny(tokens,['осталось','остались','какие']);
+    var howMuch=hasAny(tokens,['сколько','скока','скоко']);
+    var ahead=/что меня ждет|что ждет по деньгам|по деньгам/.test(q);
+    var expectPay=hasStem(tokens,['ожида']);
+    if(/средн/.test(q)||/осталось до/.test(q)&&!hasStem(tokens,['следующ']))return null;
+    var intents=[];
+    if(bills&&until)intents.push('bills-until');
+    else if(payout&&(next||expectPay||ahead))intents.push('next-payout');
+    if(bills&&month&&(left||howMuch))intents.push('month-left');
+    if(ahead&&!intents.length)return {intent:'overview'};
+    if(intents.length>1)return {intent:'need-clarify',clarify:'Уточни одно: следующая выплата, платежи до неё или сколько осталось оплатить в этом месяце.'};
+    if(intents.length===1)return {intent:intents[0]};
+    if((payout||bills)&&(howMuch||next||left||month||until))return {intent:'need-clarify',clarify:'Уточни: когда следующая выплата и сколько ожидается, какие платежи до неё или сколько осталось оплатить в этом месяце.'};
+    return null;
+  }
+  function aheadPack(intent,text,facts,reasons){
+    return {ok:true,skill:'ahead',intent:intent,needClarify:false,text:text,amounts:facts,dates:{next:facts.next||null,until:facts.until||null},reasons:reasons||[]};
+  }
+  function listNames(rows,limit){
+    return (rows||[]).slice(0,limit||3).map(function(r){return r.name+' '+money(r.amt)}).join(', ');
+  }
+  var aheadSkill={
+    id:'ahead',
+    title:'Что ждёт по деньгам',
+    match:function(query){
+      var c=classifyAhead(query);
+      if(!c)return 0;
+      if(c.intent==='need-clarify')return 0.86;
+      return 0.9;
+    },
+    run:function(query){
+      var facts=host&&host.ahead?host.ahead():null;
+      if(!facts||!facts.ok)return clarify('Сейчас нет данных о выплатах и платежах. Цифры не выдумываю.');
+      var c=classifyAhead(query);
+      if(!c)return clarify();
+      if(c.intent==='need-clarify')return clarify(c.clarify);
+      if(c.intent==='next-payout'||c.intent==='overview'){
+        if(!facts.hasIncome)return aheadPack(c.intent,'График выплат не задан, поэтому дату и сумму следующей выплаты не называю.',{next:null},['no-income']);
+        if(facts.fxGap&&(facts.inFx||!facts.next||facts.expected==null))return aheadPack(c.intent,(facts.next?'Следующая выплата '+dlabel(facts.next)+', но нет курса валюты.':'Нет курса валюты для ожидаемой выплаты.')+' Ожидаемую сумму не выдумываю.',{next:facts.next||null},['fx-gap']);
+        if(!facts.next)return aheadPack(c.intent,'Ближайшей ожидаемой выплаты в прогнозе нет. Уже полученные деньги за ожидаемые не выдаю.',{next:null},['no-next']);
+        if(facts.inFx||facts.expected==null)return aheadPack(c.intent,'Следующая выплата '+dlabel(facts.next)+', но нет курса валюты. Ожидаемую сумму не выдумываю.',{next:facts.next},['fx-gap']);
+        var pay='Следующая выплата '+dlabel(facts.next)+': ожидается ещё '+money(facts.expected);
+        if(facts.received>0.005)pay+=' (уже получено '+money(facts.received)+', это не ожидаемые деньги)';
+        if(facts.allSave)pay+='. Вся сумма идёт в копилки';
+        if(facts.uncertain)pay+='. Часть суммы ещё не подтверждена как полученная';
+        pay+='.';
+        if(c.intent==='next-payout')return aheadPack('next-payout',pay,{next:facts.next,expected:facts.expected,received:facts.received},facts.partial?['partial']:['expected']);
+        var over=pay;
+        if(facts.billFx||facts.freeSum==null)over+=' Платежи до неё из‑за курса не суммирую.';
+        else over+=' До неё со свободных денег '+money(facts.freeSum)+(facts.potSum>0.005?', из копилок '+money(facts.potSum):'')+'.';
+        return aheadPack('overview',over,{next:facts.next,expected:facts.expected,free:facts.freeSum,pot:facts.potSum},['overview']);
+      }
+      if(c.intent==='bills-until'){
+        if(!facts.next)return clarify('Нет даты следующей выплаты. Уточни месяц или сначала задай график выплат.');
+        if(facts.billFx||facts.freeSum==null)return aheadPack('bills-until','До '+dlabel(facts.next)+' есть платежи, но нет курса валюты. Суммы не выдумываю.',{next:facts.next},['fx-gap']);
+        if(!(facts.free.length||facts.pots.length))return aheadPack('bills-until','До следующей выплаты '+dlabel(facts.next)+' неоплаченных обязательных платежей нет.',{next:facts.next,free:0,pot:0},['none']);
+        var t='До '+dlabel(facts.next)+' со свободных денег '+money(facts.freeSum);
+        if(facts.free.length)t+=' ('+listNames(facts.free)+')';
+        t+='. Из копилок '+money(facts.potSum);
+        if(facts.pots.length)t+=' ('+listNames(facts.pots)+')';
+        t+='.';
+        return aheadPack('bills-until',t,{next:facts.next,free:facts.freeSum,pot:facts.potSum},['until']);
+      }
+      if(facts.monthFx||facts.monthFreeSum==null)return aheadPack('month-left','В этом месяце остались платежи, но нет курса валюты. Суммы не выдумываю.',{free:null},['fx-gap']);
+      if(!(facts.monthFree.length||facts.monthPot.length))return aheadPack('month-left','В этом месяце неоплаченных обязательных платежей нет.',{free:0,pot:0},['none']);
+      var m='В этом месяце со свободных денег осталось оплатить '+money(facts.monthFreeSum);
+      if(facts.monthFree.length)m+=' ('+listNames(facts.monthFree)+')';
+      m+='. Из копилок '+money(facts.monthPotSum);
+      if(facts.monthPot.length)m+=' ('+listNames(facts.monthPot)+')';
+      m+='.';
+      return aheadPack('month-left',m,{free:facts.monthFreeSum,pot:facts.monthPotSum},['month']);
+    }
+  };
   register(dayLimitSkill);
   register(purchaseSkill);
   register(piggySkill);
   register(spendSkill);
+  register(aheadSkill);
   root.Vupsen={register:register,ask:ask,attach:attach,skills:function(){return skills.map(function(s){return s.id})},norm:norm};
 })(typeof window!=='undefined'?window:this);

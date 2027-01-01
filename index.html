@@ -7063,9 +7063,11 @@ function vupsenSpendRead(){
   var dnum=parseInt(T.slice(8),10),pi=planInfo();
   function dayPack(d){
     var list=S.entries.filter(function(x){return x.date===d&&!x.demo});
+    var demo=S.entries.filter(function(x){return x.date===d&&x.demo});
     var future=d>T,dn=future?null:dayNet(d);
     return {
       date:d,future:future,empty:!list.length,
+      hasDemo:demo.length>0,hasReal:list.length>0,
       life:future?null:lifeNet(list),
       lifeFact:dn?dn.v:null,
       lifeSpent:dn?Math.max(0,dn.v):null,
@@ -7074,10 +7076,13 @@ function vupsenSpendRead(){
   }
   function monthPack(m){
     var me=actualMonthEntries(m),a=m.split('-'),days=m===ym?dnum:dim(+a[0],+a[1]-1);
+    var real=me.filter(function(x){return !x.demo}),demo=me.filter(function(x){return x.demo});
     var life=lifeNet(me);
     return {
       ym:m,life:life,all:sumNet(me,LK),avg:days?life/days:0,days:days,
-      empty:!me.some(function(x){return !x.demo}),
+      realLife:lifeNet(real),demoLife:lifeNet(demo),
+      hasReal:real.length>0,hasDemo:demo.length>0,
+      empty:!me.length,
       future:monthEntries(m).some(function(x){return !x.demo&&x.date>T})
     };
   }
@@ -7088,7 +7093,9 @@ function vupsenSpendRead(){
     temp:cashGapTempActive()?{v:Math.max(0,+S.dayLimitTemp.v||0),until:S.dayLimitTemp.until}:null,
     todayDay:dayPack(today),yestDay:dayPack(yest),
     month:monthPack(ym),prevMonth:monthPack(pym),
-    hasHistory:S.entries.some(function(x){return !x.demo})
+    hasHistory:S.entries.some(function(x){return !x.demo}),
+    hasReal:S.entries.some(function(x){return !x.demo}),
+    hasDemo:S.entries.some(function(x){return !!x.demo})
   };
 }
 function vupsenRateOk(c){

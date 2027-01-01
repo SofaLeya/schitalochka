@@ -21,7 +21,7 @@ async function open(page, state, day = today) {
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
     const response = await route.fetch(), html = await response.text();
     if (!html.includes(MARKER)) throw new Error('marker missing');
-    const probe = `window.__VP={ask(q){return Vupsen.ask(q)},spend(){return VupsenHost.spend()},canon(){var ym=T.slice(0,7),me=actualMonthEntries(ym),dnum=parseInt(T.slice(8),10);return {today:T,day:dayNet(T),yest:dayNet(iso(addDays(parse(T),-1))),monthLife:lifeNet(me),monthAll:sumNet(me,refLinks()),avg:lifeNet(me)/dnum,limit:dayLimitNow(),homeMonth:lifeNet(me),homeAvg:lifeNet(me)/dnum}},money(n){return money(n)}};\n`;
+    const probe = `window.__VP={ask(q){return Vupsen.ask(q)},spend(){return VupsenHost.spend()},canon(){var ym=T.slice(0,7),me=actualMonthEntries(ym),dnum=parseInt(T.slice(8),10);return {today:T,day:dayNet(T),yest:dayNet(iso(addDays(parse(T),-1))),monthLife:lifeNet(me),monthAll:sumNet(me,refLinks()),avg:lifeNet(me)/dnum,limit:dayLimitNow(),homeMonth:lifeNet(me),homeAvg:lifeNet(me)/dnum,pi:planInfo(),fxGap:!!(planInfo().fxGap||(planInfo().c&&planInfo().c.fxGap))}},money(n){return money(n)},fxMiss(){CUR.EUR=['€','Euro',0];RT=null;if(S.mrate)delete S.mrate.EUR}};\n`;
     await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
   });
   await page.addInitScript(({ key, state }) => { localStorage.setItem(key, JSON.stringify(state)); }, { key: KEY, state });
@@ -118,8 +118,11 @@ test('возврат, перевод, skip/demo и все расходы отд�
   expect(m.amounts.all).toBe(1711);
   expect(m.text).toContain(await page.evaluate(v => window.VupsenHost.money(v), 711));
   expect(m.text).toContain(await page.evaluate(v => window.VupsenHost.money(v), 1711));
+  expect(m.text).toMatch(/демонстрац/i);
+  expect(m.text).toContain(await page.evaluate(v => window.VupsenHost.money(v), 600));
   const y = await askSafe(page, 'Сколько я потратила вчера?');
   expect(y.amounts.life).toBe(0);
+  expect(y.text).toMatch(/демонстрац/i);
 });
 
 test('перерасход, нулевой и временный лимит, пустая история и непонятный период', async ({ page }) => {
@@ -182,4 +185,147 @@ test('старые навыки не перехватываются, профи�
   expect(net.slice(after)).toEqual([]);
   await page.getByRole('button', { name: 'Открыть чат' }).click();
   await expect(page.getByRole('button', { name: 'Сколько я потратила вчера?' })).toBeVisible();
+});
+
+test('неподдерживаемые и смешанные периоды не дают общий месяц', async ({ page }) => {
+  await open(page, profile({
+    entries: [{ id: 'e', type: 'e', amt: 950, date: today, cat: 'food', acc: 'main' }]
+  }));
+  const monthMoney = await page.evaluate(v => window.VupsenHost.money(v), 950);
+  for (const q of [
+    'Сколько средняя зарплата за месяц?',
+    'Сколько в среднем трачу в день за неделю?',
+    'Сколько потратила на продукты за месяц?',
+    'Сколько я потратила за этот и прошлый месяц?',
+    'Сколько я потратила за январь и декабрь?'
+  ]) {
+    const ans = await askSafe(page, q);
+    expect(ans.needClarify, q).toBeTruthy();
+    expect(ans.amounts, q).toBeNull();
+    expect(ans.text, q).not.toContain(monthMoney);
+    expect(ans.intent, q).not.toBe('spent-month');
+  }
+  expect((await askSafe(page, 'скока я патратила за этот месяц')).amounts.life).toBe(950);
+  expect((await askSafe(page, 'Сколько в среднем трачу в день в этом месяце?')).intent).toBe('avg-month');
+});
+
+test('demo-only: месячный экран и чат различают демонстрационные суммы', async ({ page }) => {
+  await open(page, profile({
+    demo: true,
+    entries: [
+      { id: 'd1', type: 'e', amt: 500, date: '2026-12-20', cat: 'food', acc: 'main', demo: 1 },
+      { id: 'd2', type: 'e', amt: 80, date: today, cat: 'cafe', acc: 'main', demo: 1 }
+    ]
+  }));
+  const canon = await page.evaluate(() => window.__VP.canon());
+  // Independent: demo 500+80=580 on the month screen; dayNet excludes demo → 0.
+  expect(canon.monthLife).toBe(580);
+  expect(canon.day.v).toBe(0);
+  const host = await page.evaluate(() => window.__VP.spend());
+  expect(host.hasHistory).toBeFalsy();
+  expect(host.hasDemo).toBeTruthy();
+  expect(host.month.life).toBe(580);
+
+  const m = await askSafe(page, 'Сколько я потратила за этот месяц?');
+  expect(m.amounts.life).toBe(580);
+  expect(m.reasons).toContain('demo-only');
+  expect(m.text).toContain(await page.evaluate(v => window.VupsenHost.money(v), 580));
+  expect(m.text).toMatch(/демонстрац/i);
+  expect(m.text).toMatch(/не реальные траты/);
+
+  const y = await askSafe(page, 'Сколько я потратила вчера?');
+  expect(y.amounts.life).toBe(0);
+});
+
+test('перерасход: нет курса, нулевой лимит без трат, активный временный лимит', async ({ page }) => {
+  await open(page, profile({
+    simple: false, cur: 'USD', dayLimit: 0, mrate: {},
+    incomes: [{
+      id: 'job', name: 'EUR job', amt: 1000, day: 25, cur: 'EUR', acc: 'main',
+      source: { kind: 'other', freq: 'monthly', basis: 'payment', amount: 1000, net: true, tax: 0, start: '2026-11-01', dates: [25], interval: 1, unit: 'days', quantity: 1, share: 50, days: [], hours: 8, method: 'fixed', shift: false, secondId: '', cur: 'EUR' }
+    }],
+    recur: [{ id: 'rent', name: 'EUR rent', amt: 400, day: 5, cat: 'rent', cur: 'EUR', acc: 'main' }],
+    entries: [{ id: 'e', type: 'e', amt: 40, date: '2026-12-01', cat: 'food', acc: 'main' }]
+  }), '2026-12-01');
+  await page.evaluate(() => window.__VP.fxMiss());
+  const fxCanon = await page.evaluate(() => window.__VP.canon());
+  expect(fxCanon.fxGap).toBeTruthy();
+  const fx = await askSafe(page, 'На сколько я вышла за план сегодня?');
+  expect(fx.reasons).toContain('fx-gap');
+  expect(fx.amounts.over).toBeUndefined();
+  expect(fx.amounts.limit).toBeNull();
+  expect(fx.text).toMatch(/курс/i);
+  expect(fx.text).not.toMatch(/выше плана/);
+
+  await open(page, profile({
+    dayLimit: 2000,
+    dayLimitTemp: { v: 0, from: today, until: today, ordinary: 2000 },
+    entries: []
+  }));
+  const zero = await askSafe(page, 'На сколько я вышла за план сегодня?');
+  expect(zero.amounts.limit).toBe(0);
+  expect(zero.amounts.over).toBe(0);
+  expect(zero.reasons).toContain('within');
+  expect(zero.text).toMatch(/не превышен/);
+
+  await open(page, profile({
+    dayLimit: 2000,
+    dayLimitTemp: { v: 800, from: today, until: '2026-12-31', ordinary: 2000 },
+    entries: [{ id: 'e', type: 'e', amt: 500, date: today, cat: 'food', acc: 'main' }]
+  }));
+  const temp = await askSafe(page, 'На сколько я вышла за план сегодня?');
+  expect(await page.evaluate(() => window.__VP.canon().limit)).toBe(800);
+  expect(temp.amounts.limit).toBe(800);
+  expect(temp.amounts.over).toBe(0);
+  expect(temp.reasons).toContain('temp');
+  expect(temp.text).toMatch(/не превышен/);
+});
+
+test('живой чат отвечает про траты и не пишет профиль', async ({ page }) => {
+  await page.clock.install({ time: new Date(today + 'T12:00:00') });
+  const net = [];
+  await page.clock.setFixedTime(new Date(today + 'T12:00:00'));
+  await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => { net.push(r.request().url()); return r.abort(); });
+  await page.route(/\/index\.html(?:\?.*)?$/, async route => {
+    const response = await route.fetch(), html = await response.text();
+    if (!html.includes(MARKER)) throw new Error('marker missing');
+    const probe = `window.__VP={ask(q){return Vupsen.ask(q)},canon(){var ym=T.slice(0,7),me=actualMonthEntries(ym);return {monthLife:lifeNet(me),yest:dayNet(iso(addDays(parse(T),-1)))}},money(n){return money(n)}};\n`;
+    await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
+  });
+  await page.addInitScript(({ key, state }) => { localStorage.setItem(key, JSON.stringify(state)); }, {
+    key: KEY,
+    state: profile({
+      nopet: false, pet: { name: 'Вупсень' },
+      entries: [
+        { id: 'yest', type: 'e', amt: 450, date: '2026-12-24', cat: 'cafe', acc: 'main' },
+        { id: 'tod', type: 'e', amt: 200, date: today, cat: 'food', acc: 'main' }
+      ]
+    })
+  });
+  await page.goto('/index.html');
+  await page.waitForFunction(() => window.__VP && window.Vupsen);
+  await page.waitForFunction(() => (localStorage.getItem('podkopka-v1') || '').includes('planHistRestored'));
+  let prev = '';
+  for (let i = 0; i < 20; i++) {
+    const cur = await page.evaluate(() => localStorage.getItem('podkopka-v1'));
+    if (cur === prev) break;
+    prev = cur;
+    await page.waitForTimeout(50);
+  }
+  const before = await freeze(page);
+  const afterLoad = net.length;
+  await page.getByRole('button', { name: 'Открыть чат' }).click();
+  await page.getByRole('button', { name: 'Сколько я потратила вчера?' }).click();
+  await page.clock.fastForward(3200);
+  const y = await page.evaluate(() => window.__VP.ask('Сколько я потратила вчера?'));
+  expect(y.amounts.life).toBe(450);
+  await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(await page.evaluate(n => window.__VP.money(n), 450));
+  await page.getByPlaceholder('Задай вопрос…').fill('Сколько потратила на продукты за месяц?');
+  await page.getByRole('button', { name: 'Отправить' }).click();
+  await page.clock.fastForward(3200);
+  const cat = await page.evaluate(() => window.__VP.ask('Сколько потратила на продукты за месяц?'));
+  expect(cat.needClarify).toBeTruthy();
+  await expect(page.locator('#vupsen-chat .vc-msg.bot').last()).toContainText(cat.text);
+  expect(await freeze(page)).toEqual(before);
+  expect(net.slice(afterLoad)).toEqual([]);
 });

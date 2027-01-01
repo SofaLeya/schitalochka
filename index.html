@@ -2763,6 +2763,14 @@ function natOf(x,a){ // сумма записи в валюте счёта a
 // retain them between renders, across tabs, or for a different profile/date.
 var viewReads=null;
 function currentViewReads(){return viewReads&&viewReads.s===S&&viewReads.entries===S.entries&&viewReads.day===T?viewReads:null}
+// A render can ask about hundreds of scheduled payments. Keep the same
+// matching predicate, but skip unrelated ledger entries. No state persists.
+function viewLinkedEntries(kind){
+  var reads=currentViewReads();if(!reads)return S.entries;
+  if(!reads.linkedEntries)reads.linkedEntries=new Map();
+  if(!reads.linkedEntries.has(kind))reads.linkedEntries.set(kind,S.entries.filter(function(e){return !!e[kind]}));
+  return reads.linkedEntries.get(kind);
+}
 function accBalN(a,asOf){
   var reads=currentViewReads();asOf=asOf||T;
   if(!reads)return accountBalanceAt(a,asOf);
@@ -3234,7 +3242,7 @@ function incomeCancellationEntries(row,period){
 }
 function incomeReceived(r,periodYm){
   var sym=r.sourceYM||periodYm,sch=r.scheduled||null,nom=r.nominal||(r.day!=null?planned(sym,+r.day):null);
-  return S.entries.filter(function(x){
+  return viewLinkedEntries('iid').filter(function(x){
     if(x.skip||x.type!=='i'||!incomeIidMatch(x.iid,r))return false;
     /* One cash receipt → one nominal period (never reuse last month's iid for the next). */
     if(x.payYm)return x.payYm===sym;
@@ -3744,7 +3752,7 @@ function recurEntryFor(e,id,ym){
 }
 function recurFact(id,ym){return S.entries.filter(function(e){return recurEntryFor(e,id,ym)}).reduce(function(a,e){return a+e.amt},0)}
 function doneFor(kind,id,ym){
-  return S.entries.some(function(x){
+  return (id&&(kind==='iid'||kind==='rid')?viewLinkedEntries(kind):S.entries).some(function(x){
     if(kind==='rid')return recurEntryFor(x,id,ym);
     if(x[kind]!==id)return false;
     if(kind==='iid'&&x.payYm)return x.payYm===ym;
@@ -5416,8 +5424,8 @@ function nextLifePayoutDate(ev,after){
    Свои планы (например, продукты по понедельникам) и обязательные платежи считаются отдельно,
    а прошлые траты этой категории в этот день недели из темпа убираются, чтобы не посчитать дважды. */
 var FCWD=['воскресеньям','понедельникам','вторникам','средам','четвергам','пятницам','субботам'];
-function fcHero(h){
-  var horizon=fcEnd();
+function fcHero(h,events){
+  var horizon=fcEnd(events);
   if(!horizon&&S.irreg){var pace=fcPace();if(pace.kn>=5)horizon=fcRun(pace.pace).date}
   return bankCardWrap(h.replace(/<\/div>$/,'<button type="button" class="fcb" data-a="fcOpen">'+
     '<span class="forecast-title">'+MagI('prediction','sm')+' <span>Предсказание</span></span>'+
@@ -5430,9 +5438,9 @@ function fcResultText(v){var step=lc(100);if(v===0||(step>0&&Math.abs(v)<step/2)
 function fcFold(title,count,body,open){
   return '<details class="fold"'+(open?' open':'')+'><summary><span>'+title+'</span>'+(count!=null?'<span class="fine" style="font-weight:500">'+count+'</span>':'')+'</summary><div class="fcfold">'+body+'</div></details>';
 }
-function fcEnd(){
+function fcEnd(events){
   // Прогноз до следующей выплаты с деньгами на жизнь (allSave-выплаты пропускаем).
-  try{var ev=plannedItems(T,sourceForecastDays()),nd=nextLifePayoutDate(ev,T);if(nd)return nd}catch(e){}
+  try{var ev=events||plannedItems(T,sourceForecastDays()),nd=nextLifePayoutDate(ev,T);if(nd)return nd}catch(e){}
   return nextPayDates(1,iso(addDays(parse(T),1)))[0]||null;
 }
 function fcPace(netForecast){
@@ -6537,9 +6545,9 @@ function cashGapTermAsk(){
   document.addEventListener('keydown',key,true);document.body.appendChild(d);paint();
 }
 function cashGapApplyAsk(){cashGapTermAsk()}
-function perDay(){
+function perDay(events){
   // До ближайшего поступления, после которого остаются деньги на жизнь.
-  var ev=plannedItems(T,sourceForecastDays()),nextIn=null;
+  var ev=events||plannedItems(T,sourceForecastDays()),nextIn=null;
   // Сегодня: остаток на жизнь после раскладки (payDay+ym). Просроченные чужие правила на сегодня
   // не должны «съедать» выплату другого payDay — lifePayoutLeft режет по месяцу и дню выплаты.
   if(lifePayoutLeft(T,ev)>0)nextIn=T;
@@ -8833,7 +8841,7 @@ function planBar(v){var lim=dayLimit();if(!lim)return '';var r=v/lim,c=r<=0.9?'#
 function viewHome(){
   if(S.simple)return viewHomeSimple();
   var PDm=petDay(),bal=balance(),ym=PDm.slice(0,7),me=actualMonthEntries(ym),exp=sum(me,'e'),dnum=parseInt(PDm.slice(8),10);
-  var pd=perDay(),spentToday=Math.max(0,dayNet(T).v),todayLeft=homeTodayLeft(pd,spentToday),irr=S.irreg?irrSummary():null;
+  var events=plannedItems(T,sourceForecastDays()),pd=perDay(events),spentToday=Math.max(0,dayNet(T).v),todayLeft=homeTodayLeft(pd,spentToday),irr=S.irreg?irrSummary():null;
   var lnet=lifeNet(me);
   var hero='<div class="card hero">'+homeHeroHead()+homeBalanceHelp()+homeBalanceRow(bal)+heroCards()+
    '<div class="stats">'+(irr?statTile('Хватит',irr.value,null,null,'main'):statTile('На сегодня',money(todayLeft),null,null,'main'))+
@@ -8841,7 +8849,7 @@ function viewHome(){
    statTile('За месяц',money(lnet))+'</div>'+homeBudgetDetails(pd,spentToday,todayLeft,{avg:lnet/dnum,total:lnet,extra:Math.round(exp-sum(life(me),'e')),irrNote:irr&&irr.note})+'</div>';
   var demo=S.demo?'<div class="note info"><b>Это примеры</b><span class="fine">Записи и свободные деньги ниже показаны для знакомства. Когда захочешь, очисти их.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="clearDemo">Очистить примеры</button><button class="btn sm ghost" data-a="help">Как пользоваться</button></div></div>':'';
   var pend=pendingPayouts(),nudge=pend.length?'<div class="note info"><b>Разложить по плану</b><span>Выплат ждёт раскладки: '+pend.length+', всего '+money(pend.reduce(function(a,p){return a+p.sum},0))+' в копилки.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="planPendingOpen">Открыть</button></div></div>':'';
-  return demo+oneNote()+fcHero(hero)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+nudge+modeSwitch()+walletNavCard()+tplCard();
+  return demo+oneNote()+fcHero(hero,events)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+nudge+modeSwitch()+walletNavCard()+tplCard();
 }
 
 
@@ -12318,19 +12326,20 @@ function planNearestStatus(first,r){
   var label=(first.label&&first.label!==first.name)?first.label:first.name;
   return planPayoutStatusText(r,label);
 }
-function planNearestPayout(){
+function planNearestPayout(readMonth){
+  readMonth=readMonth||planOverviewData;
   for(var i=0;i<6;i++){
-    var ym=nextYM(T.slice(0,7),i),d=planOverviewData(ym);
+    var ym=nextYM(T.slice(0,7),i),d=readMonth(ym);
     var future=d.incoming.filter(function(o){return o.state==='expected'&&o.date>=T});
     if(future.length)return {ym:ym,data:d,first:future[0],incoming:d.incoming};
   }
-  var cur=planOverviewData(T.slice(0,7));
+  var cur=readMonth(T.slice(0,7));
   return {ym:T.slice(0,7),data:cur,first:null,incoming:cur.incoming};
 }
-function planHubEvents(limit,skip){
+function planHubEvents(limit,skip,readMonth){
   var out=[],seen=Object.create(null);
   for(var i=0;i<5&&out.length<limit;i++){
-    var ym=nextYM(T.slice(0,7),i),d=planOverviewData(ym);
+    var ym=nextYM(T.slice(0,7),i),d=readMonth(ym);
     d.incoming.forEach(function(o){
       if(o.state!=='expected'||o.date<T)return;
       if(skip&&skip.rowId&&o.rowId===skip.rowId&&o.date===skip.date)return;
@@ -12361,7 +12370,8 @@ function planHubEventButton(ev){
     (ev.sub?'<span class="s">'+esc(ev.sub)+'</span>':'')+'</span><strong class="amt">'+ev.amount+'</strong><span class="wallet-chevron" aria-hidden="true"></span></button>';
 }
 function planNearestCard(){
-  var pack=planNearestPayout(),d=pack.data,phase=d.phases,first=pack.first,r=first&&first.payout;
+  var months=new Map();function readMonth(ym){if(!months.has(ym))months.set(ym,planOverviewData(ym));return months.get(ym)}
+  var pack=planNearestPayout(readMonth),d=pack.data,phase=d.phases,first=pack.first,r=first&&first.payout;
   var imported=planImportDone?'<div class="plan-import-done note info" role="status"><div class="grow"><b>План из файла применён</b><span>'+esc(planImportDone.text)+'</span>'+(planImportDone.details.length?'<button type="button" class="btn ghost sm" data-a="planImportReport">Что осталось без изменений</button>':'')+'</div><button type="button" class="btn ghost sm" data-a="planImportDismiss" aria-label="Закрыть итог импорта">×</button></div>':'';
   var phaseBar=phase?'<p class="fine">Текущий этап · '+esc(phase.labels[phase.index])+'</p><div class="plan-phase-row" role="group" aria-label="Этапы финансового плана">'+phase.labels.map(function(label,i){
     return '<button type="button" class="btn ghost sm" data-a="planPhasePeek" data-v="'+i+'"'+(phase.index===i?' aria-current="step"':'')+'>'+esc(label)+'</button>';
@@ -12380,7 +12390,7 @@ function planNearestCard(){
     '<section class="card plan-next-card plan-hub-next" aria-label="Ближайшая выплата">'+planSectionHead('income','Ближайшая выплата')+
     '<p class="fine">'+(pack.incoming.length?'Ближайших ожидаемых выплат пока нет.':'Нет запланированных выплат.')+'</p>'+
     (!pack.incoming.length?'<button type="button" class="btn ghost sm" data-a="newPlan" data-k="i">Добавить доход</button>':'')+'</section>';
-  var events=planHubEvents(3,first),timeline=events.length?'<div class="plan-hub-events-head"><h2>Дальше по датам</h2><button type="button" class="btn ghost sm" data-a="ptab" data-v="m">Календарь</button></div>'+
+  var events=planHubEvents(3,first,readMonth),timeline=events.length?'<div class="plan-hub-events-head"><h2>Дальше по датам</h2><button type="button" class="btn ghost sm" data-a="ptab" data-v="m">Календарь</button></div>'+
     '<section class="card plan-hub-events" aria-label="Дальше по датам">'+events.map(planHubEventButton).join('')+'</section>':
     '<div class="plan-hub-events-head"><h2>Дальше по датам</h2><button type="button" class="btn ghost sm" data-a="ptab" data-v="m">Календарь</button></div>'+
     '<section class="card plan-hub-events"><p class="fine">Ближайших событий пока нет.</p></section>';

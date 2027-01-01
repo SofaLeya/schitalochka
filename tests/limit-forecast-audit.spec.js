@@ -12,7 +12,7 @@ async function open(page,extra){
     await r.fulfill({response:res,body:html.replace(marker,`window.auditLimit={
       dated:d=>[dayLimitAt(d),cashGapLimitAt(d)], chat:q=>Vupsen.ask(q),
       rec:()=>cashGapRecalcProposal(), forecast:()=>cashGapForecast(), sim:v=>vupsenPurchaseOutlook(v),
-      tomorrow:()=>homeTomorrowBudget(perDay()), read:()=>vupsenFinanceRead()
+      tomorrow:()=>homeTomorrowBudget(perDay()), probeTomorrow:pd=>homeTomorrowBudget(pd), read:()=>vupsenFinanceRead()
     };\n`+marker)});});
   await page.addInitScript(s=>{if(!localStorage.getItem('podkopka-v1'))localStorage.setItem('podkopka-v1',JSON.stringify(s))},seed);
   await page.goto('/index.html');await page.waitForFunction(()=>window.auditLimit);
@@ -57,4 +57,16 @@ test('future temporary limit must not hide an unavoidable bill before its start'
   ]});
   const r=await page.evaluate(()=>{const f=auditLimit.forecast();return {ordinary:f.ordinary,temp:f.temp,gap:f.gapDate,first:f.firstNeed,at:f.walk.at['2026-12-31'],hard:f.hard?.deficit,hardDay:f.hard?.date,rec:f.rec}});
   expect(r).toEqual({ordinary:0,temp:null,gap:T,first:100,at:-100,hard:100,hardDay:T,rec:null});
+});
+
+test('tomorrow keeps the income cycle and payday waiting semantics',async({page})=>{
+  await open(page,{dayLimit:800,accounts:acct(30000),incomes:[{id:'salary',name:'Зарплата',amt:50000,day:1,scheduled:next,sourceYM:'2027-01',acc:'main'}]});
+  expect(await page.evaluate(()=>auditLimit.tomorrow())).toBeNull();
+  await page.clock.setFixedTime(new Date(next+'T12:00:00'));await page.reload();
+  await page.waitForFunction(()=>window.auditLimit);
+  expect(await page.evaluate(()=>auditLimit.read().pd.waitingToday)).toBe(true);
+});
+test('synthetic redistribution with a supplied perDay stays uncapped in simple mode',async({page})=>{
+  await open(page,{simple:true,dayLimit:800,accounts:acct(50000)});
+  expect(await page.evaluate(()=>auditLimit.probeTomorrow({val:2500,days:10,nextIn:'2027-01-10',waitingToday:false}))).toBeCloseTo(2500*10/9,6);
 });

@@ -7032,7 +7032,9 @@ function homeTomorrowBudget(pd){
   var daysLeft=pd.days-1;if(daysLeft<1)return null;
   var tsp=Math.max(0,cashPlanSpent(T,T)),freeRest=pd.val*pd.days-tsp;
   var available=Math.min(bal,freeRest/daysLeft);
-  var manual=planInfo().src==='manual'?+S.dayLimit:0;
+  // A full-mode manual plan without scheduled income caps the next day's actual tile.
+  // The payout-cycle redistribution estimate keeps its own budget.
+  var manual=!S.simple&&!(S.incomes||[]).length&&planInfo().src==='manual'?+S.dayLimit:0;
   return Math.max(0,temp!==null?Math.min(available,temp):manual>0?Math.min(available,manual):available);
 }
 function vupsenFinanceRead(){

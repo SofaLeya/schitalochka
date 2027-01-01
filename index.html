@@ -3877,15 +3877,29 @@ function ruleUnpaidAt(r,ym,carried){
   if(ruleStops(r,a))rem=Math.min(rem,Math.max(0,Math.round(ruleLeft(a,accBal(a))*100)/100));
   return Math.max(0,Math.round((rem-carried.active)*100)/100);
 }
+function carryOriginPeriod(c){
+  var m=/(?:@|\|)(\d{4}-\d\d)(?:#|$)/.exec(c.fromPayKey||'');
+  return m?m[1]:(c.from||'').slice(0,7);
+}
 function carryOriginRule(c){
   var candidates=(S.rules||[]).filter(function(r){return c.acc===r.acc&&(c.rule!=null?c.rule===r.id:c.note===r.name)});
   if(c.rule!=null)return candidates.length===1?candidates[0]:null;
-  var m=/(?:@|\|)(\d{4}-\d\d)(?:#|$)/.exec(c.fromPayKey||''),ym=m?m[1]:(c.from||'').slice(0,7);
+  var ym=carryOriginPeriod(c);
   if(ym)candidates=candidates.filter(function(r){
     var keys=new Set(payoutIncomes(r.day,ym,null).map(payKey));keys.add(rulePayKey(r.day,ym));
     return carryOriginForRule(c,r,ym,keys);
   });
   return candidates.length===1?candidates[0]:null;
+}
+/* A carry restored/rebound after its source was paid must not allocate the
+   already satisfied source obligation. Keep its record for explicit review. */
+function carrySourceRoom(c){
+  var r=carryOriginRule(c),ym=carryOriginPeriod(c);
+  if(!r||!/^\d{4}-\d\d$/.test(ym))return null;
+  var rows=payoutIncomes(r.day,ym,null),keys=new Set(rows.map(payKey));keys.add(rulePayKey(r.day,ym));
+  if(!carryOriginForRule(c,r,ym,keys))return null;
+  var settled=ruleCarryAmounts(r,ym,rows).settled;
+  return {key:JSON.stringify([r.id,ym]),room:Math.max(0,Math.round(((+r.amt||0)-rulePaidAmt(r,ym)-settled)*100))};
 }
 function carryStops(c){
   var a=accById(c.acc);return a&&(a.type==='debt'||ruleStops(carryOriginRule(c)||{},a));
@@ -3893,15 +3907,22 @@ function carryStops(c){
 /* At the target, older carried obligations have priority over new capped
    rule rows. Preserve the full stored carry until its actual payment. */
 function capCarryRows(rows,rules,extraDebit){
-  var room=Object.create(null);
+  var room=Object.create(null),origins=new Map();
   return rows.map(function(c){
-    if(!carryStops(c))return c;
-    if(room[c.acc]==null){
-      var a=accById(c.acc),uncapped=(rules||[]).filter(function(r){return !r.done&&!r.savedSkip&&r.acc===a.id&&!ruleStops(r,a)}).reduce(function(n,r){return n+(+r.amt||0)},0);
-      room[c.acc]=Math.max(0,Math.round((ruleLeft(a,accBal(a))-uncapped-(extraDebit&&extraDebit[c.acc]||0))*100));
+    var cents=Math.max(0,Math.round((+c.amt||0)*100)),source=carrySourceRoom(c);
+    if(source){
+      if(!origins.has(source.key))origins.set(source.key,source.room);
+      cents=Math.min(cents,origins.get(source.key));
     }
-    var cents=Math.min(room[c.acc],Math.max(0,Math.round((+c.amt||0)*100)));
-    room[c.acc]-=cents;return Object.assign({},c,{amt:cents/100});
+    if(carryStops(c)){
+      if(room[c.acc]==null){
+        var a=accById(c.acc),uncapped=(rules||[]).filter(function(r){return !r.done&&!r.savedSkip&&r.acc===a.id&&!ruleStops(r,a)}).reduce(function(n,r){return n+(+r.amt||0)},0);
+        room[c.acc]=Math.max(0,Math.round((ruleLeft(a,accBal(a))-uncapped-(extraDebit&&extraDebit[c.acc]||0))*100));
+      }
+      cents=Math.min(room[c.acc],cents);room[c.acc]-=cents;
+    }
+    if(source)origins.set(source.key,origins.get(source.key)-cents);
+    return Object.assign({},c,{amt:cents/100});
   }).filter(function(c){return c.amt>0});
 }
 /* Sharing one account's remaining goal across proposed rows is not a transfer.
@@ -4409,6 +4430,17 @@ function pendingPayouts(){
       row.rules=row.rules.concat(r.items);row.sum+=add;
     }else out.push({day:r.day,ym:r.ym,date:r.date,occ:r.key,from:r.account,received:r.gross/100,rules:r.items,sum:add});
   });
+  // A reserved carry can be the sole obligation on its actual target
+  // receipt (including the other payment on the very same day).
+  (S.carry||[]).forEach(function(c){
+    var t=resolveCarryTarget(c);if(!t||t.kind!=='income'||!capCarryRows([c],[]).length)return;
+    if(out.some(function(p){return p.occ===t.key||!p.occ&&p.ym===t.ym&&p.day===t.day}))return;
+    if((S.skips||[]).indexOf('pot:'+t.key)>=0||markSkipped('i',t.row.id,t.ym))return;
+    var got=incomeReceived(t.row,t.ym).filter(function(e){return e.date<=T&&(!e.demo||S.demo)&&isLiveId(accOf(e))});
+    if(!got.length)return;
+    var by={};got.forEach(function(e){var id=accOf(e);by[id]=(by[id]||0)+(+e.amt||0)});
+    out.push({day:t.day,ym:t.ym,date:t.date>T?T:t.date,occ:t.key,from:Object.keys(by).sort(function(a,b){return by[b]-by[a]})[0],received:got.reduce(function(n,e){return n+(+e.amt||0)},0),rules:[],sum:0});
+  });
   return out.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
 }
 
@@ -4753,11 +4785,16 @@ window.poReplanAllSave=function(){
 };
 function poCarryGuard(){
   if(!sh||!sh.day)return true;
-  var rows=[].slice.call(document.querySelectorAll('.po_in:not([data-done])')).filter(function(e){return !poSkipped(e)}),capped=new Set();
+  var rows=[].slice.call(document.querySelectorAll('.po_in:not([data-done])')).filter(function(e){return !poSkipped(e)}),capped=new Set(),origins=new Map();
   for(var i=0;i<rows.length;i++){
     var e=rows[i],v=Math.max(0,poAmount(e)),c=(S.carry||[]).find(function(c){return c.id===e.dataset.carry});
     if(c){
       if(v>(+c.amt||0)+0.005){toast('Сумма больше перенесённого остатка. Измени перенос отдельно.',true);return false}
+      var source=carrySourceRoom(c);
+      if(source){
+        var n=(origins.get(source.key)||0)+Math.round(v*100);origins.set(source.key,n);
+        if(n>source.room){toast('Этот перенесённый взнос уже покрыт. Проверь перенос.',true);return false}
+      }
       if(carryStops(c))capped.add(c.acc);
     }
     var r=S.rules.find(function(r){return r.id===e.dataset.rule});
@@ -4786,17 +4823,17 @@ function poTickCommit(ck){
       cls:'',from:sh.from||defAcc(),to:inp.dataset.acc,payKey:sh.occKey||sh.prefKey};
     if(inp.dataset.rule)tr.rule=inp.dataset.rule;
     if(inp.dataset.allsaveRest)tr.allSaveRest=1;
-    var c=(S.carry||[]).find(function(c){return c.id===inp.dataset.carry});
+    var c=(S.carry||[]).find(function(c){return c.id===inp.dataset.carry}),remain=null;
     if(c){
       tr.carryRestore=Object.assign({},c,{amt:v});
-      var remain=applyCarryPayment(c.id,v);
+      remain=applyCarryPayment(c.id,v);
       delete inp.dataset.carry;
       inp.dataset.paidCarry=c.id;
       inp.dataset.base=0;
-      if(remain){var extra={};extra[remain.acc]=v;capCarryRows([remain],[],extra).forEach(function(c){row.insertAdjacentHTML('afterend',poCarryRow(c))})}
     }
     if(inp.dataset.poSkipSaved){if(S.ruleZero)S.ruleZero[inp.dataset.poSkipSaved]=null;delete inp.dataset.poSkipSaved}
     S.entries.push(tr);
+    if(remain)capCarryRows([remain],[]).forEach(function(c){row.insertAdjacentHTML('afterend',poCarryRow(c))});
     inp.dataset.done=tr.id;inp.readOnly=true;row.classList.add('po-done');
     save();render();toast('Отложено '+money(v));
   }else{
@@ -11144,7 +11181,7 @@ function rulesCard(part){
   var doneCard=doneRows?fcard('donePayouts','✅ '+doneTitle,null,doneTotal,doneRows):'';
   if(part==='pend'||part==='configured'){
     var pending=pend.length?(part==='configured'?'<details class="card fold pot-configured-pending"><summary><span class="pending-title">Пора разложить · '+pend.length+'</span><button type="button" class="btn sm pending-action" data-a="applyPending"'+(pend.length>1?' aria-label="Выбрать выплату для раскладки"':'')+'>'+(pend.length===1?'Разложить':'Выбрать')+'</button></summary>':'<div class="card"><h2>Разложить сейчас</h2>')+pend.map(function(p){
-      var crs=(S.carry||[]).reduce(function(a,c){return a+(accById(c.acc)?c.amt:0)},0);
+      var crs=capCarryRows(carryForPayout(p.day,p.ym,p.date,p.occ||null),p.rules).reduce(function(a,c){return a+c.amt},0);
       return '<div class="row" style="padding-block:6px"><div class="grow"><div class="t">Выплата '+dlabel(p.date)+'</div><div class="s">'+p.rules.length+' '+plw(p.rules.length,'копилка','копилки','копилок')+' · '+money(p.sum)+(crs>0?' · ↪ + '+money(crs)+' с прошлой':'')+(function(){var x=p.rules.reduce(function(a,r){return a+(bigAcc(r)?0:r.amt)},0);return x&&x!==p.sum?'<br>из них на отдельные счета '+money(x):''})()+'</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm" data-a="applyP" data-id="'+p.day+'" data-k="'+p.ym+'"'+(p.occ?' data-occ="'+esc(p.occ)+'"':'')+'>Разложить</button><button class="fine" data-a="skipP" data-id="'+p.day+'" data-k="'+p.ym+'"'+(p.occ?' data-occ="'+esc(p.occ)+'"':'')+(p.hasLegacy?' data-legacy="1"':'')+' style="text-decoration:underline;background:none;border:0;cursor:pointer">пропустить</button></div></div>'}).join('')+(part==='configured'?'</details>':'</div>'):'';
     if(part==='pend')return pending+doneCard;
     return {pending:pending,history:doneRows?'<details class="card fold pot-configured-history"><summary>Уже разложено · '+donePo.length+'<span class="fine"> · '+doneTotal+'</span></summary>'+doneRows+'</details>':''};

@@ -1211,10 +1211,26 @@ test('гибкая раскладка: пришло меньше - суммы п
   await page.click('[data-a=editP]');
   await expect(page.locator('.po_in[data-rule=r2]')).toHaveValue('100');
   await page.locator('.po_in[data-rule=r2] + .po_ck').uncheck();
+  // Same origin may spend its deferred remainder now, but not exceed 500.
+  const carryKey = st.carry[0].toPayKey;
+  await page.fill('.po_in[data-rule=r2]', '600');
+  await page.locator('.po_in[data-rule=r2] + .po_ck').click();
+  await expect(page.locator('.po_in[data-rule=r2] + .po_ck')).not.toBeChecked();
+  expect((await stored(page)).carry).toEqual([expect.objectContaining({ acc: 'k2', amt: 400, toPayKey: carryKey })]);
+  expect((await stored(page)).entries.filter(e => e.type === 't' && e.to === 'k2')).toEqual([]);
   await page.fill('.po_in[data-rule=r2]', '300');
   await page.locator('.po_in[data-rule=r2] + .po_ck').check();
   const k2 = (await stored(page)).entries.filter(e => e.type === 't' && e.to === 'k2');
   expect(k2.map(e => e.amt)).toEqual([300]);
+  expect((await stored(page)).carry).toEqual([expect.objectContaining({ acc: 'k2', amt: 200, toPayKey: carryKey })]);
+  // The footer commit uses the same adjustment path: actual350 + carry150.
+  await page.locator('.po_in[data-rule=r2] + .po_ck').uncheck();
+  await page.fill('.po_in[data-rule=r2]', '350');
+  await page.locator('[data-a=poDo]').click();
+  await expect(page.locator('#ov .sheet')).toBeHidden();
+  const edited=await stored(page);
+  expect(edited.entries.filter(e=>e.type==='t'&&e.to==='k2').map(e=>e.amt)).toEqual([350]);
+  expect(edited.carry).toEqual([expect.objectContaining({ acc:'k2', amt:150, toPayKey:carryKey })]);
   expect(errs).toEqual([]);
 });
 

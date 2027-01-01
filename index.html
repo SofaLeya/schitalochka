@@ -4783,6 +4783,41 @@ window.poReplanAllSave=function(){
   if(redistributing.length&&poTotals().sum+poSkipReserve()>poTotals().inc+0.005&&(document.getElementById('po_short')||{}).value!=='free')return poFill('fit');
   poUpd();
 };
+/* Editing the original contribution may pay part of its own deferred
+   amount now. Only that exact origin's live carry can be reduced; other
+   receipts on the same day and already settled carries are never reused. */
+function poOriginEditCarries(r){
+  if(!sh||!sh.edit||!r)return [];
+  var key=sh.occKey||sh.prefKey,keys=new Set(payoutIncomes(r.day,sh.ym,null).map(payKey)),seen=new Set();
+  keys.add(rulePayKey(r.day,sh.ym));
+  if(!key||!keys.has(key))return [];
+  return (S.carry||[]).filter(function(c){
+    if(c.fromPayKey!==key||!carryOriginForRule(c,r,sh.ym,keys)||!(+c.amt>0)||c.id!=null&&seen.has(c.id))return false;
+    if(c.toPayKey===key||c.toPayKey&&!carryTargetDate(Object.assign({},c)))return false;
+    if(c.id!=null)seen.add(c.id);return true;
+  });
+}
+function poRuleEditRoom(r,carried){
+  var own=poOriginEditCarries(r).reduce(function(n,c){return n+(+c.amt||0)},0);
+  return ruleUnpaidAt(r,sh.ym,{active:Math.max(0,carried.active-own),settled:carried.settled});
+}
+function poReduceEditedCarry(r,v){
+  if(!r)return 0;
+  var own=poOriginEditCarries(r);if(!own.length)return 0;
+  var carried=ruleCarryAmounts(r,sh.ym),left=Math.max(0,Math.round((v-ruleUnpaidAt(r,sh.ym,carried))*100)),used=0;
+  own.forEach(function(c){
+    if(!left)return;
+    var amt=Math.round((+c.amt||0)*100),take=Math.min(left,amt);
+    if(!take)return;
+    var rest=(amt-take)/100;
+    S.carry=(S.carry||[]).filter(function(x){
+      if(x!==c&&(c.id==null||x.id!==c.id))return true;
+      if(rest>0){x.amt=rest;return true}return false;
+    });
+    left-=take;used+=take;
+  });
+  return used/100;
+}
 function poCarryGuard(){
   if(!sh||!sh.day)return true;
   var rows=[].slice.call(document.querySelectorAll('.po_in:not([data-done])')).filter(function(e){return !poSkipped(e)}),capped=new Set(),origins=new Map();
@@ -4800,7 +4835,7 @@ function poCarryGuard(){
     var r=S.rules.find(function(r){return r.id===e.dataset.rule});
     if(r){
       var carried=ruleCarryAmounts(r,sh.ym);
-      if((carried.active>0||carried.settled>0)&&v>ruleUnpaidAt(r,sh.ym,carried)+0.005){toast('Этот взнос уже перенесён или выполнен. Сначала измени перенос.',true);return false}
+      if((carried.active>0||carried.settled>0)&&v>poRuleEditRoom(r,carried)+0.005){toast('Этот взнос уже перенесён или выполнен. Сначала измени перенос.',true);return false}
     }
   }
   for(var acc of capped){
@@ -4832,10 +4867,11 @@ function poTickCommit(ck){
       inp.dataset.base=0;
     }
     if(inp.dataset.poSkipSaved){if(S.ruleZero)S.ruleZero[inp.dataset.poSkipSaved]=null;delete inp.dataset.poSkipSaved}
+    var reduced=poReduceEditedCarry(rr,v);
     S.entries.push(tr);
     if(remain)capCarryRows([remain],[]).forEach(function(c){row.insertAdjacentHTML('afterend',poCarryRow(c))});
     inp.dataset.done=tr.id;inp.readOnly=true;row.classList.add('po-done');
-    save();render();toast('Отложено '+money(v));
+    save();render();toast('Отложено '+money(v)+(reduced?' · перенос уменьшен на '+money(reduced):''));
   }else{
     var did=inp.dataset.done,en=S.entries.find(function(e){return e.id===did});
     S.entries=S.entries.filter(function(e){return e.id!==did});
@@ -14875,7 +14911,7 @@ function poDoCommit(){
   if(!(sh&&document.getElementById('po_short')&&document.getElementById('po_carry_to')))return false;
   var pd0=sh.day,pym=sh.ym,pdate=sh.date,poShort=document.getElementById('po_short').value;
   if(!poCarryGuard())return false;
-  var cnt=0,skipCnt=0,nc=[],fromKey=sh.occKey||sh.prefKey,toSel=document.getElementById('po_carry_to');
+  var cnt=0,skipCnt=0,nc=[],reduced=0,fromKey=sh.occKey||sh.prefKey,toSel=document.getElementById('po_carry_to');
   var toKey=toSel.value,toDate=toSel.selectedOptions[0]&&toSel.selectedOptions[0].dataset.date||'';
   var poModeVal=shortfallModeChoice({shortfallPolicy:poShort},toDate||(sh.carryTo&&sh.carryTo.date));
   var carryOn=!sh.edit&&poModeVal==='carry'&&shortfallCreatesCarry(poShort);
@@ -14905,6 +14941,7 @@ function poDoCommit(){
       if(e.dataset.rule)tr.rule=e.dataset.rule;
       if(e.dataset.allsaveRest)tr.allSaveRest=1;
       if(carry)tr.carryRestore=Object.assign({},carry,{amt:v});
+      reduced+=poReduceEditedCarry(rr,v);
       S.entries.push(tr);cnt++;
     }else if(e.dataset.rule)S.ruleZero[e.dataset.rule+'|'+pym]=1;
     if(carry){
@@ -14930,7 +14967,7 @@ function poDoCommit(){
     setPayoutPref(occPrefKey(prefKey),modePatch);
   }
   if(!save()){render();return true}
-  closeSheet();render();toast('Разложено: '+cnt+' '+plw(cnt,'копилка','копилки','копилок')+(skipCnt?' · пропущено '+skipCnt:'')+(nc.length?' · докинуть потом '+money(nc.reduce(function(a,c){return a+c.amt},0)):''));
+  closeSheet();render();toast('Разложено: '+cnt+' '+plw(cnt,'копилка','копилки','копилок')+(skipCnt?' · пропущено '+skipCnt:'')+(nc.length?' · докинуть потом '+money(nc.reduce(function(a,c){return a+c.amt},0)):'')+(reduced?' · перенос уменьшен на '+money(reduced):''));
   return true;
 }
 function poDoClick(){

@@ -9733,10 +9733,26 @@ function g2HowSheet(){
    '</div><button type="button" class="btn" data-a="close">Понятно</button>');
 }
 
-function splitBub(){ // пока ждёшь возврат, монстрик напоминает о нём вместо своей фразы
-  var L=S.entries.filter(function(x){return x.type==='e'&&x.split>0&&!x.splitDone&&!x.demo}).sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0});
-  if(!L.length)return '';var x=L[0],c=CMAP[x.cat]||CMAP.other,tot=L.reduce(function(a,y){return a+y.split},0);
-  return '<div class="bub"><b>Жду возврат '+money(x.split)+'</b><div class="fine" style="margin-top:2px">'+esc(x.note||c.name)+' · '+dlabel(x.date)+' · трата '+money(x.amt)+(L.length>1?'<br>И ещё '+(L.length-1)+' на '+money(tot-x.split):'')+'</div><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn sm" data-a="splitDone" data-id="'+x.id+'">Пришло</button><button class="fine" data-a="splitDrop" data-id="'+x.id+'" style="text-decoration:underline">не ждать</button></div></div>'}
+function pendingSplits(){
+  var owners=S.entries.filter(function(x){return x.type==='e'&&x.date<=T&&x.split>0&&!x.splitDone&&!x.demo&&!x.skip&&!x.nobal});
+  if(!owners.length)return [];
+  var LK=refLinks(),groups=new Map(),rows=[];
+  owners.forEach(function(x){
+    var grouped=x.grp&&LK.gp[x.id]!=null, row=grouped&&groups.get(x.grp);
+    if(!row){row={x:x,owners:[],pending:0,gross:x.amt};rows.push(row);
+      if(grouped){groups.set(x.grp,row);row.gross=0}
+      else row.pending=backOf(x,LK).pend;
+    }
+    row.owners.push(x)
+  });
+  if(groups.size)S.entries.forEach(function(e){var r=groups.get(e.grp);if(r&&LK.gp[e.id]!=null){r.pending+=backOf(e,LK).pend;r.gross+=e.amt}});
+  rows.forEach(function(r){r.pending=Math.round(r.pending*100)/100});
+  return rows.filter(function(r){return r.pending>0&&!r.owners.some(archivedEntry)}).sort(function(a,b){return a.x.date.localeCompare(b.x.date)})
+}
+function splitBub(){
+  var L=pendingSplits();if(!L.length)return '';
+  var row=L[0],x=row.x,c=CMAP[x.cat]||CMAP.other,rest=L.slice(1).reduce(function(a,r){return a+r.pending},0);
+  return '<div class="bub"><b>Жду возврат '+money(row.pending)+'</b><div class="fine" style="margin-top:2px">'+esc(x.note||c.name)+' · '+dlabel(x.date)+' · трата '+money(row.gross)+(L.length>1?'<br>И ещё '+(L.length-1)+' на '+money(rest):'')+'</div><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn sm" data-a="splitDone" data-id="'+x.id+'">Пришло</button><button class="fine" data-a="splitDrop" data-id="'+x.id+'" style="text-decoration:underline">не ждать</button></div></div>'}
 /* лимиты: S.catLim - постоянные, S.catLimM[ym] - правки только на месяц (0 = без лимита в этом месяце) */
 function catLimits(ym){var b=Object.assign({},S.catLim||{});if(!ym)return b;var o=(S.catLimM||{})[ym]||{};Object.keys(o).forEach(function(k){if(+o[k]>0)b[k]=+o[k];else delete b[k]});return b}
 /* сколько ушло по категориям за месяц для лимитов: траты со свободных денег за вычетом возвратов, без отмеченных платежей */
@@ -14404,8 +14420,8 @@ function delEntryConfirmHtml(){
   return '<div class="note warn" style="gap:10px"><b>У этой покупки есть возвраты</b>'+
     '<span class="fine">Связанных возвратов: '+refs.length+' на '+money(refs.reduce(function(a,r){return a+r.amt},0))+'.</span>'+
     '<div class="f" style="gap:8px">'+
-      '<button type="button" class="btn danger" data-a="delEntryAll"><b>Удалить покупку и возвраты</b><span class="fine" style="display:block;font-weight:500;margin-top:4px">'+balLine(all)+'</span></button>'+
-      '<button type="button" class="btn ghost" data-a="delEntryKeepRef"><b>Удалить только покупку</b><span class="fine" style="display:block;margin-top:4px">Возвраты останутся отдельными операциями. '+balLine(only)+'</span></button>'+
+      (refs.some(archivedEntry)?'<span class="fine">Чтобы удалить возвраты, сначала верни счёт из архива.</span>':'<button type="button" class="btn danger" data-a="delEntryAll"><b>Удалить покупку и возвраты</b><span class="fine" style="display:block;font-weight:500;margin-top:4px">'+balLine(all)+'</span></button>')+
+      (refs.some(function(r){return !r.for&&archivedEntry(r)})?'<span class="fine">Чтобы отвязать старый возврат, сначала верни счёт из архива.</span>':'<button type="button" class="btn ghost" data-a="delEntryKeepRef"><b>Удалить только покупку</b><span class="fine" style="display:block;margin-top:4px">Возвраты останутся отдельными операциями. '+balLine(only)+'</span></button>')+
       '<button type="button" class="btn ghost" data-a="noDel">Отмена</button>'+
     '</div></div>';
 }
@@ -14414,10 +14430,14 @@ function delEntryUndo(id,alsoIds){
   var removed=[],kept=[];
   S.entries.forEach(function(e){if(kill[e.id])removed.push(e);else kept.push(e)});
   if(!removed.length)return;
+  var parent=removed.find(function(e){return e.id===id}), detach=parent&&parent.type==='e'?linkedRefundsOf(id).filter(function(r){return !kill[r.id]&&!r.for}):[];
+  if(removed.some(archivedEntry)||detach.some(archivedEntry)){toast('Для изменения операции верни счёт из архива.');return}
+  // Preserve explicit links to a removed purchase. Freeze legacy implicit links so they cannot silently move to a namesake.
+  var previous=detach.map(function(r){var old=r.for;r.for=id;entryTouch(r);return {r:r,old:old}});
   var ix=S.entries.findIndex(function(e){return e.id===id});if(ix<0)ix=0;
   S.entries=kept;tombTouch(removed.map(function(e){return e.id}));save();render();
   var msg=alsoIds&&alsoIds.length?'Удалены покупка и возвраты':'Запись удалена';
-  toast(msg,false,function(){var at=Math.min(ix,S.entries.length);removed.forEach(function(e,i){entryTouch(e);S.entries.splice(at+i,0,e)});save();render();toast('Записи возвращены')});
+  toast(msg,false,function(){var at=Math.min(ix,S.entries.length);previous.forEach(function(p){if(p.r.for!==id)return;if(p.old===undefined)delete p.r.for;else p.r.for=p.old;entryTouch(p.r)});removed.forEach(function(e,i){entryTouch(e);S.entries.splice(at+i,0,e)});save();render();toast('Записи возвращены')});
 }
 function showErr(m){var e=document.getElementById('f_err');if(e){e.textContent=m;e.hidden=false;if(e.closest('.income-editor-body,.expense-body'))e.scrollIntoView({block:'nearest'})}}
 
@@ -15032,11 +15052,13 @@ document.addEventListener('click',function(ev){
   else if(a==='settings'){sh={confirm:false};settingsSheet()}
   else if(a==='settingsPage'){NAV.settingsPage=v;navPush('settings-page');sh={confirm:false};settingsSheet()}
   else if(a==='settingsBack')sheetBack();
-  else if(a==='splitDone'){var sx=S.entries.filter(function(e){return e.id===id})[0];if(sx){sh={sp:true,id:sx.id};
-    openSheet('<h3>Сколько вернули?</h3><p class="fine">'+esc(sx.note||(CMAP[sx.cat]||CMAP.other).name)+' · трата '+money(sx.amt)+', ждали '+money(sx.split)+'</p><div class="f"><label for="f_spgot">Пришло, '+sym()+'</label><input id="f_spgot" inputmode="decimal" value="'+String(sx.split).replace('.',',')+'"><span class="fine">Можно больше или меньше, чем ждали.</span></div><p class="fine" id="f_sperr" hidden></p><div class="btns"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="button" class="btn" data-a="splitSave">Записать</button></div>')}}
+  else if(a==='splitDone'){var sr=pendingSplits().find(function(r){return r.x.id===id});if(sr){var sx=sr.x;sh={sp:true,id:sx.id,pending:sr.pending};
+    openSheet('<h3>Сколько вернули?</h3><p class="fine">'+esc(sx.note||(CMAP[sx.cat]||CMAP.other).name)+' · трата '+money(sr.gross)+', осталось получить '+money(sr.pending)+'</p><div class="f"><label for="f_spgot">Пришло, '+sym()+'</label><input id="f_spgot" inputmode="decimal" value="'+String(sr.pending).replace('.',',')+'"><span class="fine">Можно больше или меньше, чем ждали.</span></div><p class="fine" id="f_sperr" hidden></p><div class="btns"><button type="button" class="btn ghost" data-a="close">Отмена</button><button type="button" class="btn" data-a="splitSave">Записать</button></div>')}}
   else if(a==='splitSave'){var sz=sh&&S.entries.filter(function(e){return e.id===sh.id})[0],gv=num(document.getElementById('f_spgot').value);
     if(!(gv>0)){var er=document.getElementById('f_sperr');er.textContent='Впиши сумму больше нуля.';er.hidden=false;return}
-    if(sz){gv=Math.round(gv*100)/100;var rid=uid();S.entries.push({id:rid,type:'i',amt:gv,cat:'refund',date:petDay(),note:'Возврат: '+(sz.note||(CMAP[sz.cat]||CMAP.other).name),acc:defAcc()});sz.splitDone=rid;save();closeSheet();render();toast('Возврат записан: '+money(gv))}}
+    var current=sz&&pendingSplits().find(function(r){return r.x.id===sz.id});
+    if(!current||current.pending!==sh.pending){closeSheet();render();toast('Остаток возврата изменился. Проверь сумму снова.');return}
+    if(sz){gv=Math.round(gv*100)/100;var rid=uid();S.entries.push({id:rid,type:'i',amt:gv,for:sz.id,cat:'refund',date:petDay(),note:'Возврат: '+(sz.note||(CMAP[sz.cat]||CMAP.other).name),acc:defAcc()});current.owners.forEach(function(e){e.splitDone=e===sz?rid:'no';entryTouch(e)});save();closeSheet();render();toast('Возврат записан: '+money(gv))}}
   else if(a==='updateSnapBack'){updateSnapStore('readonly').then(function(rows){var row=rows.find(function(x){return x.id===v});if(!row)throw Error();var obj=JSON.parse(row.raw);if(!isFullBackup(obj))throw Error();return applyBackup(obj)}).catch(function(){toast('Не удалось прочитать копию',true)})}
   else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(!y)return;snapTake('pre',true);try{var so=JSON.parse(sx.raw),keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;S=migrate(so);g2ProgressLift(keepProgress);restoreTouchAll();save();closeSheet();render();toast('Данные возвращены на '+dlabel(sx.d))}catch(e){toast('Не получилось',true)}})}
   else if(a==='ydIn'){ydLogin()}
@@ -15069,7 +15091,7 @@ document.addEventListener('click',function(ev){
   else if(a==='installWebUpdate')AppUpdate.installWeb();
   else if(a==='newsOk'){S.seenVer=APP_VER;save();render()}
   else if(a==='pcHint'){var hi=document.getElementById(id);if(hi){hi.value=v;planCalcOut()}}
-  else if(a==='splitDrop'){var sy=S.entries.filter(function(e){return e.id===id})[0];if(sy){sy.splitDone='no';save();render()}}
+  else if(a==='splitDrop'){var sy=pendingSplits().find(function(r){return r.x.id===id});if(sy){sy.owners.forEach(function(e){e.splitDone='no';entryTouch(e)});save();render()}}
   else if(a==='catLim'){if(!S.simple){if(!NAV.tab){NAV.tab=true;navPush('tab')}tab='plan';itab='budget';uiFold('clim',false);render();var ce=document.getElementById('clim');if(ce)ce.scrollIntoView({block:'start'})}else{sh={cl:true};catLimSheet()}}
   else if(a==='climEdit'){sh={clim:true,cat:v||''};climSheet()}
   else if(a==='climStep'){var ci=document.getElementById('cl_v');if(ci){var cv=num(ci.value);ci.value=Math.max(0,Math.round((isFinite(cv)?cv:0)+(+v)))||''}}

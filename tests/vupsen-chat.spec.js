@@ -208,7 +208,7 @@ test('покупка показывает полный срок прогноза
     ],
     incomes: [{ id: 'early', name: 'Зарплата А', amt: 2400, day: 5, scheduled: '2026-12-30', sourceYM: '2027-01', acc: 'b' }],
     entries: [{ id: 'receipt', type: 'i', cat: 'salary', amt: 1500, date: today, acc: 'b', iid: 'early', payYm: '2027-01' }],
-    recur: [{ id: 'rent', name: 'Аренда', amt: 3000, day: 26, cat: 'rent', acc: 'a' }]
+    recur: [{ id: 'rent', name: 'Аренда', amt: 3000, day: 26, cat: 'rent', acc: 'a' }, {id:'rent2',name:'Платёж',amt:1000,day:27,cat:'rent',acc:'a'}]
   };
   await open(page, profile(payout));
   await page.waitForFunction(() => (localStorage.getItem('podkopka-v1') || '').includes('planHistRestored'));
@@ -242,12 +242,18 @@ test('покупка показывает полный срок прогноза
   const gapBuy = await page.evaluate(() => window.__VP.ask('Могу купить кольцо за 6000?'));
   expect(gapBuy.reasons).toContain('forecast-gap');
   expect(gapBuy.dates.until).toBeTruthy();
-  expect(gapBuy.dates.gapDate).toBeTruthy();
+  expect(gapBuy.dates.gapDate).toBe('2026-12-26');
+  expect(gapBuy.amounts.firstNeed).toBe(500);
+  expect(gapBuy.amounts.need).toBe(1500);
+  expect(gapBuy.dates.minDate).toBe('2026-12-27');
+  expect(gapBuy.text).toContain('500 ₽ (26 декабря)');
+  expect(gapBuy.text).toContain('1 500 ₽ (27 декабря)');
   const gapUntil = await page.evaluate(d => window.__VP.dateLabel(d), gapBuy.dates.until);
   const gapDay = await page.evaluate(d => window.__VP.dateLabel(d), gapBuy.dates.gapDate);
   const gapCard = page.locator('#vupsen-chat .vc-msg.bot').last();
   await expect(gapCard).toContainText('До ' + gapUntil);
-  await expect(gapCard).toContainText('по прогнозу не хватит ' + await page.evaluate(n => window.__VP.money(n), gapBuy.amounts.need));
+  await expect(gapCard).toContainText('по прогнозу не хватит ' + await page.evaluate(n => window.__VP.money(n), gapBuy.amounts.firstNeed));
+  await expect(gapCard).toContainText('Максимальная нехватка 1 500 ₽ (27 декабря)');
   await expect(gapCard).toContainText(gapDay);
   await expect(gapCard).toContainText('Безопасный остаток ' + await page.evaluate(n => window.__VP.money(n), gapBuy.amounts.safe));
   await expect(gapCard).toContainText('Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');

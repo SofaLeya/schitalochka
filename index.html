@@ -2009,8 +2009,11 @@ var CUR={RUB:['₽','Российский рубль',1],USD:['$','Доллар 
 var CUR_FRAC={USD:1,EUR:1,GEL:1,BYN:1,AZN:1,TRY:1,PLN:1,GBP:1,CHF:1,ILS:1,AED:1,CNY:1,CAD:1,TJS:1,MDL:1,UAH:1,CZK:1};
 function baseCur(){return (typeof S!=='undefined'&&S&&CUR[S.cur])?S.cur:'RUB'}
 function sym(c){c=c||baseCur();return CUR[c]?CUR[c][0]:c}
+// Пара форматтеров для всех строк: те же ru-RU, округление и пробелы.
+var MON_FMT_INT=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
+var MON_FMT_FRAC=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
 function mon(n,c){c=c||baseCur();var a=Math.abs(n),fr=CUR_FRAC[c]&&a<10000&&Math.abs(a-Math.round(a))>=0.005;
-  var r=(fr?Math.round(a*100)/100:Math.round(a)).toLocaleString('ru-RU',fr?{minimumFractionDigits:2,maximumFractionDigits:2}:{maximumFractionDigits:0}).replace(/[\s ]/g,' ');
+  var r=(fr?MON_FMT_FRAC:MON_FMT_INT).format(fr?Math.round(a*100)/100:Math.round(a)).replace(/[\s ]/g,' ');
   return (n<0?'−':'')+r+' '+sym(c)}
 function money(n){return mon(n,baseCur())}
 function coinS(){var c=sym();return c.length===1?c:'¤'}
@@ -8692,13 +8695,14 @@ function viewHome(){
   if(S.simple)return viewHomeSimple();
   var PDm=petDay(),bal=balance(),ym=PDm.slice(0,7),me=actualMonthEntries(ym),exp=sum(me,'e'),dnum=parseInt(PDm.slice(8),10);
   var pd=perDay(),spentToday=Math.max(0,dayNet(T).v),todayLeft=homeTodayLeft(pd,spentToday),irr=S.irreg?irrSummary():null;
+  var lnet=lifeNet(me);
   var hero='<div class="card hero">'+homeHeroHead()+homeBalanceHelp()+homeBalanceRow(bal)+heroCards()+
    '<div class="stats">'+(irr?statTile('Хватит',irr.value,null,null,'main'):statTile('На сегодня',money(todayLeft),null,null,'main'))+
-   statTile('В среднем',money(lifeNet(me)/dnum))+
-   statTile('За месяц',money(lifeNet(me)))+'</div>'+homeBudgetDetails(pd,spentToday,todayLeft,{avg:lifeNet(me)/dnum,total:lifeNet(me),extra:Math.round(exp-sum(life(me),'e')),irrNote:irr&&irr.note})+'</div>';
+   statTile('В среднем',money(lnet/dnum))+
+   statTile('За месяц',money(lnet))+'</div>'+homeBudgetDetails(pd,spentToday,todayLeft,{avg:lnet/dnum,total:lnet,extra:Math.round(exp-sum(life(me),'e')),irrNote:irr&&irr.note})+'</div>';
   var demo=S.demo?'<div class="note info"><b>Это примеры</b><span class="fine">Записи и свободные деньги ниже показаны для знакомства. Когда захочешь, очисти их.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="clearDemo">Очистить примеры</button><button class="btn sm ghost" data-a="help">Как пользоваться</button></div></div>':'';
   var pend=pendingPayouts(),nudge=pend.length?'<div class="note info"><b>Разложить по плану</b><span>Выплат ждёт раскладки: '+pend.length+', всего '+money(pend.reduce(function(a,p){return a+p.sum},0))+' в копилки.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="planPendingOpen">Открыть</button></div></div>':'';
-  return demo+oneNote()+fcHero(hero)+monsterCard(me,lifeNet(me),dnum)+(S.nopet?progCard():'')+nudge+modeSwitch()+walletNavCard()+tplCard();
+  return demo+oneNote()+fcHero(hero)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+nudge+modeSwitch()+walletNavCard()+tplCard();
 }
 
 

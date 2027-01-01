@@ -31,3 +31,7 @@ test('actual paycheck schedule shows same goal/dependency allocations via potUpc
  const r=await open(page,{...base,incomes:[inc],rules:[first,after]},()=>{let rows=potUpcoming('2027-03-16',undefined,undefined,true).rows;return rows.slice(0,2).map(row=>[row.date,row.manualItems.map(x=>[x.acc,x.amt])])});
  expect(r).toEqual([['2027-01-20',[['a',1000]]],['2027-02-20',[['b',10000]]]]);
 });
+test('pending overdue capped rule fills goal before the next month, without a second charge',async({page})=>{
+ const r=await open(page,{...base,rules:[{...first,day:5}]},()=>cashGapForecast().walk.ledger.filter(x=>x.kind==='save').map(x=>[x.date,x.amt]));
+ expect(r).toEqual([['2027-01-15',1000]]);
+});

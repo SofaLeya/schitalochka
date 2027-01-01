@@ -7102,6 +7102,62 @@ function vupsenSpendRead(){
     hasDemo:S.entries.some(function(x){return !!x.demo})
   };
 }
+function vupsenCatNames(){
+  return CATS.filter(function(c){return c&&c.id&&c.name}).map(function(c){return {id:c.id,name:c.name}});
+}
+function vupsenCatsFxGap(list){
+  return (list||[]).some(function(x){
+    if(!x||x.skip)return false;
+    if(x.funding&&x.funding.some(function(p){return p&&p.fxUncertain}))return true;
+    var a=accById(accOf(x)),oc=x.oc||(a&&isFx(a)?accCur(a):'');
+    if(oc&&oc!==baseCur()&&(!(rateOf(oc)>0)||(x.oa>0||x.ca>0)&&!(x.amt>0)))return true;
+    return false;
+  });
+}
+function vupsenCatRows(map){
+  return Object.keys(map||{}).map(function(id){
+    var c=CMAP[id]||CMAP.other;
+    return {id:id,name:c.name,amt:map[id]};
+  }).filter(function(r){return r.amt>0.005}).sort(function(a,b){return b.amt-a.amt||a.name.localeCompare(b.name,'ru')});
+}
+function vupsenCatsSlice(ym,uptoDay){
+  return actualMonthEntries(ym).filter(function(x){return parseInt(x.date.slice(8),10)<=uptoDay});
+}
+function vupsenCatsRead(){
+  if(typeof loadCorrupt!=='undefined'&&loadCorrupt)return {ok:false,reason:'corrupt'};
+  if(!S)return {ok:false,reason:'no-data'};
+  var ym=T.slice(0,7),pym=nextYM(ym,-1),todayDay=parseInt(T.slice(8),10);
+  var prevDays=dim(+pym.slice(0,4),+pym.slice(5,7)-1),span=Math.min(todayDay,prevDays);
+  var me=actualMonthEntries(ym),pme=actualMonthEntries(pym);
+  var curCmp=vupsenCatsSlice(ym,span),prevCmp=vupsenCatsSlice(pym,span);
+  var LK=refLinks();
+  function pack(list,forYM){
+    var rows=vupsenCatRows(categoryAnalysis(list));
+    return {
+      rows:rows,fxGap:vupsenCatsFxGap(list),
+      unlinked:unlinkedRefundTotal(categoryAnalysisEntries(list),LK),
+      hasDemo:list.some(function(x){return x.demo}),
+      hasReal:list.some(function(x){return !x.demo&&x.type==='e'&&!x.skip}),
+      empty:!list.some(function(x){return x.type==='e'&&!x.skip}),
+      future:monthEntries(forYM).some(function(x){return !x.demo&&x.date>T})
+    };
+  }
+  var month=pack(me,ym),prev=pack(pme,pym),curSpan=pack(curCmp,ym),prevSpan=pack(prevCmp,pym);
+  var growth=vupsenCatRows(categoryAnalysis(curCmp)).map(function(r){
+    var before=(categoryAnalysis(prevCmp)[r.id]||0);
+    return {id:r.id,name:r.name,now:r.amt,prev:before,delta:r.amt-before};
+  }).concat(Object.keys(categoryAnalysis(prevCmp)).filter(function(id){return !(categoryAnalysis(curCmp)[id]>0.005)}).map(function(id){
+    var c=CMAP[id]||CMAP.other,before=categoryAnalysis(prevCmp)[id]||0;
+    return {id:id,name:c.name,now:0,prev:before,delta:-before};
+  })).filter(function(r){return r.delta>0.005}).sort(function(a,b){return b.delta-a.delta||a.name.localeCompare(b.name,'ru')});
+  return {
+    ok:true,today:T,ym:ym,prevYM:pym,cur:baseCur(),
+    monthFrom:ym+'-01',monthTo:T,prevFrom:pym+'-01',prevTo:pym+'-'+p2(prevDays),
+    span:span,spanCurFrom:ym+'-01',spanCurTo:ym+'-'+p2(span),spanPrevFrom:pym+'-01',spanPrevTo:pym+'-'+p2(span),
+    names:vupsenCatNames(),month:month,prev:prev,curSpan:curSpan,prevSpan:prevSpan,growth:growth,
+    fxGap:!!(month.fxGap||prev.fxGap||curSpan.fxGap||prevSpan.fxGap)
+  };
+}
 function vupsenAheadRead(){
   if(typeof loadCorrupt!=='undefined'&&loadCorrupt)return {ok:false,reason:'corrupt'};
   if(!S)return {ok:false,reason:'no-data'};
@@ -17793,7 +17849,7 @@ function vupsenChatBotHtml(ans){
 }
 function vupsenChatDrawLog(){
   var logEl=document.getElementById('vc-log');if(!logEl)return;
-  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?','Сколько я потратила вчера?','Когда следующая выплата?'];
+  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?','Сколько я потратила вчера?','Когда следующая выплата?','На что я больше всего потратила в этом месяце?'];
   var log=VU_CHAT.map(function(m){return m.role==='user'?'<div class="vc-msg me"><div class="vc-bub">'+esc(m.text)+'</div></div>':vupsenChatBotHtml(m.ans)}).join('');
   logEl.innerHTML=VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+(VU_CHAT_PENDING?'<div class="vc-typing" role="status"><span aria-hidden="true"><i>✦</i><i>✧</i></span>'+esc(petName())+' колдует…</div>':'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>'):'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(96)+'</div><div><b>Привет!</b><p class="fine">Помогу разобраться с бюджетом.</p></div></div><p>Я могу объяснить твой дневной лимит, оценить покупку или ответить про копилки. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>';
   logEl.scrollTop=VU_CHAT.length?logEl.scrollHeight:0;
@@ -17844,7 +17900,7 @@ function vupsenChatClose(fromPop){
   if(window.visualViewport){visualViewport.removeEventListener('resize',vupsenChatFit);visualViewport.removeEventListener('scroll',vupsenChatFit)}
   if(!fromPop)return;
 }
-try{window.VupsenHost={read:vupsenFinanceRead,spend:vupsenSpendRead,ahead:vupsenAheadRead,piggies:vupsenPiggiesRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
+try{window.VupsenHost={read:vupsenFinanceRead,spend:vupsenSpendRead,ahead:vupsenAheadRead,cats:vupsenCatsRead,catNames:vupsenCatNames,piggies:vupsenPiggiesRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
 })();
 /* Новая версия на сайте: проверка и установка доступны в настройках. */
 window.__schOk=true;

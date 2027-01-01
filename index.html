@@ -8506,7 +8506,7 @@ function nameAsk(){if(S.demo||S.unameAsked||uName()||!(S.onb||S.setup)||realCoun
   var hr=new Date().getHours();if(hr<7)return '';if(S.onbAt&&petDay()<iso(addDays(parse(S.onbAt),2)))return '';
   return '<div class="bub"><b>Кстати, а как тебя зовут?</b><div class="fine" style="margin-top:2px">Буду иногда звать по имени.</div><div style="display:flex;gap:8px;margin-top:8px;align-items:center"><input id="un_in" maxlength="20" placeholder="Имя" aria-label="Твоё имя" style="flex:1;min-width:0"><button class="btn sm" data-a="unameOk" style="flex:none">Готово</button></div><button class="fine" data-a="unameNo" style="text-decoration:underline;margin-top:6px">Не скажу</button></div>'}
 function monsterCard(me,net,dnum){
-  if(S.nopet){var annual=yearTip(petDay());return annual?'<div class="year-outside">'+annual.html+'</div>':''}
+  if(S.nopet){var annual=yearOffer(petDay());return annual?'<div class="year-outside">'+annual.html+'</div>':''}
   var PD=petDay(),hr=new Date().getHours(),pinf=planInfo(),lim=pinf.v,td=S.entries.filter(function(x){return x.date===PD}),tdl=life(td),tn=Math.max(0,lifeNet(td)),mood,msg;
   /* Траты дня сравниваем с лимитом этой даты, среднее за месяц — с обычным планом. */
   var dl=dayLimitAt(PD),tempDay=homeTempLimitAt(PD)!==null,hasDayPlan=dl>0||tempDay,aboveDay=hasDayPlan&&tn>dl,slightDayOver=aboveDay&&dl>0&&tn-dl<=dl*.1+1e-7,avg=net/dnum;
@@ -8590,7 +8590,7 @@ function monsterCard(me,net,dnum){
   }
   if(!pp&&S.entries.some(function(x){return !x.demo})){var Yb=iso(addDays(parse(PD),-1));
     if(!dayNet(Yb).n&&(S.noSpend||[]).indexOf(Yb)<0&&S.entries.some(function(x){return !x.demo&&x.date<Yb}))nsBtn+='<button class="btn sm" style="align-self:flex-start" data-a="noSpendY">Вчера без трат: забрать ⭐</button>'}
-  var annual=yearTip(PD),sb=splitBub(),na=payday||sb?'':nameAsk(),tb=pp||sb||na?null:(annual||weekTip(PD,hr)||monTip(PD,td,hr));if(tb&&!payday)mood=tb.mood;
+  var annual=yearOffer(PD),sb=splitBub(),na=payday||sb?'':nameAsk(),tb=pp||sb||na?null:(annual||weekTip(PD,hr)||monTip(PD,td,hr));if(tb&&!payday)mood=tb.mood;
   /* Небольшой перерасход в самой дневной реплике — спокойная реакция; события и крупные превышения как прежде. */
   if(aboveDay&&hr>=7&&!(tb&&tb.kind==='year'&&!payday)&&(mood==='joy'||mood==='happy'||mood==='calm')){
     if(slightDayOver&&mood==='calm'&&!payday&&!tb&&!sb&&!na){if(!prd)mood='neutral'}
@@ -9334,9 +9334,15 @@ function yearForestClosedYears(){
   });
   return Array.from(years).sort(function(a,b){return a-b});
 }
-function yearTip(PD){var m=+PD.slice(5,7),d=+PD.slice(8,10);if(m!==1||d<1||d>10)return null;var y=+PD.slice(0,4)-1;if(yearForestClosedYears(S).indexOf(y)>=0)return null;
+// Карточке нужны только доступность и год; финансовая статистика — только при открытии леса.
+function yearOffer(PD){var m=+PD.slice(5,7),d=+PD.slice(8,10);if(m!==1||d<1||d>10)return null;var y=+PD.slice(0,4)-1;if(yearForestClosedYears(S).indexOf(y)>=0)return null;
+  var n=0,Y=String(y);for(var i=0;i<S.entries.length;i++){var x=S.entries[i];if(!x.demo&&x.date.slice(0,4)===Y&&++n>=30)
+    return {year:y,kind:'year',mood:'joy',html:'<div class="bub year-recap"><b>Твой '+y+' ✨</b><button type="button" class="year-open" data-a="yearOpen">Посмотреть итоги</button></div>'}}
+  return null;
+}
+function yearTip(PD){var offer=yearOffer(PD);if(!offer)return null;var y=offer.year;
   var LK=refLinks(y+'-12-31'),byM={},byD={},inPlan=0,saved=0,nsp=0,ns={};(S.noSpend||[]).forEach(function(x){if(x.slice(0,4)===String(y))ns[x]=1});
-  var ye=S.entries.filter(function(x){return !x.demo&&x.date.slice(0,4)===String(y)});if(ye.length<30)return null;
+  var ye=S.entries.filter(function(x){return !x.demo&&x.date.slice(0,4)===String(y)});
   // Непривязанные возвраты уменьшают траты всего выбранного периода, а не только своего дня.
   var tot=lifeNetL(ye,LK);
   ye.forEach(function(x){var mm=x.date.slice(5,7);(byD[x.date]=byD[x.date]||[]).push(x);(byM[mm]=byM[mm]||[]).push(x)});
@@ -9353,7 +9359,7 @@ function yearTip(PD){var m=+PD.slice(5,7),d=+PD.slice(8,10);if(m!==1||d<1||d>10)
   if(hadLim)stats.push({key:'in-plan',label:'В плане',value:inPlan+' '+plw(inPlan,'день','дня','дней')});
   stats.push({key:'no-spend',label:'Без трат на жизнь',value:nsp+' '+plw(nsp,'день','дня','дней')});
   if(best&&ms.length>1)stats.push({key:'best-month',label:'Самый экономный месяц',value:MN1[+best-1]});
-  return {year:y,coverage:coverage?'По записям: '+coverage:'По записям с начала года',stats:stats,kind:'year',mood:'joy',html:'<div class="bub year-recap"><b>Твой '+y+' ✨</b><button type="button" class="year-open" data-a="yearOpen">Посмотреть итоги</button></div>'}}
+  return Object.assign(offer,{coverage:coverage?'По записям: '+coverage:'По записям с начала года',stats:stats})}
 var yearPreviousFocus=null,yearPreviousOverflow='';
 function yearForestOpen(){
   var rec=yearTip(petDay()),box=document.getElementById('year-forest');if(!rec||!box||box.open)return;
@@ -15755,7 +15761,7 @@ document.addEventListener('click',function(ev){
   else if(a==='planManual'){var pv=num(document.getElementById('pl_v').value);if(pv>0){S.dayLimit=Math.round(pv);delete S.planCalc;S.planAsked=1;save();closeSheet();render();toast('План: '+money(S.dayLimit)+' в день')}}
   else if(a==='planClear'){delete S.dayLimit;delete S.planCalc;S.planAsked=1;save();closeSheet();render()}
   else if(a==='planKeep'){S.planAsked=1;S.dayLimit=+v;save();render();toast('План оставлен: '+money(+v)+' в день')}
-  else if(a==='yrOk'&&NAV.yearForest){var yr=yearTip(petDay());if(!yr||yr.year!==+v)return;yearForestClose(false);S.yrForestClosedYears=yearForestClosedYears(S,{yrForestClosedYears:[yr.year]});S.yrClosedSeen=yr.year;save();render()}
+  else if(a==='yrOk'&&NAV.yearForest){var yr=yearOffer(petDay());if(!yr||yr.year!==+v)return;yearForestClose(false);S.yrForestClosedYears=yearForestClosedYears(S,{yrForestClosedYears:[yr.year]});S.yrClosedSeen=yr.year;save();render()}
   else if(a==='wkOk'){S.wkSeen=v;save();render()}
   else if(a==='noSpend'){var pd0=petDay();S.noSpend=(S.noSpend||[]).filter(function(d){return d>=iso(addDays(parse(T),-400))});if(S.noSpend.indexOf(pd0)<0)S.noSpend.push(pd0);save();render();toast('Отмечено: день без трат')}
   else if(a==='noSpendY'){var yy=iso(addDays(parse(T),-1));S.noSpend=S.noSpend||[];if(S.noSpend.indexOf(yy)<0)S.noSpend.push(yy);save();render();toast('Вчера засчитано: день без трат')}

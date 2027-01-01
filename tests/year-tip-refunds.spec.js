@@ -66,12 +66,20 @@ test('annual report without a pet is optional, scrollable and returns to wallet'
   await page.clock.setFixedTime(new Date('2027-01-02T15:00:00+03:00'));
   await page.setViewportSize({width:390,height:844});
   await page.route(u=>!['localhost','127.0.0.1'].includes(u.hostname),r=>r.abort());
+  await page.route(/\/index\.html(?:\?.*)?$/,async route=>{
+    const response=await route.fetch(),html=await response.text();
+    const marker='})();\n/* Новая версия на сайте:';
+    if(!html.includes(marker))throw new Error('marker missing');
+    await route.fulfill({response,body:html.replace(marker,'window.__yearCalls=0;var originalYearTip=yearTip;yearTip=function(...args){window.__yearCalls++;return originalYearTip.apply(this,args)};\n'+marker)});
+  });
   await page.addInitScript(s=>{if(!localStorage.getItem('podkopka-v1'))localStorage.setItem('podkopka-v1',JSON.stringify(s))},state);
   await page.goto('/index.html');
   const dialog=page.locator('#year-forest');
   const entry=page.getByRole('button',{name:'Посмотреть итоги'});
   await expect(entry).toBeVisible(); await expect(dialog).toBeHidden();
+  expect(await page.evaluate(()=>window.__yearCalls)).toBe(0);
   await entry.click(); await expect(dialog).toBeVisible();
+  expect(await page.evaluate(()=>window.__yearCalls)).toBe(1);
   await expect(dialog.locator('.year-pet')).toHaveCount(0);
   await expect(dialog.locator('[data-stat="savings"] b')).toHaveText('0 ₽');
   const trail=dialog.locator('.year-trail');

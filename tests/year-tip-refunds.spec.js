@@ -62,7 +62,7 @@ test('annual recap: refunds across days/months, year boundary and net saving tra
 
 test('annual report without a pet is optional, scrollable and returns to wallet',async({page})=>{
   const entries=Array.from({length:30},(_,i)=>({id:'s'+i,type:'e',amt:100,date:'2026-12-'+String(i+1).padStart(2,'0'),cat:'other',acc:'m'}));
-  const state={v:1,setup:1,onb:1,simple:true,unameAsked:1,planAsked:1,nopet:true,g2L:1,cur:'RUB',dayLimit:500,planFrom:'2026-12-01',accounts:[{id:'m',type:'main',start:9000,name:'Карта'}],entries,incomes:[],recur:[],rules:[]};
+  const state={v:1,setup:1,onb:1,simple:true,unameAsked:1,planAsked:1,nopet:true,yrClosedSeen:2026,g2L:1,cur:'RUB',dayLimit:500,planFrom:'2026-12-01',accounts:[{id:'m',type:'main',start:9000,name:'Карта'}],entries,incomes:[],recur:[],rules:[]};
   await page.clock.setFixedTime(new Date('2027-01-02T15:00:00+03:00'));
   await page.setViewportSize({width:390,height:844});
   await page.route(u=>!['localhost','127.0.0.1'].includes(u.hostname),r=>r.abort());
@@ -80,5 +80,6 @@ test('annual report without a pet is optional, scrollable and returns to wallet'
   await expect(dialog.locator('.year-path-label')).toHaveText('3 / 3');
   await dialog.getByRole('button',{name:'В кошелёк'}).click();await expect(dialog).toBeHidden();
   await expect(entry).toBeVisible();
-  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrClosedSeen)).toBeUndefined();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrClosedSeen)).toBe(2026);
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrForestClosedYears)).toBeUndefined();
 });

@@ -2,13 +2,15 @@ const {test,expect}=require('@playwright/test');
 const main={id:'a',name:'Карта А',type:'main',start:10000};
 const expense=(id,amt,date,extra={})=>({id,type:'e',cat:'cafe',acc:'a',amt,date,note:'Ужин',...extra});
 const refund=(id,amt,extra={})=>({id,type:'i',cat:'refund',acc:'a',amt,date:'2026-12-15',note:'Возврат: Ужин',...extra});
-async function open(page,entries,accounts=[main]){
+async function open(page,entries,accounts=[main],holdRestore=false){
   await page.clock.setFixedTime(new Date('2026-12-15T12:00:00Z'));
   await page.route(u=>!['localhost','127.0.0.1'].includes(u.hostname),r=>r.abort());
   await page.route(/\/index\.html(?:\?.*)?$/,async route=>{
     const response=await route.fetch(),html=await response.text(),mark='})();\n/* Новая версия на сайте:';
     expect(html).toContain(mark);
-    const probe=`window.auditRefund={
+    const probe=`${holdRestore?"var heldPlanRestore=planHistRestore;planHistRestore=function(){return Promise.resolve()};":""}
+window.auditRefund={
+      restorePlan(){return heldPlanRestore()},
       edit(id){var x=S.entries.find(e=>e.id===id);sh={id,d:entryDraft(x)};entrySheet()},
       state(){const lk=refLinks();return {free:balance(),accounts:S.accounts.map(a=>accBalN(a)),rows:S.entries,linked:lk.linked,
         life:lifeNet(S.entries),net:Object.fromEntries(S.entries.filter(e=>e.type==='e').map(e=>[e.id,receivedNetOf(e,lk)]))}},
@@ -72,4 +74,17 @@ test('undo restores the original implicit refund link',async({page})=>{
   await page.getByRole('button',{name:'Отменить',exact:true}).click();
   const s=await state(page);expect(s.free).toBe(8800);expect(s.linked.ref).toBe('buy');
   expect(s.rows.find(e=>e.id==='ref').for).toBeUndefined();expect(s.net.buy).toBe(400);expect(s.net.earlier).toBe(800);
+});
+
+test('startup plan restoration cannot erase actionable Undo or overwrite its result',async({page})=>{
+  await open(page,[expense('earlier',800,'2026-12-11'),expense('buy',900,'2026-12-14'),refund('ref',500)],[main],true);
+  await deletePrompt(page,'buy');await act(page,'delEntryKeepRef').click();
+  const toast=page.locator('#toast');
+  await expect(toast).toContainText('Запись удалена');
+  await page.evaluate(()=>window.auditRefund.restorePlan());
+  await expect(toast).toContainText('Запись удалена');
+  await toast.getByRole('button',{name:'Отменить',exact:true}).click();
+  const s=await state(page);expect(s.free).toBe(8800);expect(s.linked.ref).toBe('buy');
+  await expect(toast).toContainText('Записи возвращены');
+  await expect(toast).toContainText('Восстановлен дневной план',{timeout:6000});
 });

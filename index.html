@@ -14606,7 +14606,12 @@ function savedMsg(r,isNew){
   if(!(allow>0))return head+'.';
   var left=allow-Math.max(0,dayNet(T).v);
   return head+'. '+(left>=0?'До плана на сегодня ещё '+money(left):'Сегодня на '+money(-left)+' больше плана, завтра можно полегче')}
-var toastEl=document.getElementById('toast'),toastTimer,toastGesture,toastMoved=false;
+var toastEl=document.getElementById('toast'),toastTimer,toastGesture,toastMoved=false,toastRestorePending='';
+/* A background backfill must not replace feedback from a foreground action (especially Undo). */
+function toastPlanRestore(m){
+  if(!toastEl.hidden){toastRestorePending=m;return}
+  toast(m);
+}
 function hideToast(){
   clearTimeout(toastTimer);
   toastEl.hidden=true;
@@ -14614,6 +14619,11 @@ function hideToast(){
   toastEl.style.removeProperty('--toast-x');
   toastGesture=null;
   toastMoved=false;
+  // Defer flush by one turn: a user action can immediately show its own result after hiding this toast.
+  if(toastRestorePending)setTimeout(function(){
+    if(!toastEl.hidden||!toastRestorePending)return;
+    var m=toastRestorePending;toastRestorePending='';toast(m)
+  },0);
 }
 function toast(m,bad,undo,reward){
   hideToast();
@@ -16747,7 +16757,7 @@ async function planHistRestore(){
       // saveLocal, не save(): иначе ydChanged→ydSync во время phrBusy
       try{saveLocal()}catch(e){}
       YD.phrNeedSync=true;
-      if(added>0){try{toast('Восстановлен дневной план за '+added+' '+plw(added,'день','дня','дней')+(approxN?' (≈ приблизительные)':''))}catch(e){}}
+      if(added>0){try{toastPlanRestore('Восстановлен дневной план за '+added+' '+plw(added,'день','дня','дней')+(approxN?' (≈ приблизительные)':''))}catch(e){}}
       try{render()}catch(e){}
     }else if(needLocal||cloudOk){try{saveLocal()}catch(e){}}
   }finally{

@@ -655,12 +655,15 @@
     var ahead=/что меня ждет|что ждет по деньгам|по деньгам/.test(q);
     var expectPay=hasStem(tokens,['ожида']);
     if(/средн/.test(q)||/осталось до/.test(q)&&!hasStem(tokens,['следующ']))return null;
+    var otherPeriod=/прошл|предыдущ|через неделю|за неделю|на неделю/.test(q);
+    var namedPay=/работодател|конкретн/.test(q);
     var intents=[];
     if(bills&&until)intents.push('bills-until');
     else if(payout&&(next||expectPay||ahead))intents.push('next-payout');
     if(bills&&month&&(left||howMuch))intents.push('month-left');
+    if((payout||bills||ahead)&&(otherPeriod||namedPay||intents.length>1))
+      return {intent:'need-clarify',clarify:'Уточни одно: следующая выплата, платежи до неё или сколько осталось оплатить в этом месяце.'};
     if(ahead&&!intents.length)return {intent:'overview'};
-    if(intents.length>1)return {intent:'need-clarify',clarify:'Уточни одно: следующая выплата, платежи до неё или сколько осталось оплатить в этом месяце.'};
     if(intents.length===1)return {intent:intents[0]};
     if((payout||bills)&&(howMuch||next||left||month||until))return {intent:'need-clarify',clarify:'Уточни: когда следующая выплата и сколько ожидается, какие платежи до неё или сколько осталось оплатить в этом месяце.'};
     return null;
@@ -681,11 +684,11 @@
       return 0.9;
     },
     run:function(query){
-      var facts=host&&host.ahead?host.ahead():null;
-      if(!facts||!facts.ok)return clarify('Сейчас нет данных о выплатах и платежах. Цифры не выдумываю.');
       var c=classifyAhead(query);
       if(!c)return clarify();
       if(c.intent==='need-clarify')return clarify(c.clarify);
+      var facts=host&&host.ahead?host.ahead():null;
+      if(!facts||!facts.ok)return clarify('Сейчас нет данных о выплатах и платежах. Цифры не выдумываю.');
       if(c.intent==='next-payout'||c.intent==='overview'){
         if(!facts.hasIncome)return aheadPack(c.intent,'График выплат не задан, поэтому дату и сумму следующей выплаты не называю.',{next:null},['no-income']);
         if(facts.fxGap&&(facts.inFx||!facts.next||facts.expected==null))return aheadPack(c.intent,(facts.next?'Следующая выплата '+dlabel(facts.next)+', но нет курса валюты.':'Нет курса валюты для ожидаемой выплаты.')+' Ожидаемую сумму не выдумываю.',{next:facts.next||null},['fx-gap']);
@@ -699,19 +702,23 @@
         if(c.intent==='next-payout')return aheadPack('next-payout',pay,{next:facts.next,expected:facts.expected,received:facts.received},facts.partial?['partial']:['expected']);
         var over=pay;
         if(facts.billFx||facts.freeSum==null)over+=' Платежи до неё из‑за курса не суммирую.';
-        else over+=' До неё со свободных денег '+money(facts.freeSum)+(facts.potSum>0.005?', из копилок '+money(facts.potSum):'')+'.';
-        return aheadPack('overview',over,{next:facts.next,expected:facts.expected,free:facts.freeSum,pot:facts.potSum},['overview']);
+        else{
+          over+=' До неё со свободных денег '+money(facts.freeSum)+(facts.potSum>0.005?', из копилок '+money(facts.potSum):'')+'.';
+          if(facts.topSum>0.005)over+=' Пополнения копилок '+money(facts.topSum)+'.';
+        }
+        return aheadPack('overview',over,{next:facts.next,expected:facts.expected,free:facts.freeSum,pot:facts.potSum,top:facts.topSum},['overview']);
       }
       if(c.intent==='bills-until'){
         if(!facts.next)return clarify('Нет даты следующей выплаты. Уточни месяц или сначала задай график выплат.');
         if(facts.billFx||facts.freeSum==null)return aheadPack('bills-until','До '+dlabel(facts.next)+' есть платежи, но нет курса валюты. Суммы не выдумываю.',{next:facts.next},['fx-gap']);
-        if(!(facts.free.length||facts.pots.length))return aheadPack('bills-until','До следующей выплаты '+dlabel(facts.next)+' неоплаченных обязательных платежей нет.',{next:facts.next,free:0,pot:0},['none']);
+        if(!(facts.free.length||facts.pots.length||(facts.tops&&facts.tops.length)))return aheadPack('bills-until','До следующей выплаты '+dlabel(facts.next)+' неоплаченных обязательных платежей нет.',{next:facts.next,free:0,pot:0,top:0},['none']);
         var t='До '+dlabel(facts.next)+' со свободных денег '+money(facts.freeSum);
         if(facts.free.length)t+=' ('+listNames(facts.free)+')';
         t+='. Из копилок '+money(facts.potSum);
         if(facts.pots.length)t+=' ('+listNames(facts.pots)+')';
         t+='.';
-        return aheadPack('bills-until',t,{next:facts.next,free:facts.freeSum,pot:facts.potSum},['until']);
+        if(facts.tops&&facts.tops.length)t+=' Пополнения копилок '+money(facts.topSum)+' ('+listNames(facts.tops)+').';
+        return aheadPack('bills-until',t,{next:facts.next,free:facts.freeSum,pot:facts.potSum,top:facts.topSum},['until']);
       }
       if(facts.monthFx||facts.monthFreeSum==null)return aheadPack('month-left','В этом месяце остались платежи, но нет курса валюты. Суммы не выдумываю.',{free:null},['fx-gap']);
       if(!(facts.monthFree.length||facts.monthPot.length))return aheadPack('month-left','В этом месяце неоплаченных обязательных платежей нет.',{free:0,pot:0},['none']);

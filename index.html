@@ -7109,15 +7109,11 @@ function vupsenAheadRead(){
   var pack=cashGapCollect(sourceForecastDays()),ev=pack.ev||[],fxGap=!!pack.fxGap;
   var next=null;
   if(!S.simple&&(S.incomes||[]).length){
-    if(lifePayoutLeft(T,ev)>0)next=T;
-    else next=nextLifePayoutDate(ev,T);
-    if(!next){var near=cashGapNearestIncome(ev);if(near)next=near.date}
-    if(!next){
-      ev.forEach(function(e){
-        if(e.kind!=='in'||e.date<T||offMain(e)||!e.fxGap)return;
-        if(!next||e.date<next)next=e.date;
-      });
-    }
+    ev.forEach(function(e){
+      if(e.kind!=='in'||e.date<T||offMain(e)||e.uncertain)return;
+      if(!(+e.amt>0)&&!e.fxGap)return;
+      if(!next||e.date<next)next=e.date;
+    });
   }
   var ins=[],expected=0,received=0,inFx=false,partial=false,allSave=true,uncertain=false;
   if(next){
@@ -7135,11 +7131,11 @@ function vupsenAheadRead(){
   }
   function billKind(e){
     if(!e||e.kind!=='out')return null;
-    if(e.rule||e.carry||e.pot)return 'piggy';
+    if(e.rule||e.carry||e.pot)return 'topup';
     if(offMain(e))return 'piggy-bill';
     return 'free';
   }
-  var until=next||mend,free=[],pots=[],freeSum=0,potSum=0,billFx=false;
+  var until=next||mend,free=[],pots=[],tops=[],freeSum=0,potSum=0,topSum=0,billFx=false;
   ev.forEach(function(e){
     if(e.kind!=='out')return;
     if(next?e.date>=next:e.date>mend)return;
@@ -7148,6 +7144,7 @@ function vupsenAheadRead(){
     if(e.fxGap||!Number.isFinite(+e.amt)){billFx=true;fxGap=true;return}
     var row={name:e.name||'Платёж',amt:+e.amt||0,date:e.date,kind:kind};
     if(kind==='free'){free.push(row);freeSum+=row.amt}
+    else if(kind==='topup'){tops.push(row);topSum+=row.amt}
     else{pots.push(row);potSum+=row.amt}
   });
   var monthFree=[],monthPot=[],monthFreeSum=0,monthPotSum=0,monthFx=false;
@@ -7162,7 +7159,7 @@ function vupsenAheadRead(){
     ok:true,today:T,simple:!!S.simple,fxGap:fxGap,inFx:inFx,billFx:billFx,monthFx:monthFx,
     next:next,expected:inFx?null:expected,received:received,partial:partial,allSave:!!(next&&ins.length&&allSave),
     uncertain:uncertain,ins:ins,until:until,
-    free:free,pots:pots,freeSum:billFx?null:freeSum,potSum:billFx?null:potSum,
+    free:free,pots:pots,tops:tops,freeSum:billFx?null:freeSum,potSum:billFx?null:potSum,topSum:billFx?null:topSum,
     monthFree:monthFree,monthPot:monthPot,monthFreeSum:monthFx?null:monthFreeSum,monthPotSum:monthFx?null:monthPotSum,
     hasIncome:!!(S.incomes||[]).length
   };

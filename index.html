@@ -4902,8 +4902,8 @@ function plannedItems(from,days){
       var d=itemDate('i',r,ym),period=r.sourceYM||ym,nat=incomeNativeExpected(r,period),exp=incomeBaseExpected(r,period),ic=incomeCur(r);
       if(d.slice(0,7)!==ym||d<from||d>end||incomeOccurrenceClosed(r,ym)||!(nat>0))return;
       var prefIn=resolvePayoutPref(+r.day,sourceRootId(r),payKey(r)),asIn=prefIn.mode==='all',arIn=prefIn.allRest||'rules';
-      if(!(exp>0)&&ic!==baseCur()&&recurRateMissing(ic)){out.push({date:d,kind:'in',name:r.name,amt:0,id:r.id,ym:period,payDay:+r.day,allSave:asIn,allSaveRest:arIn,cur:ic,native:nat,fxGap:1});return}
-      out.push({date:d,kind:'in',name:r.name,amt:Number.isFinite(exp)?exp:0,id:r.id,ym:period,payDay:+r.day,allSave:asIn,allSaveRest:arIn,cur:ic,native:nat,fxApprox:recurRateApprox(ic)});
+      if(!(exp>0)&&ic!==baseCur()&&recurRateMissing(ic)){out.push({date:d,kind:'in',name:r.name,amt:0,id:r.id,ym:period,payDay:+r.day,acc:r.acc||'',allSave:asIn,allSaveRest:arIn,cur:ic,native:nat,fxGap:1});return}
+      out.push({date:d,kind:'in',name:r.name,amt:Number.isFinite(exp)?exp:0,id:r.id,ym:period,payDay:+r.day,acc:r.acc||'',allSave:asIn,allSaveRest:arIn,cur:ic,native:nat,fxApprox:recurRateApprox(ic)});
     });
     if(S.planFrom)S.rules.forEach(function(r){
       if(!accById(r.acc)||ym<planFromYM()||ruleDone(r,ym)||ruleSkipped(r.day,ym)||!potRuleActive(r,T)||!ruleOn(r))return;
@@ -4932,7 +4932,7 @@ function plannedItems(from,days){
 function lifePayoutLeft(date,ev){
   var groups={},seen={};
   ev.forEach(function(e){
-    if(e.kind!=='in'||e.date!==date)return;
+    if(e.kind!=='in'||e.date!==date||offMain(e))return;
     var ym=e.ym||date.slice(0,7),pd=e.payDay!=null&&e.payDay!==''?+e.payDay:null;
     var k=ym+'|'+(pd==null?'_':pd);
     var g=groups[k]||(groups[k]={ym:ym,pd:pd,life:0,save:0});
@@ -4965,7 +4965,7 @@ function allSaveExtraDue(ev,beforeDate,excludePay,excludeYm){
   var save={},rules={},extra=0;
   ev.forEach(function(e){
     if(e.date>=beforeDate)return;
-    if(e.kind==='in'&&e.allSave){
+    if(e.kind==='in'&&e.allSave&&!offMain(e)){
       if(e.payDay!=null&&excludePay&&excludePay[+e.payDay]&&(!e.ym||!excludeYm||excludeYm[e.ym]))return;
       var k=(e.ym||'')+'|'+(e.payDay!=null?e.payDay:'_');save[k]=(save[k]||0)+(+e.amt||0);
     }else if(e.rule){
@@ -5052,7 +5052,7 @@ function fcIncList(nd){
   try{
     var ev=plannedItems(T,sourceForecastDays()),rows=[];
     ev.forEach(function(e){
-      if(e.kind!=='in'||e.date<=T||e.date>=nd)return;
+      if(e.kind!=='in'||e.date<=T||e.date>=nd||offMain(e))return;
       var lifeAmt=e.allSave?0:(+e.amt||0);
       rows.push({date:e.date,name:e.name||'Поступление',amt:+e.amt||0,life:lifeAmt,allSave:!!e.allSave});
     });
@@ -5421,6 +5421,7 @@ function cashUntil(ev,beforeDate,excludePay,excludeYm,opts){
   ev.forEach(function(e){
     if(inclTodayOut?e.date>beforeDate:e.date>=beforeDate)return;
     if(e.rule&&e.payDay!=null&&excludePay&&excludePay[+e.payDay]&&(!e.ym||!excludeYm||excludeYm[e.ym]))return;
+    if(e.kind==='in'&&offMain(e))return;
     if(e.fxGap)fxGap=1;
     if(e.kind==='out'&&(e.rule||!offMain(e))&&!waitingPayoutRule(e))due+=+e.amt||0;
     else if(e.kind==='in'&&(incOnToday?e.date>=T:e.date>T))inc+=+e.amt||0;
@@ -5470,18 +5471,19 @@ function cashGapPayoutFlags(r){
 }
 function cashGapCollect(days){
   days=days===undefined?60:days;
-  var end=iso(addDays(parse(T),days)),ev=plannedItems(T,days+1).filter(function(e){return e.date<=end}),fxGap=0,fxDates=[],seenIn=Object.create(null),uncertain=[];
+  var end=iso(addDays(parse(T),days)),ev=plannedItems(T,days+1).filter(function(e){return e.date<=end&&(e.kind!=='in'||!offMain(e))}),fxGap=0,fxDates=[],seenIn=Object.create(null),uncertain=[];
   ev.forEach(function(e){if(e.fxGap){fxGap=1;fxDates.push(e.date||'')}if(e.kind==='in')seenIn[e.id+'|'+(e.ym||'')+'|'+e.date]=1});
   var ymFrom=nextYM(T.slice(0,7),-1),ymTo=end.slice(0,7);
   for(var ym=ymFrom;ym<=ymTo;ym=nextYM(ym,1)){
     incomeRows(ym).forEach(function(r){
+      if(offMain(r))return;
       var d=itemDate('i',r,ym),period=r.sourceYM||ym,receipts=incomeReceived(r,period),left=cashGapIncomeLeft(r,period,d,receipts),flags=cashGapPayoutFlags(r);
       if(!Number.isFinite(left)){fxGap=1;fxDates.push(d||'');return}
       if(!(left>0)||d>end)return;
       var key=r.id+'|'+period+'|'+d;if(seenIn[key])return;
       if(d>=T&&!incomeOccurrenceClosed(r,ym))return;
       seenIn[key]=1;
-      var row={date:d,kind:'in',name:r.name,amt:left,id:r.id,ym:period,payDay:+r.day,partial:receipts.length>0,overdue:d<T,uncertain:d<T,finalKey:cashGapOccurrenceKey(r,period,d),receiptIds:receipts.filter(function(x){return !x.demo&&+x.amt>0}).map(function(x){return x.id}),allSave:flags.allSave,allSaveRest:flags.allSaveRest};
+      var row={date:d,kind:'in',name:r.name,amt:left,id:r.id,ym:period,payDay:+r.day,acc:r.acc||'',partial:receipts.length>0,overdue:d<T,uncertain:d<T,finalKey:cashGapOccurrenceKey(r,period,d),receiptIds:receipts.filter(function(x){return !x.demo&&+x.amt>0}).map(function(x){return x.id}),allSave:flags.allSave,allSaveRest:flags.allSaveRest};
       ev.push(row);
       if(row.uncertain)uncertain.push(row);
     });
@@ -6169,7 +6171,8 @@ function fullPlan(){
      сдвиг «платят раньше» не должен ни раздувать месяц получения, ни обнулять месяц периода. */
   var inc=0,fx=0,sv=0,from={},to={},fromN=0,ym=T.slice(0,7),allSaveDay={},fxGap=!!(recurFxNotes().miss||[]).length;
   incomeRowsForPeriod(ym).forEach(function(r){
-    var period=r.sourceYM||ym,d=+r.day,v=incomeFor(r,period);
+    var period=r.sourceYM||ym,d=+r.day,received=incomeReceived(r,period);
+    var v=received.length?received.reduce(function(sum,x){return sum+(isLiveId(accOf(x))?(+x.amt||0):0)},0):offMain(r)?0:incomeFor(r,period);
     inc+=v;
     if(resolvePayoutPref(d,sourceRootId(r),payKey(r)).mode==='all')allSaveDay[d]=(allSaveDay[d]||0)+v;
   });
@@ -6251,16 +6254,31 @@ function cycleDayPlan(){
   // Последняя полученная выплата, которая по расписанию оставляет деньги на жизнь.
   // Небольшие выплаты, полностью предназначенные для копилок, не начинают новый период.
   // Условные/неактивные правила (ruleOn/ruleCap) в резерв не входят — иначе свободная выплата не откроет цикл.
-  var rules=S.rules||[],start=null;
+  var rules=S.rules||[],start=null,cache=Object.create(null),byDate=Object.create(null);
   S.entries.forEach(function(x){
-    if(x.type!=='i'||!x.iid||x.skip||x.demo||x.date>T||!isLiveId(accOf(x)))return;
-    var rows=incomeRows(x.date.slice(0,7)),p=rows.find(function(r){return r.id===x.iid});if(!p)return;
-    var same=rows.filter(function(r){return itemDate('i',r,x.date.slice(0,7))===itemDate('i',p,x.date.slice(0,7))});
-    var gross=same.reduce(function(a,r){var b=incomeBaseExpected(r,x.date.slice(0,7));return a+(Number.isFinite(b)?b:0)},0);
-    var reserved=rules.filter(function(r){return +r.day===+p.day&&accById(r.acc)&&!isLiveId(r.acc)}).reduce(function(a,r){return a+(ruleCap(r)||0)},0);
-    // выплата дня помечена «вся в копилки» → весь gross в резерв, цикл не начинается
-    if(payAllSave(+p.day))reserved=Math.max(reserved,gross);
-    if(gross>reserved&&(!start||x.date>start))start=x.date;
+    if(x.type!=='i'||!x.iid||x.skip||x.demo||x.hist||x.nobal||x.date>T||!isLiveId(accOf(x)))return;
+    var ym=x.payYm||x.date.slice(0,7);
+    var rows=cache[ym]||(cache[ym]=incomeRowsForPeriod(ym));
+    // Exact occurrence wins; bare legacy ID may identify a shifted row via incomeReceived.
+    var p=rows.find(function(r){return r.id===x.iid&&incomeReceived(r,ym).indexOf(x)>=0})
+      ||rows.find(function(r){return incomeReceived(r,ym).indexOf(x)>=0});
+    // Legacy receipt without payYm: search the actual calendar month's exact occurrence.
+    if(!p&&!x.payYm)p=incomeRows(x.date.slice(0,7)).find(function(r){return r.id===x.iid});
+    if(!p)return;
+    var day=p.day,period=p.sourceYM||ym,key=payKey(p),bucket=byDate[x.date]||(byDate[x.date]={ins:[],outs:[],groups:Object.create(null)});
+    var pref=resolvePayoutPref(+day,sourceRootId(p),key),group=period+'|'+day;
+    bucket.ins.push({date:x.date,kind:'in',amt:+x.amt||0,ym:period,payDay:+day,allSave:pref.mode==='all'});
+    if(!bucket.groups[group]){
+      bucket.groups[group]=1;
+      rules.forEach(function(r){
+        if(+r.day!==+day||!accById(r.acc)||isLiveId(r.acc))return;
+        var amt=ruleCap(r)||0;if(amt>0)bucket.outs.push({date:x.date,kind:'out',rule:1,id:r.id,amt:amt,ym:period,payDay:+day});
+      });
+    }
+  });
+  Object.keys(byDate).forEach(function(date){
+    var bucket=byDate[date];
+    if(lifePayoutLeft(date,bucket.ins.concat(bucket.outs))>0&&(!start||date>start))start=date;
   });
   if(!start)return null;
   // Общий бюджет периода: текущий остаток + уже потраченные деньги на жизнь.

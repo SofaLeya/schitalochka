@@ -51,3 +51,10 @@ test('tomorrow respects the same manual cap as the next day',async({page})=>{
   await page.clock.setFixedTime(new Date(next+'T12:00:00'));await page.reload();
   await expect(page.getByRole('button',{name:/На сегодня/}).locator('b')).toHaveText(/100\s*₽/);
 });
+test('future temporary limit must not hide an unavoidable bill before its start',async({page})=>{
+  await open(page,{accounts:acct(300),dayLimit:0,dayLimitTemp:temp(100,next,end),recur:[
+    {id:'yearly',name:'Обязательный платёж',amt:400,day:31,cat:'other',acc:'main',repeat:{n:1,unit:'year',first:T}}
+  ]});
+  const r=await page.evaluate(()=>{const f=auditLimit.forecast();return {ordinary:f.ordinary,temp:f.temp,gap:f.gapDate,first:f.firstNeed,at:f.walk.at['2026-12-31'],hard:f.hard?.deficit,hardDay:f.hard?.date,rec:f.rec}});
+  expect(r).toEqual({ordinary:0,temp:null,gap:T,first:100,at:-100,hard:100,hardDay:T,rec:null});
+});

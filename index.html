@@ -2274,7 +2274,7 @@ function backupErr(txt){txt=String(txt||'').trim();
   return 'Копия неполная: похоже, вставлена только часть. Телеграм делит длинный текст на несколько сообщений - выдели их все, скопируй вместе и вставь. Надёжнее - файлом через «Восстановить из файла».'}
 /* восстановление копии: всё из копии + записи, которых в копии нет (сделаны позже) */
 function backupRestorePreview(o){
-  var cur=(S&&S.entries)||[], ids={}, changed=0, same=0;
+  var cur=(S&&S.entries)||[], ids=Object.create(null), changed=0, same=0;
   (o.entries||[]).forEach(function(e){if(!e||!e.id)return;ids[e.id]=1});
   var extra=cur.filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
   cur.forEach(function(e){
@@ -2288,63 +2288,109 @@ function backupRestorePreview(o){
   var fromBackup=(o.entries||[]).filter(function(e){return e&&e.id}).length;
   return {changed:changed,keptSame:same,extra:extra.length,fromBackup:fromBackup,extraIds:extra.map(function(e){return e.id})};
 }
-function applyBackup(o,opts){
+/* Restore files are stricter than the generic cloud/plan parser.
+   Legacy single-card profiles had v:1, start, entries, recur and incomes. */
+function validRestoreBackup(o){
+  function obj(x){return !!x&&typeof x==='object'&&!Array.isArray(x)}
+  function number(x){return typeof x==='number'&&Number.isFinite(x)}
+  function id(x){return typeof x==='string'&&!!x.trim()||Number.isSafeInteger(x)}
+  function date(x){return typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&iso(parse(x))===x}
+  function list(v,check){if(!Array.isArray(v))return false;var seen=new Set();return v.every(function(x){
+    if(!obj(x)||!id(x.id)||seen.has(String(x.id))||!check(x))return false;seen.add(String(x.id));return true})}
+  if(!obj(o)||(o.v!=null&&o.v!==1)||!Array.isArray(o.recur)||!Array.isArray(o.incomes))return false;
+  if(Object.prototype.hasOwnProperty.call(o,'accounts')){
+    if(!list(o.accounts,function(x){return number(x.start)&&['main','other','save','debt'].indexOf(x.type)>=0&&
+      (x.adj===undefined||Array.isArray(x.adj)&&x.adj.every(function(a){return obj(a)&&(date(a.date)||Number.isFinite(a.ms))&&number(a.amt)}))})||
+      !o.accounts.some(function(x){return x.type==='main'&&!x.archived}))return false;
+  }else if(o.v!==1||!number(o.start))return false;
+  if(!list(o.entries,function(e){
+    return ['i','e','t'].indexOf(e.type)>=0&&number(e.amt)&&(e.amt>0||e.amt===0&&e.hist===true)&&date(e.date)&&
+      (e.type==='t'?id(e.from)&&id(e.to):e.acc===undefined||id(e.acc))&&
+      (e.funding===undefined||Array.isArray(e.funding)&&e.funding.length>0&&e.funding.every(obj))
+  }))return false;
+  if(!list(o.recur,function(r){return number(r.amt)&&r.amt>=0})||
+     !list(o.incomes,function(r){return r.amt===undefined&&obj(r.source)||number(r.amt)&&r.amt>=0}))return false;
+  if(o.rules!==undefined&&!list(o.rules,function(r){return number(r.amt)&&r.amt>=0}))return false;
+  if(['rare','periods','ccats','tpls','carry','leaveLog','pct'].some(function(k){return o[k]!==undefined&&(!Array.isArray(o[k])||!o[k].every(obj))}))return false;
+  if(['skips','markSkip','bkSeen'].some(function(k){return o[k]!==undefined&&(!Array.isArray(o[k])||!o[k].every(function(x){return typeof x==='string'}))}))return false;
+  return true;
+}
+var restoreBusy=false;
+async function applyBackup(o,opts){
   if(isPlanFile(o))return applyPlan(o);
   opts=opts||{};
+  if(!validRestoreBackup(o)){toast('Неполная или повреждённая копия. Текущие данные не изменены.',true);return false}
   if(!opts.confirmed){
     var prev=backupRestorePreview(o);
     var lines=['Изменятся значения у '+prev.changed+' '+plw(prev.changed,'записи','записей','записей')+' (вернутся к копии).',
       'Новых записей из копии: '+prev.fromBackup+'.',
       'Сохранятся ваши более новые записи с другими id: '+prev.extra+'.',
-      'Отменить можно через «Автокопии в браузере» (снимок сохранится до применения).'];
-    return uiAsk('Восстановить копию?',{
+      'Остатки счетов, настройки и план вернутся к копии.',
+      'Перед восстановлением проверю сохранение автокопии.'];
+    var y=await uiAsk('Восстановить копию?',{
       yes:'Восстановить',no:'Отмена',
       sections:[{label:'Что изменится',lines:lines,warning:true}],
       note:'Существующие записи с тем же id могут вернуться к суммам и полям на дату копии.'
-    }).then(function(y){if(!y)return false;return applyBackup(o,{confirmed:true})});
+    });
+    if(!y)return false;
+    return applyBackup(o,{confirmed:true})
   }
-  var wasCorrupt=loadCorrupt,keptRaw=corruptRaw!=null?corruptRaw:(function(){try{return localStorage.getItem(KEY)}catch(e){return null}})();
-  var prevS=S,prevLast=lastRaw,prevCan=canSave,prevQuota=quotaBlocked,prevToast=quotaToastShown,prevRaw=corruptRaw;
-  var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;
-  function restorePrev(msg){
-    if(wasCorrupt){
-      S=markCorrupt(keptRaw);
-      try{if(keptRaw!=null){localStorage.setItem(KEY,keptRaw);lastRaw=keptRaw}}catch(eK){lastRaw=keptRaw}
-    }else{
-      S=prevS;lastRaw=prevLast;canSave=prevCan;corruptRaw=prevRaw;loadCorrupt=false;
-      quotaBlocked=prevQuota;quotaToastShown=prevToast;
-    }
-    try{syncCats()}catch(eC){}
-    try{render()}catch(eR){}
-    if(msg&&typeof toast==='function')toast(msg,true);
-    return false;
-  }
+  if(restoreBusy)return false;
+  restoreBusy=true;
+  var prevS=S,prevLast=lastRaw,prevCan=canSave,prevQuota=quotaBlocked,prevToast=quotaToastShown,prevRaw=corruptRaw,wasCorrupt=loadCorrupt,prevIdx=_syncIdx;
+  var persisted=false,changed=false;
   try{
-    if(!wasCorrupt)snapTake('pre',true);
-    var draft=JSON.parse(JSON.stringify(o));
-    if(!Array.isArray(draft.entries))throw 0;
-    var ids={};draft.entries.forEach(function(e){if(e&&e.id)ids[e.id]=1});
-    var extra=wasCorrupt?[]:(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
+    var raw=localStorage.getItem(KEY),stateRaw=JSON.stringify(S);
+    if(raw!==lastRaw){toast('Данные изменились в другом окне. Обнови приложение и повтори восстановление.',true);return false}
+    var draft=JSON.parse(JSON.stringify(o)),ids=Object.create(null);
+    draft.entries.forEach(function(e){if(e&&e.id)ids[e.id]=1});
+    var extra=wasCorrupt||opts.exact?[]:(S&&S.entries||[]).filter(function(e){return !e.demo&&e.id&&!ids[e.id]});
     if(!Array.isArray(draft.accounts)||!draft.accounts.length)draft.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+draft.start||0}];
-    var accIds={};(draft.accounts||[]).forEach(function(a){accIds[a.id]=1});
+    var accIds=Object.create(null);draft.accounts.forEach(function(a){accIds[a.id]=1});
     var prior=(S&&S.accounts||[]);extra.forEach(function(e){entryAccountIds(e).forEach(function(id){if(!id||accIds[id])return;var old=prior.filter(function(a){return a.id===id})[0];if(old&&old.type!=='main'){draft.accounts.push(Object.assign({},old));accIds[id]=1}})});
-    draft.entries=draft.entries.concat(extra);
-    /* restore не создаёт tombstone для id, которых просто нет в копии — иначе sync сотрёт чужие операции */
-    var extraIds={};extra.forEach(function(e){if(e&&e.id)extraIds[e.id]=1});
-    /* мигрируем копию до снятия защиты — иначе исключение оставит canSave=true и затрёт KEY */
+    draft.entries=draft.entries.concat(extra.map(function(e){return JSON.parse(JSON.stringify(e))}));
+    var extraIds=Object.create(null);extra.forEach(function(e){if(e&&e.id)extraIds[e.id]=1});
+    // migrate can repair old absent native amounts, but it may drop a malformed
+    // funding split. A restore must not silently shift the whole expense to one card.
+    var fundedIds=new Set(draft.entries.filter(function(e){return e.funding!==undefined}).map(function(e){return e.id}));
     var migrated=migrate(draft);
-    migrated.demo=false;
-    clearCorrupt();
-    S=migrated;g2ProgressLift(keepProgress);
-    try{restoreTouchAll(extraIds)}catch(eR){var _t=Date.now();(S.entries||[]).forEach(function(e){if(e&&e.id&&!extraIds[e.id])e.upd=_t})}
-    var ok=save();
-    if(!ok)return restorePrev('Не получилось сохранить восстановление. Исходные данные на месте — освободи место и попробуй снова.');
-    closeSheet();render();
+    if(migrated.entries.some(function(e){return fundedIds.has(e.id)&&!validFunding(e)})){
+      toast('Не удалось восстановить распределение расхода по счетам. Текущие данные не изменены.',true);return false
+    }
+    /* A valid configured ledger needs a snapshot even when no entries exist.
+       Corrupt raw bytes remain untouched until the explicitly approved replacement. */
+    if(!wasCorrupt){
+      try{await restoreCheckpoint(stateRaw)}catch(e){toast('Не удалось сохранить автокопию. Восстановление отменено, данные на месте.',true);return false}
+    }
+    if(localStorage.getItem(KEY)!==raw||S!==prevS||JSON.stringify(S)!==stateRaw||loadCorrupt!==wasCorrupt){
+      toast('Данные изменились во время сохранения копии. Повтори восстановление.',true);return false
+    }
+    var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;
+    migrated.demo=false;changed=true;S=migrated;
+    g2ProgressLift(keepProgress);
+    restoreTouchAll(extraIds,true);
+    advancePlanPhase();
+    var js=JSON.stringify(S);
+    /* localStorage.setItem is atomic. Do not retry by deleting pre-sync,
+       or run normal save's stale-tab merge while applying an explicit restore. */
+    localStorage.setItem(KEY,js);
+    persisted=true;lastRaw=js;clearCorrupt();quotaBlocked=false;quotaToastShown=false;
+    syncIdxReset();cashGapRendered=null;
+    try{remSync()}catch(e){}
+    try{syncSoon();ydChanged()}catch(e){}
+    clearTimeout(save.sn);save.sn=setTimeout(function(){snapTake('day')},1500);
+    try{syncCats();closeSheet();render()}catch(e){}
     toast('Готово: восстановлено записей '+(S.entries.length-extra.length)+(extra.length?', и сохранено '+extra.length+' сделанных после копии':''));
     return true;
   }catch(e){
-    return restorePrev('Не получилось прочитать копию. Исходные данные на месте — попробуй другой файл.');
-  }
+    if(persisted)return true;
+    if(changed){
+      S=prevS;lastRaw=prevLast;canSave=prevCan;corruptRaw=prevRaw;loadCorrupt=wasCorrupt;
+      quotaBlocked=prevQuota;quotaToastShown=prevToast;_syncIdx=prevIdx;
+      try{syncCats();render()}catch(e){}
+    }
+    toast('Не получилось восстановить копию. Исходные данные на месте.',true);return false
+  }finally{restoreBusy=false}
 }
 function isFullBackup(o){return o&&!Array.isArray(o)&&Array.isArray(o.entries)&&Array.isArray(o.accounts)}
 /* ---------- автокопии внутри телефона: снимок раз в день и перед восстановлением/стиранием ---------- */
@@ -2376,7 +2422,8 @@ function snapTake(why,force){if(loadCorrupt)return;try{
   SNAPS=keep;snapPut(keep)}catch(e){}}
 // Update checkpoints use a separate key: legacy daily snapshots write their whole list.
 var updateSnaps=[];
-function updateSnapStore(mode,fn){
+function updateSnapStore(mode,fn,key){
+  key=key||'before-update';
   return new Promise(function(resolve,reject){
     var finished=false,tx, timer=setTimeout(function(){if(tx)try{tx.abort()}catch(_){};end(new Error('snapshot timeout'))},8000);
     function end(err,value){if(finished)return;finished=true;clearTimeout(timer);if(err)reject(err);else resolve(value)}
@@ -2384,7 +2431,7 @@ function updateSnapStore(mode,fn){
       tx=db.transaction('kv',mode);var os=tx.objectStore('kv'),a;
       tx.onerror=tx.onabort=function(){end(tx.error||new Error('snapshot failed'))};
       tx.oncomplete=function(){end(null,a)};
-      var g=os.get('before-update');g.onsuccess=function(){try{
+      var g=os.get(key);g.onsuccess=function(){try{
         a=g.result===undefined?[]:g.result;
         if(!Array.isArray(a))throw Error('invalid snapshots');
         if(fn)a=fn(a,os);
@@ -2393,6 +2440,21 @@ function updateSnapStore(mode,fn){
   });
 }
 updateSnapStore('readonly').then(function(a){updateSnaps=a},function(){});
+var restoreSnaps=[];
+updateSnapStore('readonly',null,'before-restore').then(function(a){restoreSnaps=a},function(){});
+async function restoreCheckpoint(raw){
+  var row={id:uid(),why:'restore',t:Date.now(),d:iso(new Date()),raw:raw,n:JSON.parse(raw).entries.length};
+  await updateSnapStore('readwrite',function(a,os){
+    a=[row].concat(a).slice(0,3);os.put(a,'before-restore');return a;
+  },'before-restore');
+  var verified=await updateSnapStore('readonly',null,'before-restore');
+  if(!verified.some(function(x){return x.id===row.id&&x.raw===raw}))throw Error('restore snapshot verification failed');
+  restoreSnaps=verified;
+}
+function restoreSnapHtml(){return restoreSnaps.filter(function(x){return x&&/^[a-z0-9]+$/.test(x.id)&&Number.isFinite(x.t)}).map(function(x){
+  return '<div class="row"><div class="grow">Перед восстановлением · '+dlabel(x.d)+'<div class="fine">'+new Date(x.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+'</div></div><button type="button" class="btn ghost sm" data-a="restoreSnapBack" data-v="'+esc(x.id)+'">Вернуть</button></div>'
+}).join('')}
+
 window.schBeforeUpdate=async function(source,target){
   if(loadCorrupt||!canSave||quotaBlocked)throw Error('profile not saved');
   var raw=localStorage.getItem(KEY);
@@ -2414,13 +2476,13 @@ window.schUpdateSnapshotCurrent=function(raw){
 };
 function updateSnapHtml(){return updateSnaps.filter(function(x){return x&&/^[a-z0-9]+$/.test(x.id)&&Number.isFinite(x.t)}).map(function(x){return '<div class="row"><div class="grow">Перед обновлением · '+dlabel(x.d)+'<div class="fine">'+new Date(x.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+'</div></div><button type="button" class="btn ghost sm" data-a="updateSnapBack" data-v="'+esc(x.id).replace(/"/g,'&quot;')+'">Вернуть</button></div>'}).join('')}
 function refreshUpdateSnaps(node){
-  updateSnapStore('readonly').then(function(a){
+  Promise.all([updateSnapStore('readonly'),updateSnapStore('readonly',null,'before-restore')]).then(function(a){
     if(!node.isConnected)return;
-    updateSnaps=a;node.innerHTML=snapHtml();
+    updateSnaps=a[0];restoreSnaps=a[1];node.innerHTML=snapHtml();
   },function(){});
 }
-function snapHtml(){var a=snaps();if(!a.length)return updateSnapHtml()||'<p class="fine">Пока нет - появятся сами после первых записей.</p>';
-  return '<div class="list">'+updateSnapHtml()+a.map(function(x,i){var dt=new Date(x.t);return '<div class="row"><div class="grow"><div class="t" style="font-size:14px">'+dlabel(x.d)+', '+String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0')+'</div><div class="s">'+(x.why==='day'?'':'перед восстановлением · ')+x.n+' '+(x.n%10===1&&x.n%100!==11?'запись':x.n%10>=2&&x.n%10<=4&&(x.n%100<10||x.n%100>=20)?'записи':'записей')+'</div></div><button type="button" class="btn ghost sm" style="flex:none" data-a="snapBack" data-v="'+i+'">Вернуть</button></div>'}).join('')+'</div>'}
+function snapHtml(){var a=snaps();if(!a.length)return restoreSnapHtml()+updateSnapHtml()||'<p class="fine">Пока нет - появятся сами после первых записей.</p>';
+  return '<div class="list">'+restoreSnapHtml()+updateSnapHtml()+a.map(function(x,i){var dt=new Date(x.t);return '<div class="row"><div class="grow"><div class="t" style="font-size:14px">'+dlabel(x.d)+', '+String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0')+'</div><div class="s">'+(x.why==='day'?'':'перед восстановлением · ')+x.n+' '+(x.n%10===1&&x.n%100!==11?'запись':x.n%10>=2&&x.n%10<=4&&(x.n%100<10||x.n%100>=20)?'записи':'записей')+'</div></div><button type="button" class="btn ghost sm" style="flex:none" data-a="snapBack" data-v="'+i+'">Вернуть</button></div>'}).join('')+'</div>'}
 function isIncomeUpdate(o){return o&&o.app==='schitalochka-income-update'&&o.v===1}
 function isPlanFile(o){return o&&(o.app==='schitalochka-plan'||isIncomeUpdate(o))}
 function okBackup(o){return isPlanFile(o)||(o&&Array.isArray(o.entries))}
@@ -15047,7 +15109,12 @@ document.addEventListener('click',function(ev){
     if(!(gv>0)){var er=document.getElementById('f_sperr');er.textContent='Впиши сумму больше нуля.';er.hidden=false;return}
     if(sz){gv=Math.round(gv*100)/100;var rid=uid();S.entries.push({id:rid,type:'i',amt:gv,cat:'refund',date:petDay(),note:'Возврат: '+(sz.note||(CMAP[sz.cat]||CMAP.other).name),acc:defAcc()});sz.splitDone=rid;save();closeSheet();render();toast('Возврат записан: '+money(gv))}}
   else if(a==='updateSnapBack'){updateSnapStore('readonly').then(function(rows){var row=rows.find(function(x){return x.id===v});if(!row)throw Error();var obj=JSON.parse(row.raw);if(!isFullBackup(obj))throw Error();return applyBackup(obj)}).catch(function(){toast('Не удалось прочитать копию',true)})}
-  else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(!y)return;snapTake('pre',true);try{var so=JSON.parse(sx.raw),keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;S=migrate(so);g2ProgressLift(keepProgress);restoreTouchAll();save();closeSheet();render();toast('Данные возвращены на '+dlabel(sx.d))}catch(e){toast('Не получилось',true)}})}
+  else if(a==='restoreSnapBack'){updateSnapStore('readonly',null,'before-restore').then(function(rows){
+    var sx=rows.find(function(x){return x.id===v});if(!sx)throw Error();
+    return uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(y)return applyBackup(JSON.parse(sx.raw),{confirmed:true,exact:true})})
+  }).catch(function(){toast('Не удалось прочитать копию',true)})}
+  else if(a==='snapBack'){var sx=snaps()[+v];if(sx)uiConfirm('Вернуть данные на '+dlabel(sx.d)+'? Текущие данные сохранятся отдельным снимком, их тоже можно будет вернуть.').then(function(y){if(y)return applyBackup(JSON.parse(sx.raw),{confirmed:true,exact:true})}).catch(function(){toast('Не удалось прочитать копию',true)})}
+
   else if(a==='ydIn'){ydLogin()}
   else if(a==='gdIn'){gdLogin(false)}
   else if(a==='gdRe'){gdLogin(true)}
@@ -16493,7 +16560,7 @@ function syncBumpChanged(){
   }
   _syncIdx=syncBuildIdx(S);
 }
-function restoreTouchAll(exceptIds){
+function restoreTouchAll(exceptIds,deferSync){
   if(!SYNC_KIND_FIELDS)return;
   exceptIds=exceptIds||{};
   var t=Date.now(),kind;
@@ -16504,7 +16571,7 @@ function restoreTouchAll(exceptIds){
       if(kind==='entries')tombClear(e.id);else goneClear(kind,e.id);
     })}
   syncIdxReset();
-  try{ydChanged()}catch(e1){try{ydSet({chg:Date.now()})}catch(e2){}}
+  if(!deferSync)try{ydChanged()}catch(e1){try{ydSet({chg:Date.now()})}catch(e2){}}
 }
 function mergeTombs(b,l,r){
   var o={},ks={};

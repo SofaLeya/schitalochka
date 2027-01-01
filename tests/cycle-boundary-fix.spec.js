@@ -145,7 +145,7 @@ test('C7: ruleCap stop-at-goal — only remaining to goal reserves',async({page}
   T='2026-11-25';S.demo=false;S.simple=false;S.irreg=false;S.rare=[];S.planFrom='2026-01-01';
   S.accounts=[{id:'main',type:'main',start:20000},{id:'save',type:'save',start:9000,goal:10000}];
   S.incomes=[{id:'salary',day:25,amt:55000},{id:'small',day:5,amt:5000},{id:'next',day:10,amt:57000}];
-  S.rules=[{id:'r5',day:5,acc:'save',amt:5000,stop:true}]; // до цели осталось 1000
+  S.rules=[{id:'r5',day:5,acc:'save',amt:5000,stop:true,startsAt:'2026-12-01'}]; // до цели осталось 1000; первое правило в декабре, не просрочено
   S.recur=[];S.entries=[{id:'income',type:'i',iid:'salary',date:T,amt:55000,acc:'main',cat:'salary'}];
   const cap=ruleCap(S.rules[0]);
   const left=lifePayoutLeft(payDateIn('2026-12',5),plannedItems(T,40));

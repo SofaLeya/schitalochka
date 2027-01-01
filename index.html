@@ -7057,6 +7057,48 @@ function vupsenFinanceRead(){
     accounts:live,cur:baseCur(),curSym:sym()
   };
 }
+function vupsenSpendRead(){
+  if(typeof loadCorrupt!=='undefined'&&loadCorrupt)return {ok:false,reason:'corrupt'};
+  if(!S)return {ok:false,reason:'no-data'};
+  var LK=refLinks(),today=T,yest=iso(addDays(parse(T),-1)),ym=T.slice(0,7),pym=nextYM(ym,-1);
+  var dnum=parseInt(T.slice(8),10),pi=planInfo();
+  function dayPack(d){
+    var list=S.entries.filter(function(x){return x.date===d&&!x.demo});
+    var demo=S.entries.filter(function(x){return x.date===d&&x.demo});
+    var future=d>T,dn=future?null:dayNet(d);
+    return {
+      date:d,future:future,empty:!list.length,
+      hasDemo:demo.length>0,hasReal:list.length>0,
+      life:future?null:lifeNet(list),
+      lifeFact:dn?dn.v:null,
+      lifeSpent:dn?Math.max(0,dn.v):null,
+      all:future?null:sumNet(list,LK)
+    };
+  }
+  function monthPack(m){
+    var me=actualMonthEntries(m),a=m.split('-'),days=m===ym?dnum:dim(+a[0],+a[1]-1);
+    var real=me.filter(function(x){return !x.demo}),demo=me.filter(function(x){return x.demo});
+    var life=lifeNet(me);
+    return {
+      ym:m,life:life,all:sumNet(me,LK),avg:days?life/days:0,days:days,
+      realLife:lifeNet(real),demoLife:lifeNet(demo),
+      hasReal:real.length>0,hasDemo:demo.length>0,
+      empty:!me.length,
+      future:monthEntries(m).some(function(x){return !x.demo&&x.date>T})
+    };
+  }
+  return {
+    ok:true,today:today,yesterday:yest,cur:baseCur(),
+    fxGap:!!(pi.fxGap||(pi.c&&pi.c.fxGap)),
+    limit:dayLimitNow(),ordinary:pi.v,planSrc:pi.src,
+    temp:cashGapTempActive()?{v:Math.max(0,+S.dayLimitTemp.v||0),until:S.dayLimitTemp.until}:null,
+    todayDay:dayPack(today),yestDay:dayPack(yest),
+    month:monthPack(ym),prevMonth:monthPack(pym),
+    hasHistory:S.entries.some(function(x){return !x.demo}),
+    hasReal:S.entries.some(function(x){return !x.demo}),
+    hasDemo:S.entries.some(function(x){return !!x.demo})
+  };
+}
 function vupsenRateOk(c){
   if(!c||c===baseCur())return true;
   var i=rateInfo(c);return !!(i&&i.src!=='none'&&+i.v>0);
@@ -17679,7 +17721,7 @@ function vupsenChatBotHtml(ans){
 }
 function vupsenChatDrawLog(){
   var logEl=document.getElementById('vc-log');if(!logEl)return;
-  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?'];
+  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?','Сколько я потратила вчера?'];
   var log=VU_CHAT.map(function(m){return m.role==='user'?'<div class="vc-msg me"><div class="vc-bub">'+esc(m.text)+'</div></div>':vupsenChatBotHtml(m.ans)}).join('');
   logEl.innerHTML=VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+(VU_CHAT_PENDING?'<div class="vc-typing" role="status"><span aria-hidden="true"><i>✦</i><i>✧</i></span>'+esc(petName())+' колдует…</div>':'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>'):'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(96)+'</div><div><b>Привет!</b><p class="fine">Помогу разобраться с бюджетом.</p></div></div><p>Я могу объяснить твой дневной лимит, оценить покупку или ответить про копилки. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>';
   logEl.scrollTop=VU_CHAT.length?logEl.scrollHeight:0;
@@ -17730,7 +17772,7 @@ function vupsenChatClose(fromPop){
   if(window.visualViewport){visualViewport.removeEventListener('resize',vupsenChatFit);visualViewport.removeEventListener('scroll',vupsenChatFit)}
   if(!fromPop)return;
 }
-try{window.VupsenHost={read:vupsenFinanceRead,piggies:vupsenPiggiesRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
+try{window.VupsenHost={read:vupsenFinanceRead,spend:vupsenSpendRead,piggies:vupsenPiggiesRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
 })();
 /* Новая версия на сайте: проверка и установка доступны в настройках. */
 window.__schOk=true;

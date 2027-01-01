@@ -79,7 +79,6 @@ test('чужие и неоднозначные вопросы не получа�
   const unsupported = [
     'сколько денег в копилке?',
     'сколько осталось до зарплаты?',
-    'сколько денег я потратила за месяц?',
     'сколько будет 2 плюс 2?'
   ];
   for (const q of unsupported) {
@@ -89,6 +88,9 @@ test('чужие и неоднозначные вопросы не получа�
     expect(ans.amounts, q).toBeNull();
     expect(ans.intent, q).toBeNull();
   }
+  const monthSpend = await askCanon(page, 'сколько денег я потратила за месяц?');
+  expect(monthSpend.ans.skill).toBe('spend');
+  expect(monthSpend.ans.intent).toBe('spent-month');
   const positives = [
     ['Почему у меня такой лимит?', 'why-limit'],
     ['Сколько могу потратить сегодня?', 'spend-today'],

@@ -2368,6 +2368,7 @@ async function applyBackup(o,opts){
     var keepProgress=S.g2PenaltyFrom?g2ProgressFromState(S):null;
     migrated.demo=false;changed=true;S=migrated;
     g2ProgressLift(keepProgress);
+    ydRestoreIntent(prevS,extraIds);
     restoreTouchAll(extraIds,true);
     advancePlanPhase();
     var js=JSON.stringify(S);
@@ -3127,6 +3128,35 @@ function incomeIidMatch(iid,r){
   if(!r.parent&&r.id.indexOf(iid+'~')===0)return true;
   return false;
 }
+/* A destructive cancellation needs an identified occurrence, not merely a cash month.
+   A saved period always wins. Bare legacy ids may match by a unique payday; a
+   nearest date/current month is never enough evidence to remove real money. */
+function incomeCancellationEntries(row,period){
+  var key=payKey(row),periodRows=incomeRowsForPeriod(period),legacyMonths=new Map();
+  function siblings(month){
+    if(!legacyMonths.has(month))legacyMonths.set(month,incomeRowsForPeriod(month));
+    return legacyMonths.get(month);
+  }
+  return S.entries.filter(function(e){
+    if(e.type!=='i'||e.skip||!e.iid||e.cat==='refund'||(e.demo&&!S.demo)||e.payYm&&e.payYm!==period)return false;
+    if(e.iid===key&&key!==row.id)return true;
+    if(!incomeIidMatch(e.iid,row))return false;
+    var list=periodRows;
+    if(!e.payYm){
+      if(!e.date)return false;
+      var cash=e.date.slice(0,7);
+      list=periodRows.concat(siblings(cash),siblings(nextYM(cash,-1)),siblings(nextYM(cash,1)));
+      list=list.filter(function(r){
+        return e.date===r.scheduled||e.date===r.nominal||
+          (e.iid===r.id&&/~.*\d{4}-\d\d-\d\d$/.test(r.id));
+      });
+    }
+    var possible=list.filter(function(r){return incomeIidMatch(e.iid,r)});
+    var exact=possible.filter(function(r){return r.id===e.iid});
+    var keys=new Set((exact.length?exact:possible).map(payKey));
+    return keys.size===1&&keys.has(key);
+  });
+}
 function incomeReceived(r,periodYm){
   var sym=r.sourceYM||periodYm,sch=r.scheduled||null,nom=r.nominal||(r.day!=null?planned(sym,+r.day):null);
   return S.entries.filter(function(x){
@@ -3404,9 +3434,9 @@ function payoutIncomeApply(row,period,spec){
   var date=/^\d{4}-\d\d-\d\d$/.test(spec.date||'')?spec.date:T;
   var acc=spec.acc&&accById(spec.acc)?spec.acc:payoutIncomeDefaultAcc(row);
   var own=sourceOwner(row.id),side=row.sourceOccurrence&&own&&own.source&&own.source.kind!=='tk';
-  var en={id:uid(),type:'i',amt:amt,cat:side?'side':'salary',date:date,note:spec.nobal?((row.name||'Выплата')+' · уже в балансе'):(row.name||'Выплата'),cls:'',acc:acc,iid:row.id,payYm:period};
+  var en={type:'i',amt:amt,cat:side?'side':'salary',date:date,note:spec.nobal?((row.name||'Выплата')+' · уже в балансе'):(row.name||'Выплата'),cls:'',acc:acc,iid:row.id,payYm:period};
   if(spec.nobal){en.nobal=true;en.inBal=true}
-  entryTouch(en);S.entries.push(en);
+  en.id=payReceiptId(en);if(S.entries.some(function(e){return e.id===en.id}))return {ok:false};entryTouch(en);S.entries.push(en);
   return {ok:true,added:en,acc:acc,amt:amt};
 }
 function payoutIncomeApplyAll(rows,ym,specs){
@@ -3619,6 +3649,14 @@ function restoreCarriesForIncome(item,period){
 }
 function incomeKnown(id,ym){return !!id&&(!!sourceOwner(id)||incomeRows(ym).some(function(r){return r.id===id}))}
 function itemDate(kind,r,ym){return kind==='i'?(r.scheduled||payDateIn(ym,r.day)):r.recurOn||planned(ym,r.day)}
+// Per-key logical revisions survive null-base folds of stale device shadows.
+// Negative = explicitly undone; concurrent revisions tie in favor of restoring the payment.
+function setMarkSkip(key,on){
+  var rev=S.markSkipRev||(S.markSkipRev={});
+  rev[key]=(on?1:-1)*(Math.abs(+rev[key]||0)+1);
+  S.markSkip=(S.markSkip||[]).filter(function(x){return x!==key});
+  if(on)S.markSkip.push(key);
+}
 function markSkipped(kind,id,ym){return (S.markSkip||[]).indexOf(kind+':'+id+':'+ym)>=0}
 function recurOccKey(id,date){return id+'~r~'+date}
 function recurEntryFor(e,id,ym){
@@ -10104,7 +10142,7 @@ function planRow(kind,r,ym,noMark){ // noMark: на вкладке «План» 
   var fact=done?(kind==='i'?incomeReceived(r,period).reduce(function(a,x){return a+x.amt},0):recurFact(r.id,ym)):0;
   var when=kind!=='i'?(r.recurOn?dlabel(d):r.day+'-го числа'):(r.sourceOccurrence||nomDate)?(dlabel(d)+(shifted?' · перенесено с '+dlabel(nomDate):'')):(shifted?dlabel(d)+' · перенесено с '+r.day+'-го':r.day+'-го числа');
   var amtTxt=kind==='i'?((r.payroll||r.sourceOccurrence)?'≈ ':'')+incomeAmtTxt(r,period):(Number.isFinite(rb)?(rc!==baseCur()?mon(recurNative(r),rc)+'<span class="fine" style="display:block;text-align:right">'+(recurRateApprox(rc)?'≈ '+money(rb)+' · примерный курс':'≈ '+money(rb))+'</span>':money(rb)):'нет курса');
-  return '<div class="row" style="padding-block:10px;border-top:1px solid var(--line)'+(done&&!noMark?';opacity:.6':'')+'">'+pIco(kind,r)+'<button class="grow" style="text-align:left" data-a="editPlan" data-k="'+kind+'" data-id="'+(r.parent||r.id)+'"><div class="t">'+esc(r.name)+'</div><div class="s">'+when+(done&&Math.abs(fact-expected)>=1?' · было '+money(fact):'')+(kind==='r'&&+r.every>1?' · раз в '+r.every+' мес.':'')+(kind==='r'?pSrc(r):'')+' '+chip+'</div></button><div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="amt '+(kind==='i'?'in':'out')+'">'+amtTxt+'</span>'+(noMark?'':'<button class="btn sm '+(done?'ghost':'')+'" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'"'+(kind==='r'&&r.recurOn?' data-v="'+ym+'"':'')+'>'+(done?'Отменить':(kind==='r'?'Оплачено':'Пришло'))+'</button>'+
+  return '<div class="row" style="padding-block:10px;border-top:1px solid var(--line)'+(done&&!noMark?';opacity:.6':'')+'">'+pIco(kind,r)+'<button class="grow" style="text-align:left" data-a="editPlan" data-k="'+kind+'" data-id="'+(r.parent||r.id)+'"><div class="t">'+esc(r.name)+'</div><div class="s">'+when+(done&&Math.abs(fact-expected)>=1?' · было '+money(fact):'')+(kind==='r'&&+r.every>1?' · раз в '+r.every+' мес.':'')+(kind==='r'?pSrc(r):'')+' '+chip+'</div></button><div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="amt '+(kind==='i'?'in':'out')+'">'+amtTxt+'</span>'+(noMark?'':'<button class="btn sm '+(done?'ghost':'')+'" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'"'+(kind==='i'?' data-v="'+ym+'" data-occ="'+esc(payKey(r))+'"':r.recurOn?' data-v="'+ym+'"':'')+'>'+(done?'Отменить':(kind==='r'?'Оплачено':'Пришло'))+'</button>'+
     (kind==='r'&&r.recurOn&&!done&&d<=T?'<button class="btn sm ghost" data-a="markSkip" data-k="r" data-id="'+r.id+'" data-v="'+ym+'">Не было</button>':''))+'</div></div>';
 }
 
@@ -14716,7 +14754,7 @@ document.addEventListener('click',function(ev){
   else if(a==='ledgerIncome'){
     var src=S.incomes.find(function(x){return x.id===id});if(!src||!src.source)return;
     var acc0=src.source.acc&&accById(src.source.acc)?src.source.acc:defAcc();
-    var draft=Object.assign(newDraft('i'),{amt:String(src.source.amount||src.amt||''),note:src.name,acc:acc0,accManual:true,manual:true,iid:id,payYm:T.slice(0,7),cat:src.source.kind==='tk'?'salary':'side'});
+    var draft=Object.assign(newDraft('i'),{amt:String(src.source.amount||src.amt||''),note:src.name,acc:acc0,accManual:true,manual:true,manualReceiptPart:true,iid:id,payYm:T.slice(0,7),cat:src.source.kind==='tk'?'salary':'side'});
     confirmIncomeDiscard(function(){sh={id:null,d:draft};entrySheet()});
   }
   else if(a==='toggleHideVacSet'){
@@ -14898,7 +14936,7 @@ document.addEventListener('click',function(ev){
   else if(a==='billNew'&&sh&&sh.billPay){billPayNew()}
   else if(a==='billPick'&&sh&&sh.billPay){billPayLink(id)}
   else if(a==='toggle'){
-    var ym=/^\d{4}-\d\d$/.test(v||'')?v:T.slice(0,7),isR=k==='r',item=(isR?recurRows(ym):incomeRows(ym)).filter(function(e){return e.id===id})[0];if(!item)return;
+    var ym=/^\d{4}-\d\d$/.test(v||'')?v:T.slice(0,7),isR=k==='r',item=(isR?recurRows(ym):incomeRows(ym)).filter(function(e){return e.id===id&&(isR||!b.dataset.occ||payKey(e)===b.dataset.occ)})[0];if(!item)return;
     var incomeDetail=!isR&&b.dataset.incomeDetail==='1';
     var recurId=isR&&(item.parent||item.id),ro=isR&&item.recurOn;
     var f=isR?'rid':'iid',period=isR?ym:(item.sourceYM||ym),curM=ym===T.slice(0,7);
@@ -14909,16 +14947,19 @@ document.addEventListener('click',function(ev){
       if(isR&&S.entries.some(function(e){return recurEntryFor(e,id,ym)&&e.funding&&archivedEntry(e)})){
         toast('Для отмены платежа верни счёт из архива.');return;
       }
-      if(!isR)restoreCarriesForIncome(item,period);
+      var cancelIncome;
+      if(!isR){
+        cancelIncome=new Set(incomeCancellationEntries(item,period));
+        if(!cancelIncome.size){toast('Не удалось однозначно определить поступление. Проверь его в истории.');return}
+        restoreCarriesForIncome(item,period);
+      }
       S.entries=S.entries.filter(function(e){
         if(isR){
           if(!recurEntryFor(e,id,ym))return true;
           if(e.recurLinked){delete e.rid;delete e.recurOn;delete e.recurLinked;delete e.payYm;return true}
           return false;
         }
-        if(e[f]!==id)return true;
-        if(!isR&&(e.payYm===period||incomeIidMatch(e.iid,item)&&(e.date===T||(item.scheduled&&e.date===item.scheduled)||e.date.slice(0,7)===ym||e.date.slice(0,7)===period)))return false;
-        return true;
+        return !cancelIncome.has(e);
       });
       save();render();return}
     var pd=itemDate(k,item,ym),want=isR?'e':'i',lim0=dayLimit(),billCur=isR?recurCur(item):incomeCur(item),billNat=isR?recurNative(item):incomeNativeExpected(item,period),expected=isR?recurBase(item):incomeBaseExpected(item,period);
@@ -14952,7 +14993,7 @@ document.addEventListener('click',function(ev){
         var accFx=(item.acc&&accById(item.acc)?item.acc:(ownFx&&ownFx.source&&ownFx.source.acc&&accById(ownFx.source.acc)?ownFx.source.acc:defAcc()));
         var draftIn=Object.assign(newDraft('i'),{
           amt:String(Math.max(0,billNat)),cur:billCur,curSet:true,cat:sideFx?'side':'salary',date:eDate,note:item.name,
-          acc:accFx,accManual:true,manual:true,iid:id,payYm:period
+          acc:accFx,accManual:true,manual:true,iid:id,payYm:period,oneReceipt:true
         });
         sh={id:null,d:draftIn,onPaid:after};entrySheet();return;
       }
@@ -14975,6 +15016,7 @@ document.addEventListener('click',function(ev){
             sh={id:null,d:draft,onPaid:after};entrySheet();return;
           }
         }
+        if(!isR){en0.acc=en0.acc||defAcc();en0.id=payReceiptId(en0);if(S.entries.some(function(e){return e.id===en0.id})){toast('Эта запись уже существует. Проверь историю.',true);return}entryTouch(en0)}
         S.entries.push(en0);save();if(incomeDetail)closeSheet();render();after(am)})};
     /* Legacy bills: касса в месяце срока или ровно сегодня (ранняя/поздняя). Доходы — как раньше, без e.date===T. */
     var cands=S.entries.filter(function(e){
@@ -14989,7 +15031,7 @@ document.addEventListener('click',function(ev){
     var c=cands[0];
     uiConfirm('Уже есть запись «'+(c.note||(CMAP[c.cat]||CMAP.other).name)+'» на '+money(c.amt)+' за '+c.date.split('-').reverse().slice(0,2).join('.')+'. Это '+(isR?'оплата платежа':'поступление')+' «'+item.name+'»?','Привязать её','Записать новую').then(function(y){if(y){c[f]=isR?recurId:id;if(ro){c.recurOn=ro;c.recurLinked=1}if(!isR)c.payYm=period;else if(isR&&!ro){c.payYm=ym;c.recurLinked=1}save();if(incomeDetail)closeSheet();render();after(c.amt)}else addNew()});
   }
-  else if(a==='markSkip'){if(markSkipped(k,id,v))return;var skipKey=k+':'+id+':'+v;if(!S.markSkip)S.markSkip=[];S.markSkip.push(skipKey);save();render();if(k==='r')toast('Платёж пропущен',false,function(){S.markSkip=(S.markSkip||[]).filter(function(x){return x!==skipKey});save();render()})}
+  else if(a==='markSkip'){if(markSkipped(k,id,v))return;var skipKey=k+':'+id+':'+v;setMarkSkip(skipKey,true);save();render();if(k==='r')toast('Платёж пропущен',false,function(){setMarkSkip(skipKey,false);save();render()})}
   else if(a==='dlBackup'){var m0=document.getElementById('s_msg0');
     if(window.claude&&window.claude.use){window.claude.use('downloads').then(function(dl){
       if(!dl){m0.textContent='В веб-версии файл не сохраняется. Нажми «Копировать текст».';m0.hidden=false;return}
@@ -15662,11 +15704,13 @@ document.addEventListener('submit',function(ev){
     var onPaid=sh.onPaid,firstReward=!sh.id&&starterEntry(rec)&&!S.demo&&!starterRewardOpen();
     if(sh.id){S.entries.forEach(function(e){if(e.id===sh.id){['acc','from','to','for','oa','oc','fa','ta','ca','funding','fxTransferUncertain'].forEach(function(k){delete e[k]});if(!rec.split){delete e.split;delete e.splitDone}Object.keys(rec).forEach(function(k){e[k]=rec[k]});entryTouch(e)}})}
     else{
-      rec.id=uid();entryTouch(rec);
+      rec.id=uid();
       if(d.tpl)rec.tpl=d.tpl;
       if(d.rid){rec.rid=d.rid;if(d.recurOn)rec.recurOn=d.recurOn;if(d.payYm)rec.payYm=d.payYm}
       if(d.iid){rec.iid=d.iid;if(d.payYm)rec.payYm=d.payYm}
-      S.entries.push(rec);
+      if(d.oneReceipt&&rec.iid&&rec.payYm){rec.id=payReceiptId(rec);if(S.entries.some(function(e){return e.id===rec.id}))return showErr('Эта запись уже существует. Проверь историю.')}
+      if(d.manualReceiptPart&&rec.iid&&rec.payYm)rec.payPart=true;
+      entryTouch(rec);S.entries.push(rec);
       if(d.bankId)S.bankQ=(S.bankQ||[]).filter(function(x){return x.id!==d.bankId});
       if(d.payLeft)S.payNote={d:T,st:'put'};
     }
@@ -16375,7 +16419,7 @@ async function gdDaily(day){var f=await gdFind(GD.file);if(!f)return;var fid=awa
   for(var i=0;i<it.length-14;i++){try{await gdReq('DELETE',GD.api+'/'+it[i].id)}catch(e){}}}
 function cloudName(){return gdOn()?'Google Диск':'Яндекс Диск'}
 function ydLogin(){YD.leaving=true;location.href='https://oauth.yandex.ru/authorize?response_type=token&client_id='+YD.cid+'&redirect_uri='+encodeURIComponent(YD.redir)}
-function ydErr(e){if(e&&e.code)return e.code==='bad'?'файл в Диске повреждён':e.code==='shadow'?'не удалось прочитать копии устройств':'код '+e.code;
+function ydErr(e){if(e&&e.code==='pay-conflict')return 'на устройствах разные записи одной выплаты. Синхронизация остановлена; сверь поступления и сохрани копии перед исправлением.';if(e&&e.code)return e.code==='bad'?'файл в Диске повреждён':e.code==='shadow'?'не удалось прочитать копии устройств':'код '+e.code;
   return 'нет связи с '+(gdOn()?'Google':'Яндексом')+(e&&e.message?' ('+e.message+')':'')}
 function ydReq(method,url){var o={method:method,headers:{Authorization:'OAuth '+ydGet().tok}};
   return fetch(url,o).then(function(r){if(r.status===401){ydSet({tok:undefined,mod:undefined});YD.msg='Вход в Яндекс устарел, войди заново';throw {code:401}}return r})}
@@ -16503,7 +16547,7 @@ function m3obj(x){return !!x&&typeof x==='object'&&!Array.isArray(x)}
 function m3ids(a){return Array.isArray(a)&&a.every(function(x){return m3obj(x)&&x.id!=null})}
 function m3prims(a){return Array.isArray(a)&&a.every(function(x){return x===null||typeof x!=='object'})}
 var FUNDING_FIELDS=['type','amt','acc','funding','oa','oc','ca','fa','ta','from','to','date','nobal','hist'];
-var SYNC_ENTRY_FIELDS=['type','amt','cat','date','note','acc','from','to','for','funding','oa','oc','ca','fa','ta','nobal','hist','cls','rid','iid','rule','payYm','recurOn','grp','split','splitDone','cashGapFinal'];
+var SYNC_ENTRY_FIELDS=['type','amt','cat','date','note','acc','from','to','for','funding','oa','oc','ca','fa','ta','nobal','hist','cls','rid','iid','rule','payYm','payRestoreAt','payPart','recurOn','grp','split','splitDone','cashGapFinal'];
 var SYNC_ID_LISTS={entries:1,rules:1,recur:1,incomes:1,accounts:1,rare:1};
 var SYNC_KIND_FIELDS={
   entries:SYNC_ENTRY_FIELDS,
@@ -16525,7 +16569,7 @@ function tombTouch(ids){tombEnsure();var t=Date.now();(ids||[]).forEach(function
 function tombClear(id){if(S.tomb&&id)delete S.tomb[id]}
 function goneTouch(kind,ids){goneEnsure();if(!S.gone[kind]||typeof S.gone[kind]!=='object')S.gone[kind]={};var t=Date.now();(ids||[]).forEach(function(id){if(id)S.gone[kind][id]=t})}
 function goneClear(kind,id){if(S.gone&&S.gone[kind]&&id)delete S.gone[kind][id]}
-function entryTouch(e){if(e&&typeof e==='object'){e.upd=Date.now();if(e.id)tombClear(e.id)}}
+function entryTouch(e){if(e&&typeof e==='object'){e.upd=typeof e.id==='string'&&e.id.startsWith('pay1_')?Math.max(Date.now(),entryUpd(e),+(tombMap(S)[e.id]||0)+1):Date.now();if(e.id)tombClear(e.id)}}
 function itemTouch(kind,e){if(e&&typeof e==='object'){e.upd=Date.now();if(e.id)goneClear(kind,e.id)}}
 function syncContentSig(kind,e){
   if(!e)return '';
@@ -16560,6 +16604,27 @@ function syncBumpChanged(){
   }
   _syncIdx=syncBuildIdx(S);
 }
+// Explicitly choosing a backup is different from reading a stale shadow.
+ // Keep occurrence restoration intent only on entries actually restored, not
+ // newer peer extras included by the restore dialog.
+function ydRestoreIntent(prior,extras){
+  var previous=new Map((prior&&prior.entries||[]).map(function(e){return [e.id,e]}));
+  (S.entries||[]).forEach(function(e){
+    if(!e||!e.id||e.demo||extras&&extras[e.id]||typeof e.id!=='string'||!e.id.startsWith('pay1_'))return;
+    e.payRestoreAt=Math.max(Date.now(),entryUpd(e)+1,entryUpd(previous.get(e.id))+1,(+tombMap(prior)[e.id]||0)+1,(+tombMap(S)[e.id]||0)+1,+e.payRestoreAt||0);
+  });
+  var a=prior&&prior.markSkipRev||{},b=S.markSkipRev||{};
+  var known=new Set([...(prior&&prior.markSkip||[]),...(S.markSkip||[]),...Object.keys(a),...Object.keys(b)]);
+  if(!known.size)return;
+  var desired=new Set(S.markSkip||[]),rev={};
+  known.forEach(function(k){
+    if(!/^[ri]:/.test(k))return;
+    // Explicit recovery must outrank the previously observed state, including
+    // old backups which have no markSkipRev field at all.
+    rev[k]=(desired.has(k)?1:-1)*Math.max(Date.now(),Math.abs(+a[k]||0)+1,Math.abs(+b[k]||0)+1);
+  });
+  S.markSkipRev=rev;
+}
 function restoreTouchAll(exceptIds,deferSync){
   if(!SYNC_KIND_FIELDS)return;
   exceptIds=exceptIds||{};
@@ -16567,7 +16632,7 @@ function restoreTouchAll(exceptIds,deferSync){
   for(kind in SYNC_ID_LISTS){if(!Object.prototype.hasOwnProperty.call(SYNC_ID_LISTS,kind))continue;
     (S[kind]||[]).forEach(function(e){
       if(!e||e.id==null||e.demo||exceptIds[e.id])return;
-      e.upd=t;
+      e.upd=kind==='entries'?Math.max(t,+e.payRestoreAt||0):t;
       if(kind==='entries')tombClear(e.id);else goneClear(kind,e.id);
     })}
   syncIdxReset();
@@ -16704,7 +16769,94 @@ function merge3(b,l,r){
       if(bs.indexOf(k)>=0&&(ls.indexOf(k)<0||rs.indexOf(k)<0))return;res.push(x)});return res}
   return l;
 }
-function merge3State(b,l,r){return merge3(b,l,r)}
+// Only new single-receipt commands use this namespace. Never re-key manual,
+// partial, imported or already recorded entries. Distinct financial facts get
+// distinct IDs so a disagreement cannot disappear in entry LWW.
+function payReceiptBasis(e){
+  return [e.iid,e.payYm,e.date,e.amt,e.acc||'',!!e.nobal,!!e.inBal,e.oc||'',e.oa||0,e.ca||0];
+}
+function payReceiptId(e){
+  var bytes=new TextEncoder().encode(JSON.stringify(payReceiptBasis(e))),str='';
+  bytes.forEach(function(n){str+=String.fromCharCode(n)});
+  return 'pay1_'+btoa(str).replace(/[+]/g,'-').replace(/[/]/g,'_').replace(/=+$/,'');
+}
+function ydPayGroups(state){
+  var out=new Map();
+  (state&&state.entries||[]).forEach(function(e){
+    if(!e||!e.id||e.type!=='i'||!e.iid||!e.payYm||e.demo||e.skip)return;
+    var k=JSON.stringify([e.iid,e.payYm]);
+    if(!out.has(k))out.set(k,new Map());
+    out.get(k).set(e.id,e);
+  });return out;
+}
+function ydNewDuplicate(local,cloud){
+  // If a former build already combined two indistinguishable confirmations,
+  // don't certify that a device with just one is protected by that union.
+  for(var pair of cloud){
+    var mine=local.get(pair[0]),remote=pair[1];if(!mine||remote.size<2)continue;
+    var seen=new Set();
+    for(var e of mine.values())if(remote.has(e.id)&&!e.payPart)seen.add(JSON.stringify(payReceiptBasis(e)));
+    for(var e of remote.values())if(!mine.has(e.id)&&!e.payPart&&seen.has(JSON.stringify(payReceiptBasis(e))))return true;
+  }
+  return false;
+}
+function ydCheckPayMerge(b,l,r,merged){
+  if(!(l&&r&&merged))return;
+  // A reserved deterministic ID must never collapse an unrelated imported
+  // transaction, even if it is not a planned income at all.
+  var payIdEntries=new Map();
+  [l,r].forEach(function(state){
+    var seen=new Set();
+    (state.entries||[]).forEach(function(e){
+      if(!e||typeof e.id!=='string'||!e.id.startsWith('pay1_'))return;
+      if(seen.has(e.id))throw {code:'pay-conflict'};seen.add(e.id);
+      var other=payIdEntries.get(e.id);
+      if(other&&(e.type!==other.type||e.iid!==other.iid||e.payYm!==other.payYm))throw {code:'pay-conflict'};
+      payIdEntries.set(e.id,e);
+    });
+  });
+  var left=ydPayGroups(l),right=ydPayGroups(r),base=ydPayGroups(b),survivors=ydPayGroups(merged);
+  if(ydNewDuplicate(left,survivors)||ydNewDuplicate(right,survivors))throw {code:'pay-conflict'};
+  survivors.forEach(function(m,key){
+    var a=left.get(key),z=right.get(key),common=base.get(key);
+    if(!a||!z)return;
+    var leftNew=false,rightNew=false;
+    m.forEach(function(e,id){
+      if(!e.payPart&&a.has(id)&&!z.has(id)&&!(common&&common.has(id)))leftNew=true;
+      if(!e.payPart&&z.has(id)&&!a.has(id)&&!(common&&common.has(id)))rightNew=true;
+      var ae=a.get(id),ze=z.get(id);
+      if(!ae||!ze||typeof id!=='string'||!id.startsWith('pay1_')||m3eq(payReceiptBasis(ae),payReceiptBasis(ze)))return;
+      // A verified edit may supersede its unmodified original. Without a
+      // common ancestor, two different corrections cannot be ordered safely.
+      // A deliberately restored value (including the original basis) may
+      // supersede an earlier corrected one. An unmarked stale original cannot.
+      var ar=+ae.payRestoreAt||0,zr=+ze.payRestoreAt||0;
+      if(ar>entryUpd(ze)&&ar<=entryUpd(ae)&&m3eq(payReceiptBasis(e),payReceiptBasis(ae)))return;
+      if(zr>entryUpd(ae)&&zr<=entryUpd(ze)&&m3eq(payReceiptBasis(e),payReceiptBasis(ze)))return;
+      var be=common&&common.get(id);
+      var leftOld=be?m3eq(payReceiptBasis(ae),payReceiptBasis(be)):payReceiptId(ae)===id;
+      var rightOld=be?m3eq(payReceiptBasis(ze),payReceiptBasis(be)):payReceiptId(ze)===id;
+      if(leftOld===rightOld||!m3eq(payReceiptBasis(e),payReceiptBasis(leftOld?ze:ae)))throw {code:'pay-conflict'};
+    });
+    // Never collapse historical IDs by amount/name. Partial receipts already
+    // recorded together stay together; ambiguous independent additions stop sync.
+    if(leftNew&&rightNew)throw {code:'pay-conflict'};
+  });
+}
+function merge3State(b,l,r){
+  var merged=merge3(b,l,r);
+  if(!merged)return merged;
+  ydCheckPayMerge(b,l,r,merged);
+  if(!(b&&b.markSkipRev||l&&l.markSkipRev||r&&r.markSkipRev))return merged;
+  var rev={},marks=new Set(merged.markSkip||[]);
+  [b,l,r].forEach(function(s){Object.entries(s&&s.markSkipRev||{}).forEach(function(pair){
+    var k=pair[0],n=pair[1],old=rev[k]||0;
+    if(!Number.isSafeInteger(n)||!n||!/^[ri]:/.test(k))return;
+    if(Math.abs(n)>Math.abs(old)||Math.abs(n)===Math.abs(old)&&n<old)rev[k]=n;
+  })});
+  Object.keys(rev).sort().forEach(function(k){if(rev[k]>0)marks.add(k);else marks.delete(k)});
+  return Object.assign({},merged,{markSkip:Array.from(marks).sort(),markSkipRev:rev});
+}
 function entrySyncSig(e){return syncContentSig('entries',e)}
 function ydEntityCovered(localArr,cloudArr,localGone,cloudGone,kind){
   kind=kind||'entries';
@@ -16737,7 +16889,7 @@ function ydEmpty(state){
   if((d.entries||[]).some(function(e){return !e.demo}))return false;
   // Пустая история не означает пустое устройство: удаление последней записи,
   // платежи и правила без операций должны быть отправлены и объединены с облаком.
-  if(Object.keys(tombMap(d)).length)return false;
+  if(Object.keys(tombMap(d)).length||Object.keys(d.markSkipRev||{}).length||(d.markSkip||[]).length)return false;
   for(var kind in SYNC_ID_LISTS){
     if(Object.keys(goneMap(d,kind)).length)return false;
     if(kind!=='entries'&&kind!=='accounts'&&(d[kind]||[]).some(function(e){return !e.demo}))return false;
@@ -16785,6 +16937,13 @@ async function ydCloudUnion(mainPack){
 }
 function ydLocalCoveredByCloud(local,cloud){
   if(!local||!cloud)return false;
+  if(ydNewDuplicate(ydPayGroups(local),ydPayGroups(cloud)))return false;
+  var lr=local.markSkipRev||{},cr=cloud.markSkipRev||{},cm=new Set(cloud.markSkip||[]);
+  for(var k of Object.keys(lr)){
+    var a=lr[k],z=cr[k]||0;
+    if(Math.abs(z)<Math.abs(a)||Math.abs(z)===Math.abs(a)&&a<0&&z>0||cm.has(k)!==(z>0))return false;
+  }
+  if((local.markSkip||[]).some(function(k){return !cm.has(k)&&!(cr[k]<0)}))return false;
   if(!ydEntityCovered(local.entries,cloud.entries,local.tomb,cloud.tomb,'entries'))return false;
   if(!ydEntityCovered(local.rules,cloud.rules,goneMap(local,'rules'),goneMap(cloud,'rules'),'rules'))return false;
   if(!ydEntityCovered(local.recur,cloud.recur,goneMap(local,'recur'),goneMap(cloud,'recur'),'recur'))return false;

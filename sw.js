@@ -44,6 +44,7 @@ const files = [
   'assets/glossy/frames/cat/blink.png',
   'assets/glossy/frames/cat/flip.png',
   'assets/glossy/frames/cat/idle.png',
+  'assets/glossy/frames/cat/neutral.png',
   'assets/glossy/frames/cat/react.png',
   'assets/glossy/frames/cat/sad.png',
   'assets/glossy/frames/cat/sleep.png',
@@ -52,6 +53,7 @@ const files = [
   'assets/glossy/frames/cher/blink.png',
   'assets/glossy/frames/cher/flip.png',
   'assets/glossy/frames/cher/idle.png',
+  'assets/glossy/frames/cher/neutral.png',
   'assets/glossy/frames/cher/react.png',
   'assets/glossy/frames/cher/sad.png',
   'assets/glossy/frames/cher/sleep.png',
@@ -60,6 +62,7 @@ const files = [
   'assets/glossy/frames/duck/blink.png',
   'assets/glossy/frames/duck/flip.png',
   'assets/glossy/frames/duck/idle.png',
+  'assets/glossy/frames/duck/neutral.png',
   'assets/glossy/frames/duck/react.png',
   'assets/glossy/frames/duck/sad.png',
   'assets/glossy/frames/duck/sleep.png',
@@ -68,6 +71,7 @@ const files = [
   'assets/glossy/frames/fluff/blink.png',
   'assets/glossy/frames/fluff/flip.png',
   'assets/glossy/frames/fluff/idle.png',
+  'assets/glossy/frames/fluff/neutral.png',
   'assets/glossy/frames/fluff/react.png',
   'assets/glossy/frames/fluff/sad.png',
   'assets/glossy/frames/fluff/sleep.png',
@@ -76,6 +80,7 @@ const files = [
   'assets/glossy/frames/frog/blink.png',
   'assets/glossy/frames/frog/flip.png',
   'assets/glossy/frames/frog/idle.png',
+  'assets/glossy/frames/frog/neutral.png',
   'assets/glossy/frames/frog/react.png',
   'assets/glossy/frames/frog/sad.png',
   'assets/glossy/frames/frog/sleep.png',
@@ -84,6 +89,7 @@ const files = [
   'assets/glossy/frames/listik/blink.png',
   'assets/glossy/frames/listik/flip.png',
   'assets/glossy/frames/listik/idle.png',
+  'assets/glossy/frames/listik/neutral.png',
   'assets/glossy/frames/listik/react.png',
   'assets/glossy/frames/listik/sad.png',
   'assets/glossy/frames/listik/sleep.png',
@@ -92,6 +98,7 @@ const files = [
   'assets/glossy/frames/mouse/blink.png',
   'assets/glossy/frames/mouse/flip.png',
   'assets/glossy/frames/mouse/idle.png',
+  'assets/glossy/frames/mouse/neutral.png',
   'assets/glossy/frames/mouse/react.png',
   'assets/glossy/frames/mouse/sad.png',
   'assets/glossy/frames/mouse/sleep.png',
@@ -100,6 +107,7 @@ const files = [
   'assets/glossy/frames/octopus/blink.png',
   'assets/glossy/frames/octopus/flip.png',
   'assets/glossy/frames/octopus/idle.png',
+  'assets/glossy/frames/octopus/neutral.png',
   'assets/glossy/frames/octopus/react.png',
   'assets/glossy/frames/octopus/sad.png',
   'assets/glossy/frames/octopus/sleep.png',
@@ -108,6 +116,7 @@ const files = [
   'assets/glossy/frames/one_eye/blink.png',
   'assets/glossy/frames/one_eye/flip.png',
   'assets/glossy/frames/one_eye/idle.png',
+  'assets/glossy/frames/one_eye/neutral.png',
   'assets/glossy/frames/one_eye/react.png',
   'assets/glossy/frames/one_eye/sad.png',
   'assets/glossy/frames/one_eye/sleep.png',
@@ -116,6 +125,7 @@ const files = [
   'assets/glossy/frames/puff/blink.png',
   'assets/glossy/frames/puff/flip.png',
   'assets/glossy/frames/puff/idle.png',
+  'assets/glossy/frames/puff/neutral.png',
   'assets/glossy/frames/puff/react.png',
   'assets/glossy/frames/puff/sad.png',
   'assets/glossy/frames/puff/sleep.png',
@@ -124,6 +134,7 @@ const files = [
   'assets/glossy/frames/puhlik/blink.png',
   'assets/glossy/frames/puhlik/flip.png',
   'assets/glossy/frames/puhlik/idle.png',
+  'assets/glossy/frames/puhlik/neutral.png',
   'assets/glossy/frames/puhlik/react.png',
   'assets/glossy/frames/puhlik/sad.png',
   'assets/glossy/frames/puhlik/sleep.png',
@@ -132,6 +143,7 @@ const files = [
   'assets/glossy/frames/rat/blink.png',
   'assets/glossy/frames/rat/flip.png',
   'assets/glossy/frames/rat/idle.png',
+  'assets/glossy/frames/rat/neutral.png',
   'assets/glossy/frames/rat/react.png',
   'assets/glossy/frames/rat/sad.png',
   'assets/glossy/frames/rat/sleep.png',
@@ -140,6 +152,7 @@ const files = [
   'assets/glossy/frames/rozhastik/blink.png',
   'assets/glossy/frames/rozhastik/flip.png',
   'assets/glossy/frames/rozhastik/idle.png',
+  'assets/glossy/frames/rozhastik/neutral.png',
   'assets/glossy/frames/rozhastik/react.png',
   'assets/glossy/frames/rozhastik/sad.png',
   'assets/glossy/frames/rozhastik/sleep.png',
@@ -148,6 +161,7 @@ const files = [
   'assets/glossy/frames/rozhok/blink.png',
   'assets/glossy/frames/rozhok/flip.png',
   'assets/glossy/frames/rozhok/idle.png',
+  'assets/glossy/frames/rozhok/neutral.png',
   'assets/glossy/frames/rozhok/react.png',
   'assets/glossy/frames/rozhok/sad.png',
   'assets/glossy/frames/rozhok/sleep.png',
@@ -156,6 +170,7 @@ const files = [
   'assets/glossy/frames/skel/blink.png',
   'assets/glossy/frames/skel/flip.png',
   'assets/glossy/frames/skel/idle.png',
+  'assets/glossy/frames/skel/neutral.png',
   'assets/glossy/frames/skel/react.png',
   'assets/glossy/frames/skel/sad.png',
   'assets/glossy/frames/skel/sleep.png',
@@ -164,6 +179,7 @@ const files = [
   'assets/glossy/frames/skelf/blink.png',
   'assets/glossy/frames/skelf/flip.png',
   'assets/glossy/frames/skelf/idle.png',
+  'assets/glossy/frames/skelf/neutral.png',
   'assets/glossy/frames/skelf/react.png',
   'assets/glossy/frames/skelf/sad.png',
   'assets/glossy/frames/skelf/sleep.png',
@@ -172,6 +188,7 @@ const files = [
   'assets/glossy/frames/slime/blink.png',
   'assets/glossy/frames/slime/flip.png',
   'assets/glossy/frames/slime/idle.png',
+  'assets/glossy/frames/slime/neutral.png',
   'assets/glossy/frames/slime/react.png',
   'assets/glossy/frames/slime/sad.png',
   'assets/glossy/frames/slime/sleep.png',
@@ -180,6 +197,7 @@ const files = [
   'assets/glossy/frames/straw/blink.png',
   'assets/glossy/frames/straw/flip.png',
   'assets/glossy/frames/straw/idle.png',
+  'assets/glossy/frames/straw/neutral.png',
   'assets/glossy/frames/straw/react.png',
   'assets/glossy/frames/straw/sad.png',
   'assets/glossy/frames/straw/sleep.png',
@@ -188,6 +206,7 @@ const files = [
   'assets/glossy/frames/tonguey/blink.png',
   'assets/glossy/frames/tonguey/flip.png',
   'assets/glossy/frames/tonguey/idle.png',
+  'assets/glossy/frames/tonguey/neutral.png',
   'assets/glossy/frames/tonguey/react.png',
   'assets/glossy/frames/tonguey/sad.png',
   'assets/glossy/frames/tonguey/sleep.png',
@@ -196,6 +215,7 @@ const files = [
   'assets/glossy/frames/ushastik/blink.png',
   'assets/glossy/frames/ushastik/flip.png',
   'assets/glossy/frames/ushastik/idle.png',
+  'assets/glossy/frames/ushastik/neutral.png',
   'assets/glossy/frames/ushastik/react.png',
   'assets/glossy/frames/ushastik/sad.png',
   'assets/glossy/frames/ushastik/sleep.png',
@@ -392,23 +412,24 @@ function cacheBuildOf(key) {
 function hexHash(value) {
   return /^[0-9a-f]{64}$/.test(value || '');
 }
-function requiredShellFiles(includeVupsen) {
-  return includeVupsen ? files : files.filter(file => file !== 'assets/vupsen.js');
-}
-async function cachedShellRequiresVupsen(cache) {
+async function requiredCachedFiles(cache) {
+  // Judge a previous build by its own shell, not by whether a missing asset
+  // happens to be listed in its cached manifest. New builds need all 20 frames.
   const hit = await cache.match(entry);
-  if (!hit) return true;
+  if (!hit) return files;
   try {
-    return /(?:src|href)=["']assets\/vupsen\.js["']/.test(await hit.clone().text());
-  } catch (_) {
-    return true;
-  }
+    const html = await hit.clone().text();
+    const vupsen = /(?:src|href)=["']assets\/vupsen\.js["']/.test(html);
+    const neutral = html.includes('<meta name="pet-neutral-frames" content="1">');
+    return files.filter(file => (vupsen || file !== 'assets/vupsen.js') &&
+      (neutral || !/^assets\/glossy\/frames\/[^/]+\/neutral\.png$/.test(file)));
+  } catch (_) { return files; }
 }
 async function cacheHasAllFiles(key) {
   const cache = await caches.open(key);
   if (!await cache.match(entry)) return false;
   const expectedBuild = cacheBuildOf(key);
-  const includeVupsen = await cachedShellRequiresVupsen(cache);
+  const required = await requiredCachedFiles(cache);
   const manifestHit = await cache.match(new URL('shell-manifest.json', scope));
   if (manifestHit) {
     let manifest;
@@ -419,7 +440,6 @@ async function cacheHasAllFiles(key) {
     if (!manifest.files || typeof manifest.files !== 'object' || Array.isArray(manifest.files)) return false;
     const names = Object.keys(manifest.files);
     if (!names.length) return false;
-    const required = requiredShellFiles(includeVupsen);
     for (const file of required) {
       if (!hexHash(manifest.files[file])) return false;
       if (!await cache.match(new URL(file, scope))) return false;
@@ -430,7 +450,6 @@ async function cacheHasAllFiles(key) {
     return true;
   }
   // Без манифеста обязательность vupsen.js задаёт сохранённый index.html, а не наличие файла.
-  const required = requiredShellFiles(includeVupsen);
   for (const file of required) {
     if (!await cache.match(new URL(file, scope))) return false;
   }

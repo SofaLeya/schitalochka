@@ -1326,7 +1326,8 @@ test('итоги завершённого года и затем итог нед
     d.unameAsked = 1; localStorage.setItem('podkopka-v1', JSON.stringify(d));
   });
   await page.reload();
-  await expect(page.locator('.monster')).toContainText('Итоги 2026 года');
+  await expect(page.locator('.monster')).toContainText('Твой 2026');
+  await page.click('[data-a=yearOpen]');
   await page.click('[data-a=yrOk]');
   await expect(page.locator('.monster')).toContainText('Итог недели');
   await page.click('[data-a=wkOk]');

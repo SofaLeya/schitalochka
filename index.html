@@ -1479,6 +1479,13 @@ button[data-a=petHide]{min-height:var(--ux-hit);padding:10px 0;align-self:flex-s
 .cash-gap-full{display:grid;gap:6px;min-width:0}
 .cash-gap-ok{font-weight:700}
 .cash-gap-short{color:var(--warn);font-weight:700}
+.cash-gap-uncertain{display:grid;gap:6px;min-width:0;padding:8px 10px;border-radius:12px;border:1px solid color-mix(in srgb,var(--warn) 35%,var(--line));background:var(--surface2)}
+.cash-gap-uncertain-row{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;min-width:0;padding:5px 0;border-top:1px solid var(--line);font-size:13px}
+.cash-gap-uncertain-row>p{flex:1 0 100%;min-width:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere;line-height:1.35}
+.cash-gap-uncertain-row .cash-gap-uncertain-kind{font-size:11px;color:var(--muted);flex:1 0 100%}
+.cash-gap .cash-gap-uncertain-row .btn,.cash-gap-explain .cash-gap-uncertain-row .btn{width:auto;flex:1 1 124px;min-width:0;min-height:44px;padding:5px 8px;font-size:12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+.cash-gap-uncertain summary{display:flex;align-items:center;min-height:44px;color:var(--accent);font-weight:600;font-size:13px;cursor:pointer}
+.cash-gap-uncertain summary:after{content:'⌄';margin-left:auto}.cash-gap-uncertain details[open] summary:after{content:'⌃'}
 .cash-gap .btn{width:100%;min-height:48px}
 .cash-gap-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border-radius:12px;background:var(--bg)}
 .cash-gap-tabs button{min-width:0;min-height:44px;display:grid;place-content:center;gap:2px;padding:5px 3px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:inherit;font-weight:700;text-align:center;line-height:1.2}
@@ -6169,6 +6176,21 @@ function cashGapForecast(){
 }
 var cashGapRendered=null,cashGapExpanded=false,cashGapView='now';
 function cashGapMoney(n){return Number.isInteger(cashGapMinor(n))?money(n).replace(/\s+₽/g,'\u00a0₽'):cashGapDetailMoney(n)}
+function cashGapUncertainDate(date){return dlabel(date)+(date.slice(0,4)!==T.slice(0,4)?' '+date.slice(0,4):'')}
+function cashGapUncertainLabel(e){return String(e.name||'Поступление')+' · '+cashGapUncertainDate(e.date)+' · '+cashGapMoney(e.amt)}
+function cashGapUncertainRow(e){
+  var canFinal=e.partial&&e.receiptIds&&e.receiptIds.length;
+  return '<div class="cash-gap-uncertain-row"><p>'+esc(cashGapUncertainLabel(e))+'</p>'+
+    (!S.demo&&canFinal?'<button type="button" class="btn ghost sm" data-a="cashGapFinal" data-v="'+esc(encodeURIComponent(e.finalKey))+'">Остаток не ожидаю</button>':'')+
+    (!S.demo&&!canFinal?'<button type="button" class="btn ghost sm" data-a="planNavigate" data-v="inc" data-id="'+esc(e.id)+'" data-event-date="'+esc(e.date)+'">Уточнить в доходах</button>':'')+
+    '<span class="cash-gap-uncertain-kind">'+(e.partial?'Остаток частичной выплаты'+(canFinal?' · если ещё ждёшь, оставь как есть':''):'Поступление не отмечено')+'</span></div>';
+}
+function cashGapUncertainHtml(rows,all){
+  if(!rows||!rows.length)return '';
+  return '<section class="cash-gap-uncertain"><p class="cash-gap-short">'+(all?'Не учтено'+(rows.length>1?' '+rows.length+' '+plw(rows.length,'поступление','поступления','поступлений'):'')+':':'Уточни поступления ('+rows.length+'): они не учтены в прогнозе.')+'</p>'+
+    (all?rows.map(cashGapUncertainRow).join(''):cashGapUncertainRow(rows[0])+(rows.length>1?'<details><summary>Ещё '+(rows.length-1)+' · показать все</summary>'+rows.slice(1).map(cashGapUncertainRow).join('')+'</details>':''))+
+    (all?'<p class="fine">Уточни в Доходах.</p>':'')+'</section>';
+}
 function cashGapCompactHtml(f){
   var rows=[],w=f.walk;
   function line(text,warn){rows.push('<span'+(warn?' class="cash-gap-alert"':'')+'>'+esc(text)+'</span>')}
@@ -6185,7 +6207,7 @@ function cashGapCompactHtml(f){
   }
   else if(f.rec&&!f.scopeFx)line('Можно снизить до '+cashGapMoney(f.rec.limit)+'/день до '+dlabel(f.rec.until),false);
   if(f.temp&&f.scopeEnd<f.temp.until)line('Прогноз только до '+dlabel(f.scopeEnd),true);
-  if(f.uncertain&&f.uncertain.length)line('Уточни поступления ('+f.uncertain.length+')',true);
+  if(f.uncertain&&f.uncertain.length){line('Уточни поступления ('+f.uncertain.length+')',true);line(cashGapUncertainLabel(f.uncertain[0]))}
   if(f.later&&!f.scopeFx){
     var l=f.later,ps=l.periods||[],known=ps.filter(function(p){return !p.bridge&&!p.unknown&&!p.fxGap});
     if(l.fxGap)line('После срока: нет курса валюты',true);
@@ -6220,7 +6242,7 @@ function cashGapCardHtml(){
   if(S.simple)return '';
   var f=cashGapForecast(),w=f.walk;
   if(PI_ON)cashGapRendered={state:S,day:T,rates:RT,forecast:f};
-  if(f.scopeFx)return cashGapCardWrap(f,'<p class="fine">Прогноз на 60 дней пока нельзя посчитать: нет курса валюты. Остатки и план не меняю.</p>'+(f.temp?'<p class="cash-gap-limit">Лимит '+cashGapMoney(f.temp.v)+'/день до '+esc(dlabel(f.temp.until))+' включительно.</p>'+cashGapTempActions():''));
+  if(f.scopeFx)return cashGapCardWrap(f,'<p class="fine">Прогноз на 60 дней пока нельзя посчитать: нет курса валюты. Остатки и план не меняю.</p>'+(f.temp?'<p class="cash-gap-limit">Лимит '+cashGapMoney(f.temp.v)+'/день до '+esc(dlabel(f.temp.until))+' включительно.</p>'+cashGapTempActions():'')+cashGapUncertainHtml(f.uncertain));
   var body='',later=cashGapLaterHtml(f,true);
   var tempLabel=f.temp?'Временный лимит '+cashGapMoney(f.temp.v)+'/день до '+esc(dlabel(f.temp.until)):'';
   if(!f.gap){
@@ -6244,7 +6266,7 @@ function cashGapCardHtml(){
       body+='<button type="button" class="btn" data-a="cashGapApply">Применить лимит</button>';
   }
   if(f.temp&&f.scopeEnd<f.temp.until)body+='<p class="fine">До конца временного лимита ещё дальше; надёжного прогноза на весь срок пока нет.</p>';
-  if(f.uncertain&&f.uncertain.length)body+='<p class="cash-gap-short">Уточни поступления ('+f.uncertain.length+'): они не учтены в прогнозе.</p>';
+  body+=cashGapUncertainHtml(f.uncertain);
   if(f.temp){if(f.gap)body+='<p class="cash-gap-limit">'+tempLabel+' вкл.</p><p class="fine">Затем обычный план.</p>';body+=cashGapTempActions()}
   body+=cashGapExplainButton();
   return cashGapCardWrap(f,body,later?later+cashGapExplainButton('later'):'');
@@ -6342,7 +6364,7 @@ function cashGapExplainSheet(){
     '<div class="cash-gap-detail-list">'+breakdown('bill','Платежи',parts.bills)+breakdown('save','Копилки',parts.saves)+breakdown('life','На жизнь',parts.life)+'</div>'+
     (f.gap&&endBal>=0?'<p class="fine">Даже если в конце плюс, деньги могут закончиться раньше.</p>':'')+
     help+(f.temp&&f.scopeEnd<f.temp.until?'<p class="fine">До конца временного лимита ещё дальше; здесь показана только проверенная часть срока.</p>':'')+cashGapLaterHtml(f)+
-    (uncertain.length?'<div class="fine"><p>Не учтено'+(uncertain.length>1?' '+uncertain.length+' '+plw(uncertain.length,'поступление','поступления','поступлений'):'')+':</p>'+uncertain.slice(0,2).map(function(e){return '<p>'+esc(e.name)+' · '+esc(dlabel(e.date))+' · '+cashGapMoney(e.amt)+'</p>'+(!S.demo&&e.partial&&e.receiptIds&&e.receiptIds.length?'<button type="button" class="btn ghost sm" data-a="cashGapFinal" data-v="'+esc(encodeURIComponent(e.finalKey))+'">Остаток не ожидаю</button>':'')}).join('')+(uncertain.length>2?'<p>Ещё '+(uncertain.length-2)+'.</p>':'')+'<p>Уточни в Доходах.</p></div>':'')+
+    cashGapUncertainHtml(uncertain,true)+
     (f.temp?'<p class="fine">Временный лимит '+cashGapMoney(f.temp.v)+' в день по '+esc(dlabel(f.temp.until))+' включительно.</p>':'')+
     '</div><button type="button" class="btn ghost" data-a="close">Закрыть</button>');
 }
@@ -6357,7 +6379,7 @@ function cashGapFinalAsk(encoded){
   var key;try{key=decodeURIComponent(encoded)}catch(e){return}
   var target=cashGapFinalTarget(key);if(!target){toast('Поступление изменилось. Проверь прогноз.',true);return}
   var receiptId=target.receipt.id,receiptAmt=+target.receipt.amt,receiptDate=target.receipt.date,remaining=target.event.amt;
-  uiConfirm('Больше не ждёшь остаток '+cashGapMoney(remaining)+' от «'+target.event.name+'» '+dlabel(target.event.date)+'? Уже записанный приход и баланс останутся прежними.','Не ожидаю','Отмена').then(function(ok){
+  uiConfirm('Больше не ждёшь остаток '+cashGapMoney(remaining)+' от «'+target.event.name+'» '+cashGapUncertainDate(target.event.date)+'? Уже записанный приход и баланс останутся прежними.','Не ожидаю','Отмена').then(function(ok){
     if(!ok||S.demo||loadCorrupt)return;
     var current=cashGapFinalTarget(key);
     if(!current||current.receipt.id!==receiptId||+current.receipt.amt!==receiptAmt||current.receipt.date!==receiptDate||current.event.amt!==remaining){toast('Поступление изменилось. Проверь прогноз.',true);return}

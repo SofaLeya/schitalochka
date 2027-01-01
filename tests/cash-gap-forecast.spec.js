@@ -1430,3 +1430,66 @@ test('combined purchase forecast keeps the first and maximum minor-unit deficits
   expect(chat.replace(/\u00a0/g,' ')).toContain('не хватит 0,01 ₽ (30 декабря)');
   expect(chat.replace(/\u00a0/g,' ')).toContain('Максимальная нехватка 0,03 ₽ (31 декабря)');
 });
+
+test('safe temporary plan: overdue partial payout shows exact source/date/remainder, confirms, cancels and undoes directly on card',async({page})=>{
+  const long='Очень длинное название источника выплат, который не помещался в карточку';
+  const state=isolated({
+    simple:false,dayLimit:500,planFrom:'2026-12-01',rare:[],
+    dayLimitTemp:{v:500,from:'2026-12-30',until:'2027-01-15',ordinary:500},
+    accounts:[{id:'main',name:'Карта',type:'main',start:100000}],
+    incomes:[
+      {id:'late',name:long,amt:2472,day:29,scheduled:'2026-12-29',sourceYM:'2026-12',acc:'main'},
+      {id:'late2',name:'Другая частичная',amt:300,day:30,scheduled:'2026-12-30',sourceYM:'2026-12',acc:'main'},
+      {id:'none',name:'Целиком не поступила',amt:90,day:31,scheduled:'2026-12-31',sourceYM:'2026-12',acc:'main'}
+    ],
+    entries:[
+      {id:'got',type:'i',amt:1612,date:'2026-12-29',acc:'main',iid:'late',payYm:'2026-12',cat:'salary'},
+      {id:'got2',type:'i',amt:200,date:'2026-12-30',acc:'main',iid:'late2',payYm:'2026-12',cat:'salary'}
+    ]
+  });
+  await openApp(page,state,{clock:'2027-01-02',width:320});
+  const f=await page.evaluate(()=>window.__CG.forecast());
+  expect(f.gap).toBeFalsy();expect(f.temp.v).toBe(500);
+  expect(f.uncertain.find(e=>e.id==='late').amt).toBe(860);
+  await openPlan(page,false);
+  const card=page.getByRole('region',{name:'Хватит ли денег'});
+  await expect(card.locator('.cash-gap-compact')).toContainText(long);
+  await expect(card.locator('.cash-gap-compact')).toContainText('29 декабря 2026');
+  await expect(card.locator('.cash-gap-compact')).toContainText('860 ₽');
+  await card.locator('[data-a=cashGapToggle]').click();
+  const panel=card.locator('.cash-gap-uncertain'),row=panel.locator('.cash-gap-uncertain-row').filter({hasText:long});
+  await expect(row).toBeVisible();await expect(row).toContainText('Остаток частичной выплаты');
+  expect(await row.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBeTruthy();
+  await panel.locator('summary').click();
+  const none=panel.locator('.cash-gap-uncertain-row').filter({hasText:'Целиком не поступила'});
+  await expect(none).toBeVisible();await expect(none.getByRole('button',{name:'Остаток не ожидаю'})).toHaveCount(0);
+  await expect(none.getByRole('button',{name:'Уточнить в доходах'})).toBeVisible();
+  await none.getByRole('button',{name:'Уточнить в доходах'}).click();
+  const payment=page.locator('#ov .income-detail-sheet');
+  await expect(payment).toContainText('Целиком не поступила');
+  await expect(payment).toContainText('90 ₽');
+  await payment.getByRole('button',{name:'Закрыть список выплат'}).click();
+  expect(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBeTruthy();
+  const current=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
+  const before=await current(),balance=await page.evaluate(()=>window.__CG.bal());
+  await row.getByRole('button',{name:'Остаток не ожидаю'}).click();
+  let confirm=page.getByRole('dialog').filter({hasText:'Больше не ждёшь остаток'});
+  await expect(confirm).toContainText('860 ₽');
+  await confirm.getByRole('button',{name:'Отмена'}).click();
+  expect((await current()).entries.find(e=>e.id==='got').cashGapFinal).toBeFalsy();
+  await row.getByRole('button',{name:'Остаток не ожидаю'}).click();
+  await confirm.getByRole('button',{name:'Не ожидаю'}).click();
+  await expect(panel).not.toContainText(long);
+  expect((await current()).entries.find(e=>e.id==='got').cashGapFinal).toBeTruthy();
+  expect(await page.evaluate(()=>window.__CG.bal())).toBe(balance);
+  expect((await current()).dayLimitTemp).toEqual(before.dayLimitTemp);
+  expect((await page.evaluate(()=>window.__CG.forecast())).uncertain.find(e=>e.id==='late')).toBeFalsy();
+  await page.getByRole('button',{name:'Отменить',exact:true}).click();
+  await expect(panel).toContainText(long);
+  expect((await current()).entries.find(e=>e.id==='got').cashGapFinal).toBeNull();
+  expect(await page.evaluate(()=>window.__CG.bal())).toBe(balance);
+  expect((await current()).dayLimitTemp).toEqual(before.dayLimitTemp);
+  await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('podkopka-v1'));s.demo=true;window.__CG.adopt(s)});
+  await expect(page.locator('[data-a=cashGapFinal]')).toHaveCount(0);
+  await expect(page.locator('.cash-gap-uncertain [data-a=planNavigate]')).toHaveCount(0);
+});

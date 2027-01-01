@@ -5,6 +5,7 @@
 <title>считалОчка</title>
 <meta name="theme-color" content="#14111c">
 <meta name="app-build" content="__BUILD__">
+<meta name="pet-neutral-frames" content="1">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="считалОчка">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -7327,7 +7328,7 @@ var MONS=[
 var GLOSSY_BASE='assets/glossy/frames/';
 var GLOSSY_IDS={fluff:1,puff:1,slime:1,rat:1,mouse:1,frog:1,duck:1,cat:1,skel:1,skelf:1,straw:1,cher:1,rozhastik:1,octopus:1,one_eye:1,tonguey:1,puhlik:1,rozhok:1,ushastik:1,listik:1};
 function glossySrc(kind,frame){return GLOSSY_BASE+(GLOSSY_IDS[kind]?kind:'fluff')+'/'+(frame||'idle')+'.png'}
-function glossyMoodFrame(mood){return ({hungry:'sleep',calm:'idle',happy:'idle',joy:'react',think:'think',worried:'worried',sad:'sad'})[mood]||'idle'}
+function glossyMoodFrame(mood){return ({hungry:'sleep',neutral:'neutral',calm:'idle',happy:'idle',joy:'react',think:'think',worried:'worried',sad:'sad'})[mood]||'idle'}
 
 function petKind(){var k=S&&S.pet&&S.pet.kind;return MONS.some(function(m){return m.id===k})?k:'fluff'}
 function monsVisible(cur){return MONS.filter(function(m){return !m.hidden||m.id===cur})}
@@ -7604,6 +7605,7 @@ function mEyes(mood,xs,y,r,col){if(SKNOFACE)return '';
 }
 var SKNOFACE=false;
 function mMouth(mood,cx,cy,w,teeth){if(SKNOFACE)return '';
+  if(mood==='neutral')return '<path d="M'+(cx-w*.45)+' '+(cy+w*.16)+' q'+(w*.45)+' '+(w*.11)+' '+(w*.9)+' 0" stroke="'+INK+'" stroke-width="3.5" fill="none" stroke-linecap="round"/>';
   if(mood==='happy'||mood==='joy'){
     var s='<path d="M'+(cx-w)+' '+cy+' Q'+cx+' '+(cy+w*1.7)+' '+(cx+w)+' '+cy+' Z" fill="'+INK+'"/><ellipse cx="'+cx+'" cy="'+(cy+w*0.6)+'" rx="'+(w*0.42)+'" ry="'+(w*0.2)+'" fill="#ff7ab8"/>';
     if(teeth==='up')s+='<path d="M'+(cx-w*0.35-5)+' '+(cy+w*0.74)+' l5 -11 l5 11z M'+(cx+w*0.35-5)+' '+(cy+w*0.74)+' l5 -11 l5 11z" fill="#fff"/>';
@@ -7678,6 +7680,7 @@ function kMouth(mood,cx,cy,w,lc,fill,tc){
   var s='';
   function ticks(y0,y1){var t='';for(var k=0;k<=5;k++){var u=k/5,x=cx-w*0.6+1.2*w*u,y=y0+2*u*(1-u)*(y1-y0);t+='M'+x.toFixed(1)+' '+(y-3.5).toFixed(1)+' L'+x.toFixed(1)+' '+(y+3.5).toFixed(1)+' '}return t}
   var ln='stroke="'+lc+'" stroke-linecap="round" fill="none"';
+  if(mood==='neutral')return '<path d="M'+(cx-w*.6)+' '+(cy+w*.12)+' Q'+cx+' '+(cy+w*.22)+' '+(cx+w*.6)+' '+(cy+w*.12)+'" '+ln+' stroke-width="3"/><path d="'+ticks(cy+w*.12,cy+w*.22)+'" '+ln+' stroke-width="2"/>';
   if(mood==='happy'||mood==='joy'){
     var dp=mood==='joy'?1.7:1.15;
     s+='<path d="M'+(cx-w)+' '+cy+' Q'+cx+' '+(cy+w*dp)+' '+(cx+w)+' '+cy+' Z" fill="'+fill+'" stroke="'+lc+'" stroke-width="2" stroke-linejoin="round"/>';
@@ -7926,7 +7929,7 @@ var FLAT_NEW={rozhastik:1,octopus:1,one_eye:1,tonguey:1,puhlik:1,rozhok:1,ushast
 function petVisualStyle(v){return v==='flat'?'flat':'glossy'}
 var FLAT_BLINK=false;
 function flatSprite(kind,frame){
-  var mood=({idle:'calm',react:'happy',flip:'joy',blink:'calm',sleep:'hungry',think:'think',worried:'worried',sad:'sad'})[frame]||'calm',s;
+  var mood=({idle:'calm',neutral:'neutral',react:'happy',flip:'joy',blink:'calm',sleep:'hungry',think:'think',worried:'worried',sad:'sad'})[frame]||'calm',s;
   FLAT_BLINK=frame==='blink';try{
     if(FLAT_NEW[kind])s=flatExtraChar(kind,mood);
     else s=stkChar(kind,mood,(mood==='hungry'&&(kind==='skel'||kind==='skelf'))?'sleep':'');
@@ -8526,7 +8529,10 @@ function monsterCard(me,net,dnum){
     if(!dayNet(Yb).n&&(S.noSpend||[]).indexOf(Yb)<0&&S.entries.some(function(x){return !x.demo&&x.date<Yb}))nsBtn+='<button class="btn sm" style="align-self:flex-start" data-a="noSpendY">Вчера без трат: забрать ⭐</button>'}
   var sb=splitBub(),na=payday||sb?'':nameAsk(),tb=pp||sb||na?null:(yearTip(PD)||weekTip(PD,hr)||monTip(PD,td,hr));if(tb&&!payday)mood=tb.mood;
   /* Небольшой перерасход в самой дневной реплике — спокойная реакция; события и крупные превышения как прежде. */
-  if(aboveDay&&hr>=7&&!(tb&&tb.kind==='year'&&!payday)&&!(slightDayOver&&mood==='calm'&&!payday&&!tb&&!sb&&!na)&&(mood==='joy'||mood==='happy'||mood==='calm'))mood='think';
+  if(aboveDay&&hr>=7&&!(tb&&tb.kind==='year'&&!payday)&&(mood==='joy'||mood==='happy'||mood==='calm')){
+    if(slightDayOver&&mood==='calm'&&!payday&&!tb&&!sb&&!na){if(!prd)mood='neutral'}
+    else mood='think';
+  }
   var message='<div class="bub">'+esc(msg)+'</div>',extra=sb||(tb&&tb.html);
   var bubble=payday?message+(extra||''):na||extra||message;
   return '<div class="monster-panel"><div class="card monster'+(petSize()==='l'?' big':'')+(petBgOn()&&petBgOp()>0?' hasbg'+(MAGIC_BGS.indexOf(petBgMode())>=0?' magic-bg':''):'')+'">'+stage(mood,hr,lim?g2().L:(+S.g2L||1),pp?'pay':(mood==='sad'&&lim&&r>1.3?'shrug':''))+'<div class="mt"><b class="pet-heading"><span class="pet-name">'+esc(petName())+'</span><button class="fine"'+petPickAttrs('app')+' style="text-decoration:underline"><span>Сменить</span></button></b>'+bubble+nsBtn+'</div></div>'+progCard()+'</div>'+planAsk();

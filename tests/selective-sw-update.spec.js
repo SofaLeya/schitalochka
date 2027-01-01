@@ -11,10 +11,13 @@ const CURRENT = 'a'.repeat(40);
 const NEXT = 'b'.repeat(40);
 const root = path.join(__dirname, '..');
 const legacySw = fsSync.readFileSync(path.join(__dirname, 'fixtures/legacy-shell-sw.js'), 'utf8');
+const neutralMarker = '<meta name="pet-neutral-frames" content="1">';
 const shellFiles = (() => {
   const sw = fsSync.readFileSync(path.join(root, 'sw.js'), 'utf8');
   return [...sw.split('const files = [')[1].split('];')[0].matchAll(/'([^']+)'/g)].map(match => match[1]);
 })();
+
+const neutralFiles = shellFiles.filter(file => file.endsWith('/neutral.png'));
 
 function intendedFile(file, build, extras = {}) {
   return publishedFile(file, build, { ...extras, corruptNetwork: null });
@@ -27,7 +30,12 @@ async function publishedFile(file, build, extras = {}) {
   let body = file === 'version.txt' ? Buffer.from(build) : await fs.readFile(path.join(root, file));
   if (file === 'index.html' || file === 'sw.js') body = Buffer.from(body.toString().replace('__BUILD__', build));
   if (file === 'index.html' && extras.legacy) {
-    body = Buffer.from(body.toString().replace(/\s*<script src="assets\/vupsen\.js"><\/script>/, ''));
+    body = Buffer.from(body.toString().replace(neutralMarker, '').replace(/\s*<script src="assets\/vupsen\.js"><\/script>/, ''));
+  }
+  if (file === 'assets/glossy/manifest.json' && extras.legacy) {
+    const pets=JSON.parse(body);
+    for(const pet of Object.values(pets)) delete pet.frames.neutral;
+    body=Buffer.from(JSON.stringify(pets,null,2)+'\n');
   }
   if (extras.changeTgbk && file === 'tgbk.js') body = Buffer.from(`${body}\n// changed asset ${build}`);
   if (extras.changeAppUpdate && file === 'app-update.js') body = Buffer.from(`${body}\n// changed update ${build}`);
@@ -39,6 +47,7 @@ async function publishedFile(file, build, extras = {}) {
 async function publishedManifest(build, extras = {}) {
   const files = {};
   for (const file of shellFiles) {
+    if(extras.legacy && (neutralFiles.includes(file)||file==='assets/vupsen.js')) continue;
     files[file] = crypto.createHash('sha256').update(await intendedFile(file, build, extras)).digest('hex');
   }
   return { build, files };
@@ -166,7 +175,7 @@ test.describe('выборочное обновление оболочки', () =
       execFileSync('python3', [path.join(root, '.github/write-shell-manifest.py'), dir], { encoding: 'utf8' });
       const manifest = JSON.parse(await fs.readFile(path.join(dir, 'shell-manifest.json'), 'utf8'));
       expect(manifest.build).toBe(NEXT);
-      expect(Object.keys(manifest.files)).toHaveLength(273);
+      expect(Object.keys(manifest.files)).toHaveLength(293);
       for (const file of shellFiles) {
         const hash = crypto.createHash('sha256').update(await fs.readFile(path.join(dir, file))).digest('hex');
         expect(manifest.files[file], file).toBe(hash);
@@ -186,7 +195,7 @@ test.describe('выборочное обновление оболочки', () =
       await page.goto(url);
       await waitReady(page);
       const cold = swDownloads(state.log, CURRENT);
-      expect(cold).toHaveLength(273);
+      expect(cold).toHaveLength(293);
 
       state.log = [];
       state.build = NEXT;
@@ -206,7 +215,7 @@ test.describe('выборочное обновление оболочки', () =
       await expect(page.getByRole('heading', { name: 'Кошелёк' })).toBeVisible();
       const manifest = await publishedManifest(NEXT);
       const rows = await offlineShell(page);
-      expect(rows).toHaveLength(273);
+      expect(rows).toHaveLength(293);
       expect(rows.every(row => row.ok && row.cached && row.hash === manifest.files[row.file])).toBe(true);
       expect(await page.evaluate(() => JSON.parse(localStorage.getItem('podkopka-v1')).entries[0].note)).toBe('Книга');
     } finally {
@@ -235,8 +244,11 @@ test.describe('выборочное обновление оболочки', () =
       state.log = [];
       await updateToWaiting(page);
       const update = swDownloads(state.log, NEXT);
-      expect(update.map(row => row.file).sort()).toEqual(['assets/vupsen.js', 'index.html']);
-      expect(update.reduce((n, row) => n + row.bytes, 0)).toBe((await publishedFile('index.html', NEXT)).length + (await publishedFile('assets/vupsen.js', NEXT)).length);
+      const expectedDownloads = [...neutralFiles, 'assets/glossy/manifest.json', 'assets/vupsen.js', 'index.html'].sort();
+      expect(neutralFiles).toHaveLength(20);
+      expect(update.map(row => row.file).sort()).toEqual(expectedDownloads);
+      const expectedSizes = await Promise.all(expectedDownloads.map(async f => (await publishedFile(f, NEXT)).length));
+      expect(update.reduce((n, row) => n + row.bytes, 0)).toBe(expectedSizes.reduce((a,b)=>a+b,0));
 
       const waitingState = await page.evaluate(async next => {
         const cache = await caches.open(`schitalochka-shell:/schitalochka/:${next}`);
@@ -589,7 +601,7 @@ test.describe('выборочное обновление оболочки', () =
     }
   });
 
-  test('переход 272→273 не смешивает offline fallback и сохраняет старый shell до активации', async ({ page, context }) => {
+  test('переход 272→293 не смешивает offline fallback и сохраняет старый shell до активации', async ({ page, context }) => {
     const state = { build: CURRENT, extras: {}, log: [], legacy: true };
     const server = await startFixture(state);
     const url = `http://127.0.0.1:${server.address().port}/schitalochka/`;
@@ -785,4 +797,33 @@ test.describe('выборочное обновление оболочки', () =
       await new Promise(resolve => server.close(resolve));
     }
   });
+});
+
+test('fallback recognizes a complete 273-file shell but rejects missing neutral art in its successor',async()=>{
+  const vm=require('node:vm');
+  const scope='https://example.test/schitalochka/', key='schitalochka-shell:/schitalochka/:'+CURRENT;
+  const responses=new Map();
+  const file='assets/glossy/frames/fluff/neutral.png';
+  const sw=fsSync.readFileSync(path.join(root,'sw.js'),'utf8');
+  const runtime=vm.createContext({URL,Response,self:{registration:{scope},addEventListener(){}},
+    caches:{open:async()=>({match:async url=>responses.get(String(url))})}});
+  vm.runInContext(sw,runtime);
+  const oldFiles=shellFiles.filter(f=>!neutralFiles.includes(f));
+  expect(oldFiles).toHaveLength(273);
+  const manifest={build:CURRENT,files:Object.fromEntries(oldFiles.map(f=>[f,'0'.repeat(64)]))};
+  const put=(f,r)=>responses.set(new URL(f,scope).href,r);
+  const check=()=>vm.runInContext('cacheHasAllFiles('+JSON.stringify(key)+')',runtime);
+  for(const name of oldFiles)put(name,new Response('cached'));
+  const scripts='<script src="assets/vupsen.js"></script>';
+  put('index.html',new Response(scripts)); put('shell-manifest.json',Response.json(manifest));
+  expect(await check()).toBe(true);
+  put('index.html',new Response(neutralMarker+scripts));
+  expect(await check()).toBe(false);
+  for(const name of neutralFiles){manifest.files[name]='0'.repeat(64);put(name,new Response('cached'));}
+  put('shell-manifest.json',Response.json(manifest));
+  expect(await check()).toBe(true);
+  responses.delete(new URL(file,scope).href);
+  expect(await check()).toBe(false);
+  responses.delete(new URL('shell-manifest.json',scope).href);
+  expect(await check()).toBe(false);
 });

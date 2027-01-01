@@ -352,6 +352,12 @@
       var amounts=scanMoney(low),curs=detectCurrencies(low);
       if(amounts.length!==1||!(amounts[0].amount>0))return {clarify:'Назови одну точную сумму покупки. Старую сумму не подставляю.'};
       if(curs.indexOf('UNK')>=0||curs.length>1)return {clarify:'Валюта суммы неясна. Уточни сумму в валюте профиля.'};
+      var rest=norm(low.slice(0,amounts[0].start)+' '+low.slice(amounts[0].end));
+      var restTokens=rest?rest.split(' ').filter(Boolean):[];
+      if(!onlyKnown(restTokens,function(tok){
+        if(['а','и','за','на','могу','купить','руб','рублей','рубля','рубль','евро','доллар','доллара','долларов','тенге'].indexOf(tok)>=0)return true;
+        return /^[a-z]{3}$/.test(tok)&&KNOWN_CUR[tok.toUpperCase()];
+      }))return {clarify:'Это уже другой вопрос. Уточни сумму покупки или задай новый вопрос целиком.'};
       var frag=String(query||'').replace(/^\s*[АаИи]\s+/,'').replace(/[?？]+\s*$/,'').trim();
       if(!frag)return {clarify:'Назови одну точную сумму покупки. Старую сумму не подставляю.'};
       return {query:'Могу купить вещь '+frag+'?'};

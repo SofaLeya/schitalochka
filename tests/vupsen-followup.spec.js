@@ -172,6 +172,19 @@ test('валюта покупки, другой показатель трат и
   const twoAmt=Vupsen.ask('А за 3000 и 5000?',buy);
   expect(twoAmt.needClarify).toBeTruthy();
   expect(twoAmt.amounts).toBeNull();
+  for (const q of ['А зарплата 3000?','А доход 3000?','А перевести 3000?','А вернуть 3000?']) {
+    const foreign=Vupsen.ask(q,buy);
+    expect(foreign.needClarify,q).toBeTruthy();
+    expect(foreign.amounts,q).toBeNull();
+    expect(foreign.skill,q).toBeNull();
+  }
+  snap.eurRate=100;
+  expect(Vupsen.ask('А за 30 €?',buy).amounts.purchase).toBe(3000);
+  expect(Vupsen.ask('А за 5к?',buy).amounts.purchase).toBe(5000);
+  expect(Vupsen.ask('А за 500,50 ₽?',buy).amounts.purchase).toBe(500.5);
+  expect(Vupsen.ask('А за 3000?',buy).amounts.purchase).toBe(3000);
+  expect(Vupsen.ask('Сколько я потратила вчера?',buy).intent).toBe('spent-yesterday');
+  expect(Vupsen.ask('Почему у меня такой лимит?',buy).intent).toBe('why-limit');
 
   const avg=turn('Сколько в среднем трачу в день в этом месяце?');
   expect(avg.answer.intent).toBe('avg-month');

@@ -206,7 +206,9 @@ test('несколько счетов, частичная ранняя выпл�
   const expectedSafe = Math.max(0, Math.min(afterBuy, afterRent, afterRest));
   expect(afterRent).toBe(5100);
   expect(expectedSafe).toBe(5100);
-  expect(r.ans.dates.until).toBe('2027-01-23');
+  // Если ни одна выплата не оставляет денег на жизнь, используем ближайшее
+  // подтверждённое расписание (остаток выплаты 30.12), а не условный T+30.
+  expect(r.ans.dates.until).toBe('2026-12-29');
   expect(r.ans.amounts.safe).toBe(5100);
   expect(r.ans.amounts.need).toBe(0);
   expect(r.ans.reasons).toContain('forecast-ok');
@@ -264,4 +266,52 @@ test('неоднозначная сумма, чужая дата и правки
   expect(r.ans.needClarify).toBeTruthy();
   expect(r.ans.skill).toBeNull();
   expect(r.ans.amounts).toBeNull();
+});
+
+test('неполный разбор суммы, валюты или даты не выдаёт выдуманный бюджет',async({page})=>{
+  await open(page,profile({mrate:{EUR:100}}));
+  for(const q of [
+    'Могу купить за двадцать тысяч рублей?',
+    'Могу купить за одиннадцать тысяч рублей?',
+    'Могу купить за двадцать пять тысяч?',
+    'Могу купить за двести тысяч ₽?',
+    'Могу купить за 2 миллиона рублей?',
+    'Могу купить за 1 млн ₽?',
+    'Могу купить за 500 белорусских рублей?',
+    'Могу купить за 500 турецких лир?',
+    'Могу купить за 500 шведских крон?',
+    'Могу купить в лирах за 500?',
+    'Могу купить в следующем месяце за 5000?',
+    'Могу купить за 5000 в мае?',
+    'Могу купить за 5000 позже?',
+    'Могу купить за 5000 NOK?',
+    'Могу купить за 1000 или 1000 ₽?',
+    'Могу купить за - пять тысяч?',
+    'Могу купить за 500,123 ₽?',
+  ]){
+    const {ans}=await askSafe(page,q);
+    expect(ans.needClarify,q).toBe(true);
+    expect(ans.amounts,q).toBeNull();
+  }
+  for(const [q,n] of [
+    ['Могу купить за пять тысяч рублей?',5000],
+    ['Могу купить за 1,5 тыс. рублей?',1500],
+    ['Могу купить за 5к?',5000],
+    ['Могу купить за 500,50 ₽?',500.5],
+    ['Могу купить за 12 345 ₽?',12345],
+    ['Могу купить за 50 евро?',5000],
+    ['Что будет, если я потрачу сегодня 10000?',10000],
+  ]){
+    const {ans}=await askSafe(page,q);
+    expect(ans.ok,q).toBe(true);
+    expect(ans.amounts.purchase,q).toBe(n);
+  }
+});
+test('полный режим без расписания не выдаёт T+30 за срок до выплаты',async({page})=>{
+  await open(page,profile({simple:false,incomes:[],planHistRestored:1}));
+  const {ans}=await askSafe(page,'Могу купить за 400?');
+  expect(ans.ok).toBe(true);
+  expect(ans.reasons).toContain('no-outlook');
+  expect(ans.dates.until).toBeNull();
+  expect(ans.text).toContain('нет даты следующей выплаты');
 });

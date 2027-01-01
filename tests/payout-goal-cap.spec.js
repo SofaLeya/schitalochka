@@ -108,8 +108,11 @@ test('следующая выплата покрывает остаток цел
   const [a,b]=await fixture(page,[400,1000],[1000]);
   await open(page,a);
   await expect(page.locator('.po_in[data-rule=r0]')).toHaveValue('400');
+  // No future carry: the other payout of this day funds the open remainder.
+  await page.locator('#po_short').selectOption('none');
   await distribute(page);
   expect(transferred(await stored(page))).toBe(400);
+  expect((await stored(page)).carry).toEqual([]);
   await open(page,b);
   await expect(page.locator('.po_in[data-rule=r0]')).toHaveValue('600');
   await distribute(page);

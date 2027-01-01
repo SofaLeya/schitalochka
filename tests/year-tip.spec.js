@@ -21,7 +21,7 @@ test('итоги завершённого года: 25/31 декабря нет,
   await expect(button).toHaveAttribute('data-v','2026');
   const recap=button.locator('xpath=ancestor::div[contains(@class,"bub")]');
   await expect(recap).toContainText('Итоги 2026 года');
-  await expect(recap).toContainText(/на жизнь по дневному плану 3[\s\u00a0\u202f]?200/);
+  await expect(recap.locator('[data-stat="life"]')).toContainText(/На жизнь по плану\s*3[\s\u00a0\u202f]?200\s*₽/);
   await expect(recap).toContainText('С Новым годом!');
   await page.reload();
   await expect(button).toBeVisible();

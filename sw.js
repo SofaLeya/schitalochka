@@ -4,6 +4,7 @@ const entry = new URL('index.html', scope);
 const cachePrefix = `schitalochka-shell:${scope.pathname}:`;
 const cacheName = cachePrefix + BUILD;
 const files = [
+  'assets/year-forest/entrance.webp', 'assets/year-forest/treasure.webp', 'assets/year-forest/clearing.webp',
   'index.html', 'app-update.js', 'tgbk.js', 'assets/vupsen.js', 'manifest.webmanifest', 'privacy.html',
   'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png',
   'pdf.min.js', 'pdf.worker.min.js', 'xlsx.full.min.js',
@@ -421,7 +422,8 @@ async function requiredCachedFiles(cache) {
     const html = await hit.clone().text();
     const vupsen = /(?:src|href)=["']assets\/vupsen\.js["']/.test(html);
     const neutral = html.includes('<meta name="pet-neutral-frames" content="1">');
-    return files.filter(file => (vupsen || file !== 'assets/vupsen.js') &&
+    const yearForest = html.includes('<meta name="year-forest-scenes" content="1">');
+    return files.filter(file => (yearForest || !file.startsWith('assets/year-forest/')) && (vupsen || file !== 'assets/vupsen.js') &&
       (neutral || !/^assets\/glossy\/frames\/[^/]+\/neutral\.png$/.test(file)));
   } catch (_) { return files; }
 }

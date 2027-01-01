@@ -20,24 +20,23 @@ test('annual recap: refunds across days/months, year boundary and net saving tra
   const state={v:1,setup:1,onb:1,unameAsked:1,planAsked:1,demo:false,simple:false,nopet:false,g2L:1,cur:'RUB',
     dayLimit:1000,planFrom:oct,planDayHistory:Object.fromEntries(dates.map(d=>[d,1000])),
     accounts:[{id:'main',name:'Карта',type:'main',start:50000},{id:'jar',name:'Цель',type:'save',start:0},{id:'jar2',name:'Запас',type:'save',start:0}],
-    incomes:[],recur:[],rules:[],carry:[],skips:[],yrSeen:2026,noSpend:['2026-12-31'],entries};
+    incomes:[],recur:[],rules:[],carry:[],skips:[],yrSeen:2026,noSpend:['2026-12-31'],pet:{kind:'slime',name:'Моя Слизь',hue:110,visualStyle:'flat'},entries};
   await page.route(u=>!['localhost','127.0.0.1'].includes(u.hostname),r=>r.abort());
   await page.clock.setFixedTime(new Date('2027-01-01T10:00:00+03:00'));
   await page.addInitScript(s=>localStorage.setItem('podkopka-v1',JSON.stringify(s)),state);
   await page.setViewportSize({width:320,height:700});
   await page.goto('/index.html');
-  const recap=page.locator('.monster-panel .bub').filter({has:page.locator('[data-a="yrOk"]')});
-  await expect(recap).toBeVisible();
-  // New Year's greeting has its own mood even when today's plan is exceeded.
+  const entry=page.locator('.monster-panel .year-recap');
+  const recap=page.locator('#year-forest');
+  await expect(entry).toBeVisible();
   const pet=page.locator('.monster-panel .mbox');
   await expect(pet).toHaveAttribute('data-m','joy');
-  const details=recap.locator('details.year-recap-details');
-  await expect(details).not.toHaveAttribute('open','');
-  await expect(details.locator('.year-recap-values')).toBeHidden();
-  const collapsedHeight=(await recap.boundingBox()).height;
-  await details.locator('summary').click();
-  await expect(details.locator('.year-recap-values')).toBeVisible();
-  expect((await recap.boundingBox()).height).toBeGreaterThan(collapsedHeight);
+  await expect(entry.locator('[data-stat]')).toHaveCount(0);
+  await entry.locator('[data-a="yearOpen"]').click();
+  await expect(recap).toBeVisible();
+  await expect(recap.locator('.year-pet-name')).toHaveText('Моя Слизь');
+  await expect(recap.locator('.year-pet .flat-sprite')).toBeVisible();
+  await expect(recap.locator('.year-pet .flat-sprite')).toHaveAttribute('filter','url(#hr110)');
   // Independent expected: 1000+1400-300-200-800-150=950. Summing daily floors gives 1900;
   // summing monthly floors gives 1100. January's 400 refund must not retroactively enter either period.
   await expect(recap.locator('[data-stat="life"] b')).toHaveText(/950\s*₽/);
@@ -47,14 +46,39 @@ test('annual recap: refunds across days/months, year boundary and net saving tra
   await expect(recap.locator('[data-stat="no-spend"] b')).toHaveText('5 дней');
   // October 700, November 400. December has only refunds, no positive life spending to rank.
   await expect(recap.locator('[data-stat="best-month"] b')).toHaveText('ноябрь');
-  await expect(recap.getByText('С Новым годом!', {exact:true})).toHaveCount(1);
-  await expect(recap.getByText('🎄 Итоги 2026 года',{exact:true})).toHaveCount(1);
+  await expect(recap.locator('#year-forest-title')).toHaveText('Твой 2026 ✨');
   await expect(recap.locator('.year-recap-stat')).toHaveCount(5);
   for(const row of await recap.locator('.year-recap-stat').all()){
+    await row.scrollIntoViewIfNeeded();
     const rb=await row.boundingBox(), vb=await row.locator('b').boundingBox();
     expect(vb.x+vb.width).toBeLessThanOrEqual(rb.x+rb.width+1);
   }
   await recap.locator('[data-a="yrOk"]').click();
-  await expect(recap).toHaveCount(0);
+  await expect(recap).toBeHidden();
+  await expect(entry).toHaveCount(0);
   await expect(pet).not.toHaveAttribute('data-m','joy');
+});
+
+
+test('annual report without a pet is optional, scrollable and returns to wallet',async({page})=>{
+  const entries=Array.from({length:30},(_,i)=>({id:'s'+i,type:'e',amt:100,date:'2026-12-'+String(i+1).padStart(2,'0'),cat:'other',acc:'m'}));
+  const state={v:1,setup:1,onb:1,simple:true,unameAsked:1,planAsked:1,nopet:true,g2L:1,cur:'RUB',dayLimit:500,planFrom:'2026-12-01',accounts:[{id:'m',type:'main',start:9000,name:'Карта'}],entries,incomes:[],recur:[],rules:[]};
+  await page.clock.setFixedTime(new Date('2027-01-02T15:00:00+03:00'));
+  await page.setViewportSize({width:390,height:844});
+  await page.route(u=>!['localhost','127.0.0.1'].includes(u.hostname),r=>r.abort());
+  await page.addInitScript(s=>{if(!localStorage.getItem('podkopka-v1'))localStorage.setItem('podkopka-v1',JSON.stringify(s))},state);
+  await page.goto('/index.html');
+  const dialog=page.locator('#year-forest');
+  const entry=page.getByRole('button',{name:'Посмотреть итоги'});
+  await expect(entry).toBeVisible(); await expect(dialog).toBeHidden();
+  await entry.click(); await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.year-pet')).toHaveCount(0);
+  await expect(dialog.locator('[data-stat="savings"] b')).toHaveText('0 ₽');
+  const trail=dialog.locator('.year-trail');
+  expect(await trail.evaluate(el=>el.scrollHeight>el.clientHeight&&el.scrollWidth===el.clientWidth)).toBe(true);
+  await trail.evaluate(el=>el.scrollTop=el.scrollHeight);
+  await expect(dialog.locator('.year-path-label')).toHaveText('3 / 3');
+  await dialog.getByRole('button',{name:'В кошелёк'}).click();await expect(dialog).toBeHidden();
+  await expect(entry).toBeVisible();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrClosedSeen)).toBeUndefined();
 });

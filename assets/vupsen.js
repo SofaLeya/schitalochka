@@ -328,7 +328,7 @@
         reasons.push('no-outlook');
       }else if(outlook.gap){
         var first=outlook.firstNeed||outlook.need;
-        bits.push('До '+dlabel(outlook.until)+' по прогнозу не хватит '+money(first)+' ('+dlabel(outlook.gapDate)+').'+(outlook.need>first+0.005&&outlook.minDate?' Максимальная нехватка '+money(outlook.need)+' ('+dlabel(outlook.minDate)+').':'')+' Безопасный остаток '+money(outlook.safe)+'. Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');
+        bits.push('До '+dlabel(outlook.until)+' по прогнозу не хватит '+(outlook.firstNeedText||money(first))+' ('+dlabel(outlook.gapDate)+').'+(outlook.need>first+0.005&&outlook.minDate?' Максимальная нехватка '+(outlook.needText||money(outlook.need))+' ('+dlabel(outlook.minDate)+').':'')+' Безопасный остаток '+money(outlook.safe)+'. Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');
         reasons.push('forecast-gap');
       }else{
         bits.push('До '+dlabel(outlook.until)+' прогноз не показывает дефицит. Безопасный остаток '+money(outlook.safe)+'. Это оценка по текущему плану, а не обещание.');

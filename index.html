@@ -3664,10 +3664,13 @@ function billPayLink(eid){
   var p=sh&&sh.billPay;if(!p)return;
   var c=S.entries.filter(function(e){return e.id===eid})[0];
   if(!c||!billPayFree(c)){toast('Этот расход уже привязан к другому платежу',true);return}
-  c.rid=p.rid;
-  if(p.ro){c.recurOn=p.ro;c.recurLinked=1}
-  else{c.payYm=p.ym;c.recurLinked=1}
-  save();closeSheet();render();billPayAfter(p,c.amt);
+  c.rid=p.rid;c.recurLinked=1;
+  /* A historical expense may still point at a removed payment. New linkage
+     must replace both kinds of due-date identity, never keep the other one. */
+  delete c.recurOn;delete c.payYm;delete c.payDue;
+  if(p.ro)c.recurOn=p.ro;
+  else c.payYm=p.ym;
+  entryTouch(c);save();closeSheet();render();billPayAfter(p,c.amt);
 }
 function billPayNew(){
   var p=sh&&sh.billPay;if(!p)return;
@@ -4074,9 +4077,18 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
 }
 
 function pendingPayouts(){
-  var out=[],ym=planFromYM(),end=T.slice(0,7),last=nextYM(end,1);
-  /* Include next nominal month when its payday shifted into the current/past calendar month. */
-  for(var k=0;k<24&&ym<=last;k++,ym=nextYM(ym,1)){
+  var out=[],from=planFromYM(),end=T.slice(0,7),last=nextYM(end,1),floor=nextYM(end,-23),months=new Set();
+  /* Bound inferred missed payments to the recent window, rather than the
+     first 24 months of the profile. Include the next shifted nominal month. */
+  for(var m=from>floor?from:floor;m<=last;m=nextYM(m,1))months.add(m);
+  /* Older real receipts remain eligible; do not generate unrelated missed
+     payouts just because they share an old month with an actual receipt. */
+  S.entries.forEach(function(e){
+    if(e.type!=='i'||e.cat==='refund'||!e.iid||e.skip||e.date>T||e.demo&&!S.demo)return;
+    var period=e.payYm||e.date.slice(0,7);
+    if(/^\d{4}-\d\d$/.test(period)&&period>=from&&period<floor)months.add(period);
+  });
+  Array.from(months).sort().forEach(function(ym){
     var days={};S.rules.forEach(function(r){(days[r.day]=days[r.day]||[]).push(r)});
     Object.keys(days).forEach(function(d){
       var date=payDateIn(ym,+d),early=date>T;
@@ -4094,7 +4106,9 @@ function pendingPayouts(){
         var period=r.sourceYM||ym;
         return {row:r,period:period,got:incomeReceived(r,period).filter(function(e){return e.date<=T&&(!e.demo||S.demo)&&isLiveId(accOf(e))})};
       }).filter(function(rec){return rec.got.length>0}):payDayReceipts(date);
+      if(ym<floor)receipts=receipts.filter(function(rec){return rec.period===ym&&rec.got.some(function(e){return e.date<=T&&(!e.demo||S.demo)&&isLiveId(accOf(e))})});
       var hadReceipts=receipts.length>0;
+      if(ym<floor&&!hadReceipts)return;
       receipts=receipts.filter(function(rec){return (S.skips||[]).indexOf('pot:'+payKey(rec.row))<0});
       if((early||hadReceipts)&&!receipts.length)return;
       var partial=active.some(function(r){return rulePaidAmt(r,ym)>0||poRuleHasSkip(r.id,ym)});
@@ -4153,7 +4167,7 @@ function pendingPayouts(){
       }
       out.push(item);
     });
-  }
+  });
   potUpcoming(T).rows.forEach(function(r){
     if(!r.actual||!r.items.length)return;
     var add=r.items.reduce(function(a,x){return a+x.amt},0);

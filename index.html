@@ -8835,12 +8835,13 @@ function yearTip(PD){var m=+PD.slice(5,7),d=+PD.slice(8,10);if(m!==1||d<1||d>10)
   return {mood:'happy',html:'<div class="bub">'+esc(txt)+'<div style="margin-top:8px"><button class="btn sm" data-a="yrOk" data-v="'+y+'">Ура!</button></div></div>'}}
 function weekTip(PD,hr){var d=parse(PD),wd=d.getDay();if(!(wd===0&&hr>=18)&&!(wd===1&&hr<14))return null;
   var sun=wd===0?d:addDays(d,-1),mon=addDays(sun,-6),key=iso(mon);if(S.wkSeen===key)return null;
-  var LK=refLinks(),tot=0,inPlan=0,rec=0,byCat={},ns={},hadLim=false;(S.noSpend||[]).forEach(function(x){ns[x]=1});
-  for(var i=0;i<7;i++){var dd=iso(addDays(mon,i)),l=S.entries.filter(function(x){return x.date===dd&&!x.demo}),v=Math.max(0,lifeNetL(life(l),LK)),dl=dayLimitAt(dd),ex=dayLimitExact(dd);
-    if(ex&&dl>0)hadLim=true;if(l.length||ns[dd]){rec++;if(ex&&dl&&v<=dl)inPlan++}tot+=v;life(l).forEach(function(x){if(x.type==='e'&&!x.skip&&!x.rid){var n=netOf(x,LK);byCat[x.cat]=(byCat[x.cat]||0)+n}})}
+  var LK=refLinks(),weekEntries=[],inPlan=0,rec=0,byCat={},ns={},hadLim=false;(S.noSpend||[]).forEach(function(x){ns[x]=1});
+  for(var i=0;i<7;i++){var dd=iso(addDays(mon,i)),l=S.entries.filter(function(x){return x.date===dd&&!x.demo}),v=Math.max(0,lifeNetL(l,LK)),dl=dayLimitAt(dd),ex=dayLimitExact(dd);
+    if(ex&&dl>0)hadLim=true;if(l.length||ns[dd]){rec++;if(ex&&dl&&v<=dl)inPlan++}weekEntries.push.apply(weekEntries,l);life(l).forEach(function(x){if(x.type==='e'&&!x.skip&&!x.rid){var n=netOf(x,LK);byCat[x.cat]=(byCat[x.cat]||0)+n}})}
   if(rec<3)return null;
+  var tot=lifeNetL(weekEntries,LK),categoryTotal=Object.keys(byCat).reduce(function(n,k){return n+byCat[k]},0);
   var top=Object.keys(byCat).sort(function(a,b){return byCat[b]-byCat[a]})[0],good=hadLim&&inPlan>=5;
-  var txt='Итог недели: '+money(tot)+(hadLim?', в плане '+inPlan+' '+plw(inPlan,'день','дня','дней')+' из 7':'')+(top&&byCat[top]>0?'. Больше всего - '+(CMAP[top]||CMAP.other).name.toLowerCase()+', '+money(byCat[top]):'')+'.'+(good?' Отличная неделя!':hadLim&&inPlan<=2?' Новая неделя - новый шанс.':'');
+  var txt='Итог недели: '+money(tot)+(hadLim?', в плане '+inPlan+' '+plw(inPlan,'день','дня','дней')+' из 7':'')+(top&&byCat[top]>0?(categoryTotal>tot+0.005?'. По категориям без общих возвратов, больше всего - ':'. Больше всего - ')+(CMAP[top]||CMAP.other).name.toLowerCase()+', '+money(byCat[top]):'')+'.'+(good?' Отличная неделя!':hadLim&&inPlan<=2?' Новая неделя - новый шанс.':'');
   return {mood:good?'happy':'think',html:'<div class="bub">'+esc(txt)+'<div style="margin-top:8px"><button class="btn sm" data-a="wkOk" data-v="'+key+'">Понятно</button></div></div>'}}
 function monTip(PD,td,hr){
   if(td.length||hr<10||hr>=21||(hsh(PD+'tip')%2))return null;
@@ -9600,15 +9601,17 @@ function g2(){
   if(!lim||!first)return g2fin(g);
   var LK=refLinks();function net(l){return lifeNetL(l,LK)}
   var cut=S.g2From&&/^\d{4}-\d{2}-\d{2}$/.test(S.g2From)?S.g2From:null;
-  var n=diffDays(first,PD),run=0,mNet=0,mDays=0,mKnown=0,curM='',wNet=0,wKnown=0,wDays=0,curW='',ym0=PD.slice(0,7),mBudget=0,wBudget=0;
+  var n=diffDays(first,PD),run=0,mNet=0,mEntries=[],mDays=0,mKnown=0,curM='',wEntries=[],wKnown=0,wDays=0,curW='',ym0=PD.slice(0,7),mBudget=0,wBudget=0;
   function award(pts){g.live+=pts}
+  /* Итоги закрытого периода считаются целиком: общий возврат может быть в другом дне.
+     mNet оставляем дневным для прежней классификации oneoff и дневных наград. */
   function closeMonth(m){if(!m||m===ym0)return;var a=m.split('-'),dd=dim(+a[0],+a[1]-1);
-    if(monthPlanKnown(m)&&mKnown>=15&&mNet<=mBudget){if(!cut||(m+'-01')>=cut){award(200);g.months++}}
+    if(monthPlanKnown(m)&&mKnown>=15&&net(mEntries)<=mBudget){if(!cut||(m+'-01')>=cut){award(200);g.months++}}
     var sp=g2SavePlan();if(sp>0&&g2Saved(m)>=sp){if(!cut||(m+'-01')>=cut){award(100);g.savedMonths++}}}
   var penaltyFloor=Math.max(+S.g2Stars||0,cut?0:g2MinStars(+S.g2L||0));
   function closeWeek(){
     if(wKnown<4||wDays!==7||!weekPlanKnown(curW))return;
-    if(wNet<=wBudget){if(!cut||curW>=cut){award(50);g.weeks++}return}
+    if(net(wEntries)<=wBudget){if(!cut||curW>=cut){award(50);g.weeks++}return}
     if(S.demo||!S.g2PenaltyFrom||curW<S.g2PenaltyFrom||Object.prototype.hasOwnProperty.call(g.penalties,curW))return;
     var priorDebit=Object.keys(g.penalties).reduce(function(n,d){return n+(d<curW?g.penalties[d]:0)},0);
     var available=(cut?penaltyFloor+g.live:Math.max(penaltyFloor,g.live))-priorDebit;
@@ -9617,12 +9620,12 @@ function g2(){
   }
   for(var i=0;i<n;i++){ // только завершённые дни, сегодняшний ещё идёт
     var d=iso(addDays(parse(first),i)),l=by[d]||[],m=d.slice(0,7),dt=parse(d),wk=iso(addDays(dt,-((dt.getDay()+6)%7)));
-    if(m!==curM){closeMonth(curM);curM=m;mNet=0;mDays=0;mKnown=0;mBudget=0}
-    if(wk!==curW){if(curW)closeWeek();curW=wk;wNet=0;wKnown=0;wDays=0;wBudget=0}
+    if(m!==curM){closeMonth(curM);curM=m;mNet=0;mEntries=[];mDays=0;mKnown=0;mBudget=0}
+    if(wk!==curW){if(curW)closeWeek();curW=wk;wEntries=[];wKnown=0;wDays=0;wBudget=0}
     var v=net(l),st,exact=dayLimitExact(d),dl=dayLimitAt(d);if(exact){mBudget+=dl;wBudget+=dl}
     if(ns[d]&&v<=0)st='nospend';else if(!l.length)st='unknown';else if(v<=0)st='nospend';else if(!exact)st='nolim';else if(v<=dl)st='good';else st='over';
     mDays++;wDays++;
-    if(st!=='unknown'){mKnown++;wKnown++;mNet+=Math.max(0,v);wNet+=Math.max(0,v)}
+    if(st!=='unknown'){mKnown++;wKnown++;mNet+=Math.max(0,v);mEntries.push.apply(mEntries,l);wEntries.push.apply(wEntries,l)}
     if(st==='over'&&mNet<=mBudget)st='oneoff';
     var score=!cut||d>=cut;
     if(st==='good'){if(score)award(10);g.good++;run++}

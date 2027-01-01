@@ -7102,6 +7102,68 @@ function vupsenSpendRead(){
     hasDemo:S.entries.some(function(x){return !!x.demo})
   };
 }
+function vupsenCatNames(){
+  return CATS.filter(function(c){return c&&c.id&&c.name}).map(function(c){return {id:c.id,name:c.name}});
+}
+function vupsenCatsFxGap(list){
+  return (list||[]).some(function(x){
+    if(!x||x.skip)return false;
+    if(x.funding&&x.funding.some(function(p){return p&&p.fxUncertain}))return true;
+    var a=accById(accOf(x)),oc=x.oc||(a&&isFx(a)?accCur(a):'');
+    if(oc&&oc!==baseCur()&&(!(rateOf(oc)>0)||(x.oa>0||x.ca>0)&&!(x.amt>0)))return true;
+    return false;
+  });
+}
+function vupsenCatRows(map){
+  return Object.keys(map||{}).map(function(id){
+    var c=CMAP[id]||CMAP.other;
+    return {id:id,name:c.name,amt:map[id]};
+  }).filter(function(r){return r.amt>0.005}).sort(function(a,b){return b.amt-a.amt||a.name.localeCompare(b.name,'ru')});
+}
+function vupsenCatsSlice(ym,uptoDay){
+  return actualMonthEntries(ym).filter(function(x){return parseInt(x.date.slice(8),10)<=uptoDay});
+}
+function vupsenCatsRead(need){
+  if(typeof loadCorrupt!=='undefined'&&loadCorrupt)return {ok:false,reason:'corrupt'};
+  if(!S)return {ok:false,reason:'no-data'};
+  var ym=T.slice(0,7),pym=nextYM(ym,-1),todayDay=parseInt(T.slice(8),10);
+  var prevDays=dim(+pym.slice(0,4),+pym.slice(5,7)-1),span=Math.min(todayDay,prevDays);
+  var wantAll=!need||need==='all',wantMonth=wantAll||need==='month',wantPrev=wantAll||need==='prev',wantGrowth=wantAll||need==='growth';
+  var LK=refLinks();
+  function pack(list,forYM){
+    var map=categoryAnalysis(list),rows=vupsenCatRows(map);
+    return {
+      map:map,rows:rows,fxGap:vupsenCatsFxGap(list),
+      unlinked:unlinkedRefundTotal(categoryAnalysisEntries(list),LK),
+      hasDemo:list.some(function(x){return x.demo}),
+      hasReal:list.some(function(x){return !x.demo&&x.type==='e'&&!x.skip}),
+      empty:!list.some(function(x){return x.type==='e'&&!x.skip}),
+      future:monthEntries(forYM).some(function(x){return !x.demo&&x.date>T})
+    };
+  }
+  var month=wantMonth?pack(actualMonthEntries(ym),ym):null;
+  var prev=wantPrev?pack(actualMonthEntries(pym),pym):null;
+  var curSpan=wantGrowth?pack(vupsenCatsSlice(ym,span),ym):null;
+  var prevSpan=wantGrowth?pack(vupsenCatsSlice(pym,span),pym):null;
+  var growth=[];
+  if(wantGrowth){
+    var curMap=curSpan.map,prevMap=prevSpan.map;
+    growth=vupsenCatRows(curMap).map(function(r){
+      var before=prevMap[r.id]||0;
+      return {id:r.id,name:r.name,now:r.amt,prev:before,delta:r.amt-before};
+    }).concat(Object.keys(prevMap).filter(function(id){return !(curMap[id]>0.005)}).map(function(id){
+      var c=CMAP[id]||CMAP.other,before=prevMap[id]||0;
+      return {id:id,name:c.name,now:0,prev:before,delta:-before};
+    })).filter(function(r){return r.delta>0.005}).sort(function(a,b){return b.delta-a.delta||a.name.localeCompare(b.name,'ru')});
+  }
+  return {
+    ok:true,today:T,ym:ym,prevYM:pym,cur:baseCur(),
+    monthFrom:ym+'-01',monthTo:T,prevFrom:pym+'-01',prevTo:pym+'-'+p2(prevDays),
+    span:span,spanCurFrom:ym+'-01',spanCurTo:ym+'-'+p2(span),spanPrevFrom:pym+'-01',spanPrevTo:pym+'-'+p2(span),
+    names:vupsenCatNames(),month:month,prev:prev,curSpan:curSpan,prevSpan:prevSpan,growth:growth,
+    fxGap:!!((month&&month.fxGap)||(prev&&prev.fxGap)||(curSpan&&curSpan.fxGap)||(prevSpan&&prevSpan.fxGap))
+  };
+}
 function vupsenAheadRead(){
   if(typeof loadCorrupt!=='undefined'&&loadCorrupt)return {ok:false,reason:'corrupt'};
   if(!S)return {ok:false,reason:'no-data'};
@@ -16964,56 +17026,125 @@ var YD={cid:'7e1b24adf33f4365ba5fb9ab37619532',redir:'https://sofaleya.github.io
   api:'https://cloud-api.yandex.net/v1/disk/resources',file:'app:/schitalochka.json',dir:'app:/Копии',
   key:'yd-sync',st:'off',msg:'',busy:false,again:false,t:null};
 var YDJRN='yd-commit';
-function ydMetaRaw(){try{return localStorage.getItem(YD.key)}catch(e){return null}}
 function ydBaseRaw(){try{return localStorage.getItem('yd-base')}catch(e){return null}}
-function ydRestorePair(metaRaw,baseRaw){
-  var okM=false,okB=false;
-  try{if(baseRaw==null)localStorage.removeItem('yd-base');else localStorage.setItem('yd-base',baseRaw);okB=ydBaseRaw()===baseRaw}catch(eB){okB=false}
-  try{if(metaRaw==null)localStorage.removeItem(YD.key);else localStorage.setItem(YD.key,metaRaw);okM=ydMetaRaw()===metaRaw}catch(eM){okM=false}
-  return okM&&okB;
+// A base candidate is tagged only in local storage. Neither the marker nor the
+// undo journal goes into an export/cloud profile. The single metadata write is
+// the commit point. Recovery never restores metadata, tokens or another tab’s base.
+// The transaction owner must be atomic with its base. Encode that id as
+// *leading JSON whitespace*, not a wrapper or a profile field: already-open
+// older clients can JSON.parse the same key and still see the unmodified
+// profile. No tag round-trips into an export, merge or remote snapshot.
+function ydTaggedPrefix(id){
+  var p='\n\t';
+  for(var i=0;i<id.length;i++){var n=id.charCodeAt(i);for(var bit=7;bit>=0;bit--)p+=(n&(1<<bit))?'\t':' '}
+  return p+'\n';
+}
+function ydStripTag(raw){if(raw&&raw.startsWith('\n\t')){var end=raw.indexOf('\n',2);if(end>2)return raw.slice(end+1)}return raw}
+function ydUndoDiff(old,now){
+  if(old==null)return null;
+  var a=0,b=0,n=Math.min(old.length,now.length);
+  while(a<n&&old.charCodeAt(a)===now.charCodeAt(a))a++;
+  while(b<n-a&&old.charCodeAt(old.length-1-b)===now.charCodeAt(now.length-1-b))b++;
+  return [a,old.slice(a,old.length-b),b];
+}
+function ydUndoBase(j,raw){var p=ydTaggedPrefix(j.id);if(!raw||!raw.startsWith(p))return raw;
+  var n=raw.slice(p.length),d=j.undo;
+  if(d==null)return null;
+  return (j.prevId?ydTaggedPrefix(j.prevId):'')+n.slice(0,d[0])+d[1]+(d[2]?n.slice(-d[2]):'');
+}
+function ydPairId(){return (JSON.parse(localStorage.getItem(YD.key)||'{}')||{}).baseTxn}
+function ydBaseView(){
+  var raw=localStorage.getItem('yd-base'),jr=localStorage.getItem(YDJRN);
+  if(jr){var j=JSON.parse(jr);if(j.v!==2)throw Error('unknown disk journal');
+    if(ydPairId()!==j.id)raw=ydUndoBase(j,raw)}
+  return ydStripTag(raw);
 }
 function ydRecoverCommit(){
-  try{
-    var j=localStorage.getItem(YDJRN);if(!j)return true;
-    var o=JSON.parse(j);
-    if(!ydRestorePair(o.prevMeta,o.prevBase))return false;
-    localStorage.removeItem(YDJRN);
-    return localStorage.getItem(YDJRN)==null;
+  try{var jr=localStorage.getItem(YDJRN);if(!jr)return true;
+    var j=JSON.parse(jr);if(j.v!==2)return false;
+    var raw=localStorage.getItem('yd-base'),old=ydPairId()===j.id?raw:ydUndoBase(j,raw);
+    if(old!==raw){if(old==null)localStorage.removeItem('yd-base');else localStorage.setItem('yd-base',old);
+      if(localStorage.getItem('yd-base')!==old)return false}
+    localStorage.removeItem(YDJRN);ydDirtyCache=null;return localStorage.getItem(YDJRN)==null;
   }catch(e){return false}
+}
+// Read/write locking is origin-wide, including installed PWA tabs. Older
+// WebViews use one short IndexedDB transaction, never spanning a network await.
+function ydCommitLock(work){
+  if(navigator.locks&&navigator.locks.request)return navigator.locks.request('sch-yd-confirm',work).catch(function(){return false});
+  return new Promise(function(resolve){try{var cancelled=false,q=indexedDB.open('sch-yd-confirm',1);
+    q.onupgradeneeded=function(){q.result.createObjectStore('lock')};
+    q.onerror=q.onblocked=function(){cancelled=true;resolve(false)};
+    q.onsuccess=function(){var db=q.result,r=false;if(cancelled){db.close();return}try{var tx=db.transaction('lock','readwrite');
+      tx.objectStore('lock').get(1).onsuccess=function(){try{r=work()}catch(e){r=false}};
+      tx.oncomplete=function(){db.close();resolve(r)};tx.onabort=tx.onerror=function(){db.close();resolve(false)};
+    }catch(e){db.close();resolve(false)}}}catch(e){resolve(false)}});
 }
 function ydConfirmCommit(base,patch){
-  if(!ydRecoverCommit())return false;
-  var prevMeta=ydMetaRaw(),prevBase=ydBaseRaw();
-  var nextMetaObj=JSON.parse(prevMeta||'{}')||{};
-  if(patch)Object.keys(patch).forEach(function(k){if(patch[k]===undefined)delete nextMetaObj[k];else nextMetaObj[k]=patch[k]});
-  var nextMeta=JSON.stringify(nextMetaObj);
-  var nextBase=base===undefined?prevBase:(typeof base==='string'?base:JSON.stringify(base));
-  try{localStorage.setItem(YDJRN,JSON.stringify({prevMeta:prevMeta,prevBase:prevBase}))}catch(eJ){return false}
-  try{
-    if(base!==undefined&&!ydBaseSet(base))throw 1;
-    if(patch&&!ydSet(patch))throw 1;
-    if(base!==undefined&&ydBaseRaw()!==nextBase)throw 1;
-    if(patch&&ydMetaRaw()!==nextMeta)throw 1;
-    localStorage.removeItem(YDJRN);
-    return localStorage.getItem(YDJRN)==null;
-  }catch(eC){
-    ydRestorePair(prevMeta,prevBase);
-    try{if(ydMetaRaw()===prevMeta&&ydBaseRaw()===prevBase)localStorage.removeItem(YDJRN)}catch(eR){}
-    return false;
-  }
+  var owner=ydGet(),ownerKey;try{ownerKey=localStorage.getItem(KEY)}catch(e){return Promise.resolve(false)}
+  return ydCommitLock(function(){
+    try{
+      if(!ydRecoverCommit()||ownerKey!==localStorage.getItem(KEY))return false;
+      var m=ydGet();if(m.tok!==owner.tok||m.dev!==owner.dev||m.mod!==owner.mod||m.baseTxn!==owner.baseTxn)return false;
+      if(base===undefined)return !patch||!!ydSet(patch);
+      var next=typeof base==='string'?base:JSON.stringify(base),prev=localStorage.getItem('yd-base'),old=ydStripTag(prev);
+      if(old===next)return !patch||!!ydSet(patch);
+      var id=uid()+'-'+Date.now(),j={v:2,id:id,undo:ydUndoDiff(old,next)};
+      if(m.baseTxn&&prev&&prev.startsWith(ydTaggedPrefix(m.baseTxn)))j.prevId=m.baseTxn;
+      var jr=JSON.stringify(j);
+      localStorage.setItem(YDJRN,jr);if(localStorage.getItem(YDJRN)!==jr)return false;
+      if(!ydBaseSet(ydTaggedPrefix(id)+next)){ydRecoverCommit();return false}
+      var latest=ydGet();
+      if(latest.tok!==m.tok||latest.dev!==m.dev||latest.baseTxn!==m.baseTxn||latest.mod!==m.mod||
+         !ydSet(Object.assign({},patch,{baseTxn:id}))){ydRecoverCommit();return false}
+      // A failure to remove a completed journal is recoverable: next pass
+      // observes the owner id and only removes the journal; no rollback.
+      return ydRecoverCommit();
+    }catch(e){return false}
+  });
 }
-function ydGet(){try{ydRecoverCommit();return JSON.parse(localStorage.getItem(YD.key)||'{}')||{}}catch(e){return {}}}
-function ydSet(p){var m=JSON.parse(localStorage.getItem(YD.key)||'{}')||{};Object.keys(p).forEach(function(k){if(p[k]===undefined)delete m[k];else m[k]=p[k]});try{var js=JSON.stringify(m);localStorage.setItem(YD.key,js);if(localStorage.getItem(YD.key)!==js)return false;return m}catch(e){return false}}
+function ydGet(){try{return JSON.parse(localStorage.getItem(YD.key)||'{}')||{}}catch(e){return {}}}
+function ydSet(p){try{var m=JSON.parse(localStorage.getItem(YD.key)||'{}')||{};Object.keys(p).forEach(function(k){if(p[k]===undefined)delete m[k];else m[k]=p[k]});var js=JSON.stringify(m);localStorage.setItem(YD.key,js);if(localStorage.getItem(YD.key)!==js)return false;return m}catch(e){return false}}
 function ydOn(){return !!ydGet().tok}
-function ydBaseCoversLocal(){
-  try{
-    var b=ydBase();
-    if(!b)return ydEmpty();
-    var mine=JSON.parse(JSON.stringify(S));
-    return ydLocalCoveredByCloud(mine,b)&&ydLocalCoveredByCloud(b,mine);
-  }catch(e){return false}
+var ydDirtyCache=null;
+window.addEventListener('storage',function(e){if(!e.key||e.key===YDBASE||e.key===YDJRN||e.key===KEY)ydDirtyCache=null});
+function ydBaseCoversLocal(base){
+  if(!base)return true;
+  var local=lastRaw?JSON.parse(lastRaw):S;
+  // Entity coverage also handles canonical receipt aliases and tombstones.
+  if(!ydLocalCoveredByCloud(local,base)||!ydLocalCoveredByCloud(base,local))return false;
+  // Legacy snapshots omit defaults, empty collections and derived display
+  // markers. Compare actual configuration on top of entity/receipt coverage.
+  return ydSettingsSame(local,base);
 }
-function ydDirty(m){m=m||ydGet();if((m.chg||0)>(m.sent||0))return true;try{if(!ydBase())return false;return !ydBaseCoversLocal()}catch(e){return false}}
+function ydSettingsSame(left,right){
+  var skip={entries:1,accounts:1,rules:1,incomes:1,recur:1,rare:1,tomb:1,gone:1,markSkip:1,markSkipRev:1,
+    // These are derived on startup/rebuilt by the dedicated history repair.
+    dlForm:1,g2PenaltyFrom:1,planDayHistory:1,planDayHistoryApprox:1,planDayHistoryRepair:1,
+    planHistRestored:1,planHistRestoreRev:1};
+  function settings(x){
+    var o=Object.create(null);
+    for(var k in x)if(Object.prototype.hasOwnProperty.call(x,k)&&!Object.prototype.hasOwnProperty.call(skip,k))o[k]=x[k];
+    if(!o.incomeVac)o.incomeVac={v:5};
+    return o;
+  }
+  function same(a,b){
+    if(a===b)return true;
+    if(a==null||b==null){var v=a==null?b:a;return v==null||typeof v==='object'&&!Object.keys(v).length}
+    if(typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b)||(Array.isArray(a)&&a.length!==b.length))return false;
+    return Object.keys(a).every(function(k){return same(a[k],b[k])})&&Object.keys(b).every(function(k){return k in a||same(undefined,b[k])});
+  }
+  return same(settings(left),settings(right));
+}
+function ydDirty(m){
+  m=m||ydGet();if((m.chg||0)>(m.sent||0))return true;
+  try{
+    if(YD.lostChange||localStorage.getItem(YDJRN)||localStorage.getItem('yd-change-pending'))return true;
+    if(ydDirtyCache&&ydDirtyCache.raw===lastRaw&&ydDirtyCache.tx===m.baseTxn)return ydDirtyCache.dirty;
+    var raw=ydBaseView(),dirty=raw&&raw!==lastRaw?!ydBaseCoversLocal(JSON.parse(raw)):false;
+    ydDirtyCache={raw:lastRaw,tx:m.baseTxn,dirty:dirty};return dirty;
+  }catch(e){return true}
+}
 // The explicit update waits for the same cloud guard as ordinary navigation.
 window.schUpdateSyncPending=function(){return ydOn()&&(YD.busy||YD.phrBusy||(YD.st!=='err'&&ydDirty()))};
 window.schWaitUpdateSync=async function(deadline){
@@ -17565,8 +17696,8 @@ function ydEntityCovered(localArr,cloudArr,localGone,cloudGone,kind){
 }
 
 var YDBASE='yd-base';
-function ydBase(){try{ydRecoverCommit();var t=localStorage.getItem(YDBASE);return t?JSON.parse(t):undefined}catch(e){return undefined}}
-function ydBaseSet(d){try{var js=typeof d==='string'?d:JSON.stringify(d);localStorage.setItem(YDBASE,js);return localStorage.getItem(YDBASE)===js}catch(e){return false}}
+function ydBase(){try{var t=ydBaseView();return t?JSON.parse(t):undefined}catch(e){return undefined}}
+function ydBaseSet(d){ydDirtyCache=null;try{var js=typeof d==='string'?d:JSON.stringify(d);localStorage.setItem(YDBASE,js);return localStorage.getItem(YDBASE)===js}catch(e){return false}}
 function ydPack(d){
   var data=d||S;
   if(data&&typeof data==='object'&&!data.demo&&data.dlForm==null)data.dlForm=DL_FORM;
@@ -17646,22 +17777,13 @@ function ydLocalCoveredByCloud(local,cloud){
   if(!ydEntityCovered(local.rare,cloud.rare,goneMap(local,'rare'),goneMap(cloud,'rare'),'rare'))return false;
   return true;
 }
-function ydCanonProfile(o){
-  try{
-    var x=migrate(JSON.parse(JSON.stringify(o||{})));
-    return JSON.stringify({
-      accounts:x.accounts||[],entries:(x.entries||[]).filter(function(e){return e&&!e.demo}),
-      incomes:x.incomes||[],recur:x.recur||[],rules:x.rules||[],tomb:x.tomb||{},gone:x.gone||{}
-    });
-  }catch(e){return null}
-}
 function ydDurableProfileSaved(){
-  try{
-    var raw=localStorage.getItem(KEY);
-    if(!raw)return false;
-    var stored=ydCanonProfile(JSON.parse(raw)),cur=ydCanonProfile(S);
-    return !!(stored&&cur&&stored===cur);
-  }catch(e){return false}
+  try{var raw=localStorage.getItem(KEY);if(!raw)return false;
+    if(raw===JSON.stringify(S))return true;
+    // Rendering the list lazily materializes an empty templates array.
+    var old=JSON.parse(raw),live=Object.assign({},S);
+    if(!('tpls' in old)&&Array.isArray(live.tpls)&&!live.tpls.length)delete live.tpls;
+    return JSON.stringify(old)===JSON.stringify(live)}catch(e){return false}
 }
 function ydApplySaveFail(prevS,prevRaw,prevCan,prevQuota,prevToast,ourJs){
   var cur=null;try{cur=localStorage.getItem(KEY)}catch(eC){cur=null}
@@ -17711,13 +17833,13 @@ function ydApplyMerged(merged,mod){
   if(document.getElementById('ov')&&!document.getElementById('ov').hidden&&!document.getElementById('yd_box')){try{closeSheet()}catch(e){}}render();
   return true;
 }
-function ydAdopt(r,mod){
+async function ydAdopt(r,mod){
   if(loadCorrupt)return false;
   var data=r&&r.data?r.data:r;
   if(!ydApplyMerged(data,null))return false;
   var patch={sent:ydGet().chg||0};
   if(mod!=null)patch.mod=mod;
-  if(!ydConfirmCommit(data,patch))return false;
+  if(!await ydConfirmCommit(data,patch))return false;
   return true;
 }
 async function ydPushConfirmed(snapObj,chg,prevBase){
@@ -17750,7 +17872,7 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   if(!m3eq(merged,live)&&!ydApplyMerged(merged,null))return {ok:false,local:true};
   if(loadCorrupt)return {ok:false};
   if(!ydDurableProfileSaved())return {ok:false,local:true};
-  if(!ydConfirmCommit(union,{mod:nm2&&nm2.modified,sent:Math.min(chg,ydGet().chg||chg),bk:ydGet().bk||iso(new Date()),shadowAt:Date.now()}))return {ok:false,local:true};
+  if(!await ydConfirmCommit(union,{mod:nm2&&nm2.modified,sent:Math.min(chg,ydGet().chg||chg),bk:ydGet().bk||iso(new Date()),shadowAt:Date.now()}))return {ok:false,local:true};
   return {ok:true,union:union,merged:merged,meta:nm2};
 }
 async function ydSync(){
@@ -17759,7 +17881,7 @@ async function ydSync(){
   YD.busy=true;YD.st='wait';YD.msg='';ydBadge();
   try{
     if(loadCorrupt){YD.busy=false;YD.st='off';ydBadge();return}
-    if(!ydRecoverCommit())throw {code:'save'};
+    if(localStorage.getItem(YDJRN)&&!await ydCommitLock(ydRecoverCommit))throw {code:'save'};
     var m=ydGet(),meta=await ydMeta();
     if(loadCorrupt){YD.busy=false;ydBadge();return}
     // Если main.modified не менялся — main не качаем, но тени всё равно читаем (peer мог обновить только dev-*.json).
@@ -17788,26 +17910,26 @@ async function ydSync(){
     var cloudChanged=!!(cloud&&(!base||!m3eq(cloud,base)|| (meta&&meta.modified!==m.mod)));
     if(cloud&&cloudChanged){
       var same=JSON.stringify(cloud)===JSON.stringify(S);
-      if(same){if(!ydConfirmCommit(cloud,meta?{mod:meta.modified}:null))throw {code:'save'}}
+      if(same){if(!await ydConfirmCommit(cloud,meta?{mod:meta.modified}:null))throw {code:'save'}}
       else if(!m.mod&&!ydEmpty()){
         var cnt=(cloud.entries||[]).filter(function(e){return !e.demo}).length;
         // пустой Диск — не спрашиваем, просто отправим локальные данные
-        if(ydEmpty(cloud)){var emptyPatch={chg:Date.now()};if(meta)emptyPatch.mod=meta.modified;if(!ydConfirmCommit(cloud,emptyPatch))throw {code:'save'}}
-        else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){if(loadCorrupt){YD.busy=false;ydBadge();return}if(!ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
-        else{await ydDir();if(loadCorrupt){YD.busy=false;ydBadge();return}if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));if(loadCorrupt){YD.busy=false;ydBadge();return}if(!ydConfirmCommit(cloud,{mod:meta&&meta.modified,chg:Date.now()}))throw {code:'save'}}
+        if(ydEmpty(cloud)){var emptyPatch={chg:Date.now()};if(meta)emptyPatch.mod=meta.modified;if(!await ydConfirmCommit(cloud,emptyPatch))throw {code:'save'}}
+        else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){if(loadCorrupt){YD.busy=false;ydBadge();return}if(!await ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
+        else{await ydDir();if(loadCorrupt){YD.busy=false;ydBadge();return}if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));if(loadCorrupt){YD.busy=false;ydBadge();return}if(!await ydConfirmCommit(cloud,{mod:meta&&meta.modified,chg:Date.now()}))throw {code:'save'}}
       }
-      else if(ydEmpty()){if(!ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
+      else if(ydEmpty()){if(!await ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
       else{
         var mine=JSON.parse(JSON.stringify(S)),merged=merge3State(ydBase(),mine,cloud);
-        if(m3eq(merged,cloud)){if(!ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
+        if(m3eq(merged,cloud)){if(!await ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
         else{
           if(!m3eq(merged,mine)){if(!ydApplyMerged(merged,null))throw {code:'save'}}
           var minePatch={chg:Date.now()};if(meta)minePatch.mod=meta.modified;
-          if(!ydConfirmCommit(cloud,minePatch))throw {code:'save'};
+          if(!await ydConfirmCommit(cloud,minePatch))throw {code:'save'};
         }
       }
     }else if(meta&&meta.modified!==m.mod){
-      if(!ydConfirmCommit(undefined,{mod:meta.modified}))throw {code:'save'};
+      if(!await ydConfirmCommit(undefined,{mod:meta.modified}))throw {code:'save'};
     }
     m=ydGet();
     if(loadCorrupt){YD.busy=false;ydBadge();return}
@@ -17819,9 +17941,10 @@ async function ydSync(){
         var day=iso(new Date());
         if(pre&&m.bk!==day){try{await ydDaily(day);if(!ydSet({bk:day}))throw {code:'save'}}catch(e){if(e&&e.code===401)throw e;if(e&&e.code==='save')throw e}}
         if(loadCorrupt){YD.busy=false;ydBadge();return}
-        var chg=ydGet().chg||Date.now(),prevBase=ydBase(),snapObj=JSON.parse(JSON.stringify(S));
+        var pendingTag=localStorage.getItem('yd-change-pending'),lostTag=YD.lostChange,chg=ydGet().chg||Date.now(),prevBase=ydBase(),snapObj=JSON.parse(JSON.stringify(S));
         var push=await ydPushConfirmed(snapObj,chg,prevBase);
         if(!push.ok){if(push.local)throw {code:'save'};YD.again=true}
+        else {if(pendingTag&&localStorage.getItem('yd-change-pending')===pendingTag)localStorage.removeItem('yd-change-pending');if(lostTag===YD.lostChange)YD.lostChange=null}
       }
     }
     if(!YD.again){
@@ -17839,7 +17962,9 @@ function ydTap(){ // одна кнопка в шапке: забрать нов�
   if(!ydOn())return;if(gdExpired()){gdLogin(true);return}if(YD.busy){toast('Уже синхронизирую…');return}
   toast('Синхронизирую…');
   Promise.resolve(ydSync()).then(function(){if(YD.st==='ok'&&!ydDirty())toast('Готово, всё синхронизировано с Диском');else if(YD.st==='err')toast('Не получилось: '+(YD.msg||ydErr()),true);else if(ydDirty())toast('Ещё синхронизирую…')})}
-function ydChanged(){if(loadCorrupt||!ydOn())return;if(YD.phrBusy){YD.phrNeedSync=true;return}var m=ydGet();ydSet({chg:Math.max(Date.now(),(m.chg||0)+1,(m.sent||0)+1)});clearTimeout(YD.t);YD.t=setTimeout(ydSync,1000)}
+function ydChanged(){if(loadCorrupt||!ydOn())return;if(YD.phrBusy){YD.phrNeedSync=true;return}var m=ydGet();if(!ydSet({chg:Math.max(Date.now(),(m.chg||0)+1,(m.sent||0)+1)})){
+    YD.lostChange=uid();try{localStorage.setItem('yd-change-pending',YD.lostChange)}catch(e){}
+  }clearTimeout(YD.t);YD.t=setTimeout(ydSync,1000)}
 function ydLabel(){if(!ydOn())return '';if(YD.st!=='err'&&YD.st!=='wait'&&ydDirty())return 'синхронизация…';return YD.st==='ok'?'Диск ✓':YD.st==='wait'?'синхронизация…':YD.st==='err'?'нет связи с Диском':YD.st==='exp'?'войди в Google':''}
 function ydPanel(){var m=ydGet(),h='';
   if(!m.tok){
@@ -17953,7 +18078,7 @@ function vupsenChatBotHtml(ans){
 }
 function vupsenChatDrawLog(){
   var logEl=document.getElementById('vc-log');if(!logEl)return;
-  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?','Сколько я потратила вчера?','Когда следующая выплата?'];
+  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?','Сколько я потратила вчера?','Когда следующая выплата?','На что я больше всего потратила в этом месяце?'];
   var log=VU_CHAT.map(function(m){return m.role==='user'?'<div class="vc-msg me"><div class="vc-bub">'+esc(m.text)+'</div></div>':vupsenChatBotHtml(m.ans)}).join('');
   logEl.innerHTML=VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+(VU_CHAT_PENDING?'<div class="vc-typing" role="status"><span aria-hidden="true"><i>✦</i><i>✧</i></span>'+esc(petName())+' колдует…</div>':'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>'):'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(96)+'</div><div><b>Привет!</b><p class="fine">Помогу разобраться с бюджетом.</p></div></div><p>Я могу объяснить твой дневной лимит, оценить покупку или ответить про копилки. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>';
   logEl.scrollTop=VU_CHAT.length?logEl.scrollHeight:0;
@@ -18004,7 +18129,7 @@ function vupsenChatClose(fromPop){
   if(window.visualViewport){visualViewport.removeEventListener('resize',vupsenChatFit);visualViewport.removeEventListener('scroll',vupsenChatFit)}
   if(!fromPop)return;
 }
-try{window.VupsenHost={read:vupsenFinanceRead,spend:vupsenSpendRead,ahead:vupsenAheadRead,piggies:vupsenPiggiesRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
+try{window.VupsenHost={read:vupsenFinanceRead,spend:vupsenSpendRead,ahead:vupsenAheadRead,cats:vupsenCatsRead,catNames:vupsenCatNames,piggies:vupsenPiggiesRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
 })();
 /* Новая версия на сайте: проверка и установка доступны в настройках. */
 window.__schOk=true;

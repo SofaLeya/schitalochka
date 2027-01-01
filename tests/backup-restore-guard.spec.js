@@ -13,6 +13,12 @@ async function boot(page){
      actual:()=>({entries:S.entries,accounts:S.accounts,balance:balance(),rules:S.rules,incomes:S.incomes}),
      native:id=>accBalN(accById(id)),
      extra:e=>S.entries.push(e),
+     captureLevelNotice:()=>{let set=window.setTimeout,callback;S.g2L=0;
+       window.setTimeout=function(fn,ms){if(ms===300){callback=fn;return 0}return set.apply(this,arguments)};
+       try{progCard()}finally{window.setTimeout=set}
+       if(!callback)throw Error('level announcement not scheduled');
+       window.fireLevelNotice=callback;
+     },
      snapshots:()=>updateSnapStore('readonly',null,'before-restore'),
      restore:o=>applyBackup(o,{confirmed:true}),
      failSnapshot:()=>{window.originalPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,key){if(key==='before-restore')throw Error('quota');return window.originalPut.apply(this,arguments)}},
@@ -36,6 +42,18 @@ test('incomplete file and invalid text rejected; configured ledger untouched',as
  await page.evaluate(o=>{document.querySelector('#s_in').value=JSON.stringify(o);document.querySelector('[data-a=restore]').click()}, {...configured,entries:[null]});
  await expect(page.getByText('Неполная или повреждённая копия.',{exact:false})).toBeVisible();
  expect(await page.evaluate(k=>localStorage.getItem(k),KEY)).toBe(raw);
+});
+test('delayed level announcement cannot hide the backup rejection',async({page})=>{
+ await boot(page);await page.evaluate(()=>QA.captureLevelNotice());await backupPage(page);
+ const raw=await page.evaluate(k=>localStorage.getItem(k),KEY);
+ await page.locator('#s_file').setInputFiles({name:'incomplete.json',mimeType:'application/json',buffer:Buffer.from('{"entries":[]}')});
+ const warning=page.getByText('Неполная или повреждённая копия.',{exact:false});
+ await expect(warning).toBeVisible();
+ await page.evaluate(()=>fireLevelNotice());
+ await expect(warning).toBeVisible();
+ expect(await page.evaluate(k=>localStorage.getItem(k),KEY)).toBe(raw);
+ // The queued notice is shown after the error has had its usual display time.
+ await expect(page.getByText('Новый уровень:',{exact:false})).toBeVisible();
 });
 test('legacy file restores; verified snapshot of no-entry profile can recover exact balance after reload',async({page})=>{
  await boot(page);await backupPage(page);

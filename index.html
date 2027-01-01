@@ -15010,7 +15010,7 @@ document.addEventListener('click',function(ev){
   else if(a==='newDebtRule'){var da=accById(id);if(da){if(!S.planFrom){S.planFrom=T}sh={ru:true,id:null,d:{name:'Долг: '+da.name,amt:'',day:'',acc:da.id,after:'',stop:false}};ruleSheet()}}
   else if(a==='delRule'){var _rid=sh.id;var _rm=S.rules.filter(function(x){return x.id===_rid});S.rules=S.rules.filter(function(x){return x.id!==_rid});goneTouch('rules',[_rid]);save();closeSheet();render();toast('Правило удалено',false,function(){_rm.forEach(function(r){itemTouch('rules',r);S.rules.push(r)});save();render();toast('Возвращено')})}
   else if(a==='recon'){sh={rc:true};reconSheet()}
-  else if(a==='fixBal'){var fa=accById(id);if(fa){addAdj(fa,parseFloat(k));save();reconSheet();render()}}
+  else if(a==='fixBal'){var fa=accById(id);if(fa&&!fa.archived){addAdj(fa,parseFloat(k));save();reconSheet();render()}}
   else if(a==='onbSkip'){S.setup=1;S.onb=1;save();closeSheet();applyPetTheme()}
   else if(a==='onbGo'){onbFinish()}
   else if(a==='tipOff'){if(v==='sub'&&id){S.subNo=(S.subNo||[]).concat([id]);save();render();toast('Хорошо, про эту трату больше не скажу')}else{S.tipOff=Object.assign({},S.tipOff||{});S.tipOff[v]=1;save();render();toast('Хорошо, такие подсказки больше не покажу')}}
@@ -15512,8 +15512,8 @@ document.addEventListener('submit',function(ev){
   }
   if(document.getElementById('k_res')){
     var out='';document.querySelectorAll('input[data-id]').forEach(function(e){
-      if(e.value.trim()==='')return;var v=num(e.value);if(!isFinite(v))return;var a=accById(e.dataset.id),diff=v-accBalN(a);
-      out+='<div class="row" style="padding-block:6px"><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">'+(Math.abs(diff)<0.5?'совпадает':'в банке '+(diff>0?'больше':'меньше')+' на '+money(Math.abs(diff)))+'</div></div>'+(Math.abs(diff)<0.5?'<span class="chip ok">ок</span>':'<button type="button" class="btn sm" data-a="fixBal" data-id="'+a.id+'" data-k="'+diff+'">Поправить</button>')+'</div>';
+      if(e.value.trim()==='')return;var v=num(e.value);if(!isFinite(v))return;var a=accById(e.dataset.id);if(!a||a.archived)return;var diff=Math.round((v-accBalN(a))*100)/100,match=Math.abs(diff)<0.005,cur=accCur(a);
+      out+='<div class="row" style="padding-block:6px"><div class="grow"><div class="t">'+esc(a.name)+'</div><div class="s">'+(match?'совпадает':'в банке '+(diff>0?'больше':'меньше')+' на '+(Math.abs(diff).toLocaleString('ru-RU',{maximumFractionDigits:2})+' '+sym(cur)))+'</div></div>'+(match?'<span class="chip ok">ок</span>':'<button type="button" class="btn sm" data-a="fixBal" data-id="'+a.id+'" data-k="'+diff+'">Поправить</button>')+'</div>';
     });
     document.getElementById('k_res').innerHTML=out||'<p class="fine">Впиши хотя бы один остаток.</p>';return;
   }

@@ -22,7 +22,7 @@ async function open(page, state, day = today) {
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
     const response = await route.fetch(), html = await response.text();
     if (!html.includes(MARKER)) throw new Error('marker missing');
-    const probe = `window.__VP={catsCalls:0,ask(q,prev){return Vupsen.ask(q,prev)},cats(){return VupsenHost.cats()},canon(ym,upto){var list=actualMonthEntries(ym).filter(function(x){return !upto||parseInt(x.date.slice(8),10)<=upto});return categoryAnalysis(list)},money(n){return money(n)},fxMiss(){CUR.EUR=['€','Euro',0];RT=null;if(S.mrate)delete S.mrate.EUR}};var _cats=VupsenHost.cats;VupsenHost.cats=function(){window.__VP.catsCalls++;return _cats()};\n`;
+    const probe = `window.__VP={catsCalls:0,analysisCalls:0,ask(q,prev){return Vupsen.ask(q,prev)},cats(need){return VupsenHost.cats(need)},canon(ym,upto){var list=actualMonthEntries(ym).filter(function(x){return !upto||parseInt(x.date.slice(8),10)<=upto});return categoryAnalysis(list)},money(n){return money(n)},fxMiss(){CUR.EUR=['€','Euro',0];RT=null;if(S.mrate)delete S.mrate.EUR}};var _cats=VupsenHost.cats;VupsenHost.cats=function(){window.__VP.catsCalls++;return _cats.apply(this,arguments)};var _ca=categoryAnalysis;categoryAnalysis=function(list){window.__VP.analysisCalls++;return _ca(list)};\n`;
     await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
   });
   await page.addInitScript(({ key, state }) => { localStorage.setItem(key, JSON.stringify(state)); }, { key: KEY, state });
@@ -207,4 +207,81 @@ test('нет курса, подсказка, follow-up и профиль не п
   expect(month.skill).toBe('spend');
   const prev = await askSafe(page, 'А за прошлый?', { question: 'Сколько я потратила за этот месяц?', answer: month });
   expect(prev.intent).toBe('spent-prev-month');
+});
+
+test('сегодня с категорией, остаток фразы, demo/возвраты роста и курс выбранного периода', async ({ page }) => {
+  await open(page, profile({
+    entries: [
+      { id: 'p', type: 'e', amt: 80, date: today, cat: 'prod', acc: 'main' },
+      { id: 'c', type: 'e', amt: 450, date: today, cat: 'cafe', acc: 'main' },
+      { id: 'm', type: 'e', amt: 200, date: '2026-12-10', cat: 'prod', acc: 'main' }
+    ]
+  }));
+  const dayCat = await askSafe(page, 'Сколько я сегодня потратила на продукты?');
+  expect(dayCat.needClarify).toBeTruthy();
+  expect(dayCat.amounts).toBeNull();
+  expect(dayCat.text).not.toContain(await page.evaluate(v => window.VupsenHost.money(v), 530));
+  const dayAll = await askSafe(page, 'Сколько я сегодня потратила?');
+  expect(dayAll.intent).toBe('spent-today');
+  expect(dayAll.amounts.spent).toBe(530);
+
+  const food = await askSafe(page, 'Сколько ушло на продукты?');
+  expect(food.intent).toBe('one');
+  expect(food.amounts.amt).toBe(280);
+  const custom = await askSafe(page, 'Сколько ушло на Корм коту за этот месяц?');
+  expect(custom.intent).toBe('one');
+  expect(custom.amounts.amt).toBe(0);
+
+  for (const q of [
+    'Сколько ушло на продукты за этот и прошлый месяц?',
+    'Сколько ушло на продукты за 3 дня в этом месяце?',
+    'Сколько ушло на продукты за два месяца?',
+    'Сколько ушло на продукты в январе месяце?',
+    'Сколько ушло на продукты в следующем месяце?',
+    'Сколько ушло на продукты и неизвестная категория?'
+  ]) {
+    const ans = await askSafe(page, q);
+    expect(ans.needClarify, q).toBeTruthy();
+    expect(ans.amounts, q).toBeNull();
+    expect(ans.text, q).not.toContain(await page.evaluate(v => window.VupsenHost.money(v), 280));
+  }
+
+  await open(page, profile({
+    demo: true,
+    entries: [
+      { id: 'n', type: 'e', amt: 100, date: '2026-11-10', cat: 'prod', acc: 'main', demo: 1 },
+      { id: 'd', type: 'e', amt: 400, date: '2026-12-10', cat: 'prod', acc: 'main', demo: 1 },
+      { id: 'u', type: 'i', amt: 50, date: '2026-12-11', cat: 'refund', acc: 'main', for: 'none', demo: 1 }
+    ]
+  }));
+  await page.evaluate(() => { window.__VP.analysisCalls = 0; });
+  const growth = await askSafe(page, 'На чём я стала тратить больше, чем в прошлом месяце?');
+  expect(growth.intent).toBe('growth');
+  expect(growth.amounts.rows[0].delta).toBe(300);
+  expect(growth.text).toMatch(/демонстрац/i);
+  expect(growth.text).toMatch(/без покупки/);
+  expect(await page.evaluate(() => window.__VP.analysisCalls)).toBe(2);
+
+  await open(page, profile({
+    accounts: [{ id: 'main', name: 'Карта', type: 'main', start: 20000 }, { id: 'eur', name: 'EUR', type: 'other', start: 100, cur: 'EUR', live: true }],
+    mrate: {},
+    entries: [
+      { id: 'd', type: 'e', amt: 300, date: '2026-12-10', cat: 'prod', acc: 'main' },
+      { id: 'e', type: 'e', amt: 2790, oa: 30, oc: 'EUR', date: '2026-11-10', cat: 'cafe', acc: 'eur' }
+    ]
+  }));
+  await page.evaluate(() => { window.__VP.fxMiss(); window.__VP.analysisCalls = 0; });
+  const curMonth = await askSafe(page, 'Сколько ушло на продукты за этот месяц?');
+  expect(curMonth.intent).toBe('one');
+  expect(curMonth.amounts.amt).toBe(300);
+  expect(curMonth.reasons).not.toContain('fx-gap');
+  expect(await page.evaluate(() => window.__VP.analysisCalls)).toBe(1);
+  const prevFx = await askSafe(page, 'Сколько ушло на Кафе и доставка за прошлый месяц?');
+  expect(prevFx.reasons).toContain('fx-gap');
+  expect(prevFx.amounts).toBeNull();
+
+  const before = await page.evaluate(() => window.__VP.catsCalls);
+  expect((await askSafe(page, 'Сколько я потратила вчера?')).skill).toBe('spend');
+  expect((await askSafe(page, 'Почему у меня такой лимит?')).intent).toBe('why-limit');
+  expect(await page.evaluate(() => window.__VP.catsCalls)).toBe(before);
 });

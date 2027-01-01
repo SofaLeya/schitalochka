@@ -7123,18 +7123,17 @@ function vupsenCatRows(map){
 function vupsenCatsSlice(ym,uptoDay){
   return actualMonthEntries(ym).filter(function(x){return parseInt(x.date.slice(8),10)<=uptoDay});
 }
-function vupsenCatsRead(){
+function vupsenCatsRead(need){
   if(typeof loadCorrupt!=='undefined'&&loadCorrupt)return {ok:false,reason:'corrupt'};
   if(!S)return {ok:false,reason:'no-data'};
   var ym=T.slice(0,7),pym=nextYM(ym,-1),todayDay=parseInt(T.slice(8),10);
   var prevDays=dim(+pym.slice(0,4),+pym.slice(5,7)-1),span=Math.min(todayDay,prevDays);
-  var me=actualMonthEntries(ym),pme=actualMonthEntries(pym);
-  var curCmp=vupsenCatsSlice(ym,span),prevCmp=vupsenCatsSlice(pym,span);
+  var wantAll=!need||need==='all',wantMonth=wantAll||need==='month',wantPrev=wantAll||need==='prev',wantGrowth=wantAll||need==='growth';
   var LK=refLinks();
   function pack(list,forYM){
-    var rows=vupsenCatRows(categoryAnalysis(list));
+    var map=categoryAnalysis(list),rows=vupsenCatRows(map);
     return {
-      rows:rows,fxGap:vupsenCatsFxGap(list),
+      map:map,rows:rows,fxGap:vupsenCatsFxGap(list),
       unlinked:unlinkedRefundTotal(categoryAnalysisEntries(list),LK),
       hasDemo:list.some(function(x){return x.demo}),
       hasReal:list.some(function(x){return !x.demo&&x.type==='e'&&!x.skip}),
@@ -7142,20 +7141,27 @@ function vupsenCatsRead(){
       future:monthEntries(forYM).some(function(x){return !x.demo&&x.date>T})
     };
   }
-  var month=pack(me,ym),prev=pack(pme,pym),curSpan=pack(curCmp,ym),prevSpan=pack(prevCmp,pym);
-  var growth=vupsenCatRows(categoryAnalysis(curCmp)).map(function(r){
-    var before=(categoryAnalysis(prevCmp)[r.id]||0);
-    return {id:r.id,name:r.name,now:r.amt,prev:before,delta:r.amt-before};
-  }).concat(Object.keys(categoryAnalysis(prevCmp)).filter(function(id){return !(categoryAnalysis(curCmp)[id]>0.005)}).map(function(id){
-    var c=CMAP[id]||CMAP.other,before=categoryAnalysis(prevCmp)[id]||0;
-    return {id:id,name:c.name,now:0,prev:before,delta:-before};
-  })).filter(function(r){return r.delta>0.005}).sort(function(a,b){return b.delta-a.delta||a.name.localeCompare(b.name,'ru')});
+  var month=wantMonth?pack(actualMonthEntries(ym),ym):null;
+  var prev=wantPrev?pack(actualMonthEntries(pym),pym):null;
+  var curSpan=wantGrowth?pack(vupsenCatsSlice(ym,span),ym):null;
+  var prevSpan=wantGrowth?pack(vupsenCatsSlice(pym,span),pym):null;
+  var growth=[];
+  if(wantGrowth){
+    var curMap=curSpan.map,prevMap=prevSpan.map;
+    growth=vupsenCatRows(curMap).map(function(r){
+      var before=prevMap[r.id]||0;
+      return {id:r.id,name:r.name,now:r.amt,prev:before,delta:r.amt-before};
+    }).concat(Object.keys(prevMap).filter(function(id){return !(curMap[id]>0.005)}).map(function(id){
+      var c=CMAP[id]||CMAP.other,before=prevMap[id]||0;
+      return {id:id,name:c.name,now:0,prev:before,delta:-before};
+    })).filter(function(r){return r.delta>0.005}).sort(function(a,b){return b.delta-a.delta||a.name.localeCompare(b.name,'ru')});
+  }
   return {
     ok:true,today:T,ym:ym,prevYM:pym,cur:baseCur(),
     monthFrom:ym+'-01',monthTo:T,prevFrom:pym+'-01',prevTo:pym+'-'+p2(prevDays),
     span:span,spanCurFrom:ym+'-01',spanCurTo:ym+'-'+p2(span),spanPrevFrom:pym+'-01',spanPrevTo:pym+'-'+p2(span),
     names:vupsenCatNames(),month:month,prev:prev,curSpan:curSpan,prevSpan:prevSpan,growth:growth,
-    fxGap:!!(month.fxGap||prev.fxGap||curSpan.fxGap||prevSpan.fxGap)
+    fxGap:!!((month&&month.fxGap)||(prev&&prev.fxGap)||(curSpan&&curSpan.fxGap)||(prevSpan&&prevSpan.fxGap))
   };
 }
 function vupsenAheadRead(){

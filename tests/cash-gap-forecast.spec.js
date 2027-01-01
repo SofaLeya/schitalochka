@@ -13,6 +13,9 @@ async function openApp(page, state, { width = 390, clock = '2026-12-30' } = {}) 
     if (!html.includes(MARKER)) throw new Error('marker missing');
     const probe = `var cgCounters={forecast:0,collect:0,ordinary:0};\n    var originalForecast=cashGapForecast,originalCollect=cashGapCollect,originalOrdinary=cashGapOrdinaryLimit;\n    cashGapForecast=function(){cgCounters.forecast++;return originalForecast.apply(this,arguments)};\n    cashGapCollect=function(){cgCounters.collect++;return originalCollect.apply(this,arguments)};\n    cashGapOrdinaryLimit=function(){cgCounters.ordinary++;return originalOrdinary.apply(this,arguments)};\n    window.__CG={\n      counts(){return {...cgCounters}},\n      resetCounts(){cgCounters={forecast:0,collect:0,ordinary:0}},\n      adopt(state){var raw=JSON.stringify(state);localStorage.setItem(KEY,raw);window.dispatchEvent(new StorageEvent('storage',{key:KEY,newValue:raw}))},
       forecast(){return cashGapForecast()},
+      outlook(a){return vupsenPurchaseOutlook(a)},
+      ask(q){return Vupsen.ask(q)},
+      chatOutlook(a){return vupsenChatOutlookHtml(a)},
       recalc(){return cashGapRecalcProposal()},
       term(d){var f=cashGapForecast();return cashGapTermProposal(d,f.temp,f.temp?null:f.rec)},
       testLimit(v,until,stopAt){var c=cashGapContext();return cashGapWalk({from:T,until,v},stopAt?cashGapScopeContext(c,stopAt):c).min},
@@ -1348,4 +1351,82 @@ test('выше месячного плана: действительный де�
   expect(after.temp).toMatchObject({v:1100,until:'2027-06-07'});
   const old=JSON.parse(before);delete old.temp;delete after.temp;
   expect(after).toEqual(old);
+});
+
+for(const [currency,bill,need] of [['EUR',10.49,0.49],['EUR',10.50,0.50],['EUR',10.51,0.51],['RUB',10.01,0.01]]){
+  test('minor-unit cash shortfall '+currency+' '+need+' is a real deficit in forecast, detail and proposal',async({page})=>{
+    const today='2026-12-30';
+    await openApp(page,isolated({cur:currency,simple:false,rare:[],dayLimit:0,
+      accounts:[{id:'main',name:'Карта',type:'main',start:10,cur:currency}],
+      recur:[{id:'bill',name:'Платёж',amt:bill,day:30,cat:'other',acc:'main',cur:currency}],
+      dayLimitTemp:{v:0,from:today,until:today,ordinary:0}}),{clock:today,width:390});
+    const before=await page.evaluate(()=>window.__CG.snap());
+    const f=await page.evaluate(()=>window.__CG.forecast());
+    expect(f).toMatchObject({gap:true,need,firstNeed:need,gapDate:today,scopeEnd:today});
+    expect(f.walk.at[today]).toBe(-need);
+    expect(await page.evaluate(()=>window.__CG.recalc())).toMatchObject({status:'hard',deficit:need,date:today});
+    expect(await page.evaluate(d=>window.__CG.term(d),today)).toMatchObject({status:'hard',deficit:need});
+    await openPlan(page);
+    const card=page.getByRole('region',{name:'Хватит ли денег'}),amount=need.toFixed(2).replace('.',',')+' '+(currency==='EUR'?'€':'₽');
+    await expect(card.locator('.cash-gap-short').first()).toContainText(amount);
+    await expect(card.locator('.cash-gap-ok')).toHaveCount(0);
+    await card.getByRole('button',{name:'Как посчитано'}).click();
+    await expect(page.getByRole('dialog')).toContainText(amount);
+    await page.getByRole('dialog').getByRole('button',{name:'Закрыть'}).click();
+    await card.getByRole('button',{name:'Пересчитать лимит'}).click();
+    await expect(page.getByRole('dialog')).toContainText(amount);
+    await expect(page.getByRole('dialog').getByRole('button',{name:'Понятно'})).toBeVisible();
+    expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  });
+}
+test('exact cent balance is solvent despite floating point tail',async({page})=>{
+  const today='2026-12-30';
+  await openApp(page,isolated({cur:'EUR',simple:false,rare:[],dayLimit:0,
+    accounts:[{id:'main',name:'Карта',type:'main',start:0.30,cur:'EUR'}],
+    recur:[{id:'a',name:'A',amt:0.10,day:30,cat:'other',acc:'main',cur:'EUR'},{id:'b',name:'B',amt:0.20,day:30,cat:'other',acc:'main',cur:'EUR'}],
+    dayLimitTemp:{v:0,from:today,until:today,ordinary:0}}),{clock:today});
+  const f=await page.evaluate(()=>window.__CG.forecast());
+  expect(f.gap).toBe(false);expect(f.need).toBe(0);expect(Math.abs(f.walk.at[today])).toBe(0);
+  expect((await page.evaluate(()=>window.__CG.recalc())).status).not.toBe('hard');
+});
+test('purchase forecast and assistant do not turn one kopeck shortage into zero',async({page})=>{
+  const today='2026-12-30';
+  await openApp(page,isolated({cur:'RUB',simple:false,rare:[],dayLimit:0,
+    accounts:[{id:'main',name:'Карта',type:'main',start:10}],
+    incomes:[{id:'sal',name:'Выплата',day:2,amt:100,scheduled:'2027-01-02',sourceYM:'2027-01',acc:'main'}],
+    recur:[{id:'a',name:'Платёж',amt:9.01,day:30,cat:'other',acc:'main'}],
+    dayLimitTemp:{v:0,from:today,until:'2027-01-01',ordinary:0}}),{clock:today});
+  const outlook=await page.evaluate(()=>window.__CG.outlook(1));
+  expect(outlook).toMatchObject({ok:true,gap:true,need:0.01,needText:'0,01 ₽'});
+  const answer=await page.evaluate(()=>window.__CG.ask('Могу купить за 1 ₽?'));
+  expect(answer.reasons).toContain('forecast-gap');
+  expect(answer.text).toContain('не хватит 0,01 ₽');
+});
+test('ordinary forecast without temp limit still reports a half-euro deficit exactly',async({page})=>{
+  const today='2026-12-30';
+  await openApp(page,isolated({cur:'EUR',simple:false,rare:[],dayLimit:0,
+    accounts:[{id:'main',name:'Карта',type:'main',start:10,cur:'EUR'}],
+    recur:[{id:'a',name:'Платёж',amt:10.50,day:30,cat:'other',acc:'main',cur:'EUR',repeat:{n:1,unit:'year',first:today}}]}),{clock:today});
+  const f=await page.evaluate(()=>window.__CG.forecast());
+  expect(f).toMatchObject({gap:true,need:0.50,firstNeed:0.50,gapDate:today});
+  await openPlan(page);
+  await expect(page.getByRole('region',{name:'Хватит ли денег'}).locator('.cash-gap-short').first()).toContainText('0,50 €');
+});
+test('combined purchase forecast keeps the first and maximum minor-unit deficits on their own dates',async({page})=>{
+  const today='2026-12-30';
+  await openApp(page,isolated({cur:'RUB',simple:false,rare:[],dayLimit:0,
+    accounts:[{id:'main',name:'Карта',type:'main',start:10}],
+    incomes:[{id:'sal',name:'Выплата',day:2,amt:100,scheduled:'2027-01-02',sourceYM:'2027-01',acc:'main'}],
+    recur:[{id:'a',name:'Платёж',amt:9.01,day:30,cat:'other',acc:'main'},
+      {id:'b',name:'Платёж 2',amt:0.02,day:31,cat:'other',acc:'main'}],
+    dayLimitTemp:{v:0,from:today,until:'2027-01-01',ordinary:0}}),{clock:today});
+  const outlook=await page.evaluate(()=>window.__CG.outlook(1));
+  expect(outlook).toMatchObject({ok:true,gap:true,gapDate:today,minDate:'2026-12-31',firstNeed:0.01,need:0.03,firstNeedText:'0,01 ₽',needText:'0,03 ₽'});
+  const answer=await page.evaluate(()=>window.__CG.ask('Могу купить за 1 ₽?'));
+  expect(answer.amounts).toMatchObject({firstNeed:0.01,need:0.03});
+  expect(answer.text).toContain('не хватит 0,01 ₽ (30 декабря)');
+  expect(answer.text).toContain('Максимальная нехватка 0,03 ₽ (31 декабря)');
+  const chat=await page.evaluate(a=>{const el=document.createElement('div');el.innerHTML=window.__CG.chatOutlook(a);return el.textContent.replace(/\u00a0/g,' ')},answer);
+  expect(chat.replace(/\u00a0/g,' ')).toContain('не хватит 0,01 ₽ (30 декабря)');
+  expect(chat.replace(/\u00a0/g,' ')).toContain('Максимальная нехватка 0,03 ₽ (31 декабря)');
 });

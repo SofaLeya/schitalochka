@@ -292,7 +292,16 @@
     var last=previous&&previous.answer;
     if(!last||!last.ok||last.needClarify||!followupCue(query))return null;
     var p=spendTokens(query),q=p.q,tokens=p.tokens;
-    if(last.skill==='spend'){
+    var spendPeriod=last.skill==='spend'&&(last.intent==='spent-month'||last.intent==='spent-prev-month'||last.intent==='spent-yesterday'||last.intent==='spent-today-all')
+      ||last.skill==='day-limit'&&last.intent==='spent-today';
+    if(last.skill==='spend'&&(last.intent==='avg-month'||last.intent==='over-today')){
+      if(!onlyKnown(tokens,function(tok){
+        if(['а','и','я','за','в','во','сколько','скока','скоко','прошлый','прошлом','прошлого','предыдущий','предыдущем','предыдущего','этот','этом','этого','текущий','текущем','текущего','вчера','сегодня','сейчас'].indexOf(tok)>=0)return true;
+        return hasStem([tok],['месяц']);
+      }))return null;
+      return {clarify:'Это другой показатель, общий итог периода не подставляю. Уточни: средний расход, перерасход или траты за вчера, сегодня, этот месяц или прошлый месяц.'};
+    }
+    if(spendPeriod){
       if(unsupportedFollowDate(tokens)||hasStem(tokens,['недел','год','январ','феврал','март','апрел','июн','июл','август','сентябр','октябр','ноябр','декабр'])||tokens.some(function(tok){return tok==='май'||tok==='мая'||tok==='мае'}))
         return {clarify:'Будущие или другие даты в этот короткий вопрос не подставляю. Уточни период: вчера, сегодня, этот месяц или прошлый месяц.'};
       if(!onlyKnown(tokens,function(tok){
@@ -327,9 +336,10 @@
       if(hits.length>1)return {clarify:'Нашлось несколько копилок. Назови одну точно, старую сумму не подставляю.'};
       if(hits.length===1&&hits[0].id!==last.piggy.id)return {clarify:'Это уже другая копилка. Назови её в полном вопросе, прошлый ответ не переношу.'};
       if(!onlyKnown(tokens,function(tok){
-        if(['а','и','сколько','скока','скоко','до','цели','цель','не','хватает','осталось'].indexOf(tok)>=0)return true;
-        return last.piggy.name&&norm(last.piggy.name).split(' ').indexOf(tok)>=0;
-      })&&!hits.length)return null;
+        if(['а','и','в','во','сколько','скока','скоко','до','цели','цель','не','хватает','осталось'].indexOf(tok)>=0)return true;
+        if(last.piggy.name&&norm(last.piggy.name).split(' ').indexOf(tok)>=0)return true;
+        return hits.length===1&&norm(hits[0].name).split(' ').indexOf(tok)>=0;
+      }))return {clarify:'В коротком вопросе про копилку есть неизвестные слова или период. Уточни полный вопрос, старую сумму не подставляю.'};
       if(!(hasStem(tokens,['цел'])||/до цели|не хватает/.test(q)))return null;
       var live=livePiggy(last.piggy.id);
       if(!live)return {clarify:'Список копилок изменился. Спроси про копилку ещё раз.'};
@@ -338,13 +348,13 @@
     if(last.skill==='purchase'){
       if(unsupportedFollowDate(tokens))
         return {clarify:'Покупку оцениваю только на сегодня. Уточни сумму ещё раз.'};
-      var amounts=scanMoney(String(query||'').toLowerCase().replace(/ё/g,'е'));
+      var low=String(query||'').toLowerCase().replace(/ё/g,'е');
+      var amounts=scanMoney(low),curs=detectCurrencies(low);
       if(amounts.length!==1||!(amounts[0].amount>0))return {clarify:'Назови одну точную сумму покупки. Старую сумму не подставляю.'};
-      if(!onlyKnown(tokens,function(tok){
-        if(/^\d+$/.test(tok))return true;
-        return ['а','и','за','на','руб','рублей','рубля','рубль','могу','купить'].indexOf(tok)>=0;
-      }))return null;
-      return {query:'Могу купить вещь за '+amounts[0].amount+'?'};
+      if(curs.indexOf('UNK')>=0||curs.length>1)return {clarify:'Валюта суммы неясна. Уточни сумму в валюте профиля.'};
+      var frag=String(query||'').replace(/^\s*[АаИи]\s+/,'').replace(/[?？]+\s*$/,'').trim();
+      if(!frag)return {clarify:'Назови одну точную сумму покупки. Старую сумму не подставляю.'};
+      return {query:'Могу купить вещь '+frag+'?'};
     }
     return null;
   }

@@ -512,8 +512,22 @@
     var namedMonth=namedN>0;
     var week=hasStem(tokens,['недел']);
     var year=hasStem(tokens,['год','года','году','лет']);
-    var category=hasStem(tokens,['продукт','кафе','транспорт','такси','жиль','коммунал','связ','подписк','здоров','аптек','красот','одежд','техник','развлеч','подарк','образован','путешеств','спорт','питомц','долг','налог'])
-      ||hasAny(tokens,['еда','еду','еды','дом','дома']);
+    var onLife=false,specificOn=false;
+    tokens.forEach(function(tok,i){
+      if(tok!=='на')return;
+      var next=tokens[i+1]||'';
+      if(next==='жизнь'||next==='жизни')onLife=true;
+      else if(next&&!hasAny([next],['сколько','скока','скоко']))specificOn=true;
+    });
+    var unknown=tokens.some(function(tok,i){
+      if(/^\d+$/.test(tok))return true;
+      if(tok==='на')return false;
+      if(tok==='жизнь'||tok==='жизни')return i>0&&tokens[i-1]==='на'?false:true;
+      if(['я','мне','за','в','во','и','или','же','ли','все','всех','пожалуйста','подскажи','скажи'].indexOf(tok)>=0)return false;
+      if(hasAny([tok],['сколько','скока','скоко','потратила','потратил','потратили','потрачено','трачу','тратим','тратила','тратил','вчера','сегодня','сейчас','этот','этом','этого','текущий','текущем','текущего','прошлый','прошлом','прошлого','предыдущий','предыдущем','предыдущего','день','дня','дней','среднем','средний','средняя','среднее','вышла','вышел','вышли','превысила','превысил','превысили','перерасход','план','плана','плане','лимит','лимита','денег','деньги','выше']))return false;
+      if(hasStem([tok],['месяц','расход','трат','зарплат','доход','аванс','заработ']))return false;
+      return true;
+    });
     var prevMonth=monthWord&&prevMark&&!thisMark;
     var thisMonth=monthWord&&!prevMonth;
     var future=hasAny(tokens,['завтра','послезавтра'])||hasStem(tokens,['будущ','следующ']);
@@ -521,7 +535,8 @@
     var periods=(yesterday?1:0)+(today?1:0)+(thisMonth?1:0)+(prevMonth?1:0);
     var askPeriod='Уточни период: вчера, сегодня, этот месяц или прошлый месяц.';
     if(future)return {intent:'need-period',clarify:'Будущие траты в факт не входят. '+askPeriod};
-    if(category)return {intent:'need-period',clarify:'Категории пока не разбираю, общий итог месяца не подставляю. '+askPeriod};
+    if(specificOn||unknown)return {intent:'need-period',clarify:'Такой разрез пока не считаю, общий итог не подставляю. '+askPeriod};
+    if(income&&(spent||hasStem(tokens,['расход','трат'])))return {intent:'need-period',clarify:'Доходы и расходы вместе не смешиваю. Уточни, нужны траты или доходы.'};
     if(week||year||namedMonth)return {intent:'need-period',clarify:'Такой период пока не считаю. '+askPeriod};
     if(mixed||periods>1)return {intent:'need-period',clarify:'В вопросе несколько периодов. Уточни один: вчера, сегодня, этот месяц или прошлый месяц.'};
     if(over&&plan){
@@ -559,6 +574,8 @@
     if(!pack||!pack.hasDemo)return '';
     if(day)return ' Демонстрационные записи в дневной итог не входят.';
     if(!pack.hasReal)return ' Это демонстрационные записи, не реальные траты.';
+    var split=(+pack.realLife||0)+(+pack.demoLife||0);
+    if(Math.abs(split-(+pack.life||0))>0.005)return ' Данные смешанные: демонстрационные и реальные записи пересекаются, отдельную разбивку не показываю.';
     return ' Из них реальные на жизнь '+money(pack.realLife)+', демонстрационные '+money(pack.demoLife)+'.';
   }
   var spendSkill={
@@ -597,7 +614,7 @@
         var title=c.intent==='spent-month'?'В этом месяце':'В прошлом месяце';
         var reasonsM=['month'];
         if(m.future)reasonsM.push('future-held');
-        if(m.hasDemo)reasonsM.push(m.hasReal?'demo-mixed':'demo-only');
+        if(m.hasDemo)reasonsM.push(!m.hasReal?'demo-only':(Math.abs(((+m.realLife||0)+(+m.demoLife||0))-(+m.life||0))>0.005?'demo-mixed-split':'demo-mixed'));
         var note=m.future?' Записи с будущей датой в этот итог не входят.':'';
         if(m.empty)note=' Записей за этот месяц нет.'+note;
         note+=demoNote(m,false);
@@ -606,7 +623,7 @@
       if(c.intent==='avg-month'){
         var avg=facts.month.avg;
         var avgReasons=['avg'];
-        if(facts.month.hasDemo)avgReasons.push(facts.month.hasReal?'demo-mixed':'demo-only');
+        if(facts.month.hasDemo)avgReasons.push(!facts.month.hasReal?'demo-only':(Math.abs(((+facts.month.realLife||0)+(+facts.month.demoLife||0))-(+facts.month.life||0))>0.005?'demo-mixed-split':'demo-mixed'));
         return spendPack(c.intent,'В этом месяце в среднем '+money(avg)+' в день: траты на жизнь '+money(facts.month.life)+' за '+facts.month.days+' дн., как на главной.'+demoNote(facts.month,false),snap,{life:facts.month.life,all:facts.month.all,avg:avg,period:facts.month.ym},avgReasons);
       }
       var spent=facts.todayDay.lifeSpent,limit=facts.limit;

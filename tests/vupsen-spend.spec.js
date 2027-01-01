@@ -21,7 +21,7 @@ async function open(page, state, day = today) {
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
     const response = await route.fetch(), html = await response.text();
     if (!html.includes(MARKER)) throw new Error('marker missing');
-    const probe = `window.__VP={ask(q){return Vupsen.ask(q)},spend(){return VupsenHost.spend()},canon(){var ym=T.slice(0,7),me=actualMonthEntries(ym),dnum=parseInt(T.slice(8),10);return {today:T,day:dayNet(T),yest:dayNet(iso(addDays(parse(T),-1))),monthLife:lifeNet(me),monthAll:sumNet(me,refLinks()),avg:lifeNet(me)/dnum,limit:dayLimitNow(),homeMonth:lifeNet(me),homeAvg:lifeNet(me)/dnum,pi:planInfo(),fxGap:!!(planInfo().fxGap||(planInfo().c&&planInfo().c.fxGap))}},money(n){return money(n)},fxMiss(){CUR.EUR=['€','Euro',0];RT=null;if(S.mrate)delete S.mrate.EUR}};\n`;
+    const probe = `window.__VP={ask(q){return Vupsen.ask(q)},spend(){return VupsenHost.spend()},canon(){var ym=T.slice(0,7),me=actualMonthEntries(ym),dnum=parseInt(T.slice(8),10);return {today:T,day:dayNet(T),yest:dayNet(iso(addDays(parse(T),-1))),monthLife:lifeNet(me),monthAll:sumNet(me,refLinks()),avg:lifeNet(me)/dnum,limit:dayLimitNow(),homeMonth:lifeNet(me),homeAvg:lifeNet(me)/dnum,pi:planInfo(),fxGap:!!(planInfo().fxGap||(planInfo().c&&planInfo().c.fxGap))}},split(){var me=actualMonthEntries(T.slice(0,7)),real=me.filter(function(x){return !x.demo}),demo=me.filter(function(x){return x.demo});return {life:lifeNet(me),real:lifeNet(real),demo:lifeNet(demo)}},money(n){return money(n)},fxMiss(){CUR.EUR=['€','Euro',0];RT=null;if(S.mrate)delete S.mrate.EUR}};\n`;
     await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
   });
   await page.addInitScript(({ key, state }) => { localStorage.setItem(key, JSON.stringify(state)); }, { key: KEY, state });
@@ -196,8 +196,14 @@ test('неподдерживаемые и смешанные периоды не
     'Сколько средняя зарплата за месяц?',
     'Сколько в среднем трачу в день за неделю?',
     'Сколько потратила на продукты за месяц?',
+    'Сколько потратила на кофе за месяц?',
+    'Сколько потратила на хобби за месяц?',
     'Сколько я потратила за этот и прошлый месяц?',
-    'Сколько я потратила за январь и декабрь?'
+    'Сколько я потратила за январь и декабрь?',
+    'Сколько я потратила за два месяца?',
+    'Сколько я потратила за 3 дня в этом месяце?',
+    'Сколько я потратила за квартал?',
+    'Сколько доходов и расходов за месяц?'
   ]) {
     const ans = await askSafe(page, q);
     expect(ans.needClarify, q).toBeTruthy();
@@ -207,6 +213,8 @@ test('неподдерживаемые и смешанные периоды не
   }
   expect((await askSafe(page, 'скока я патратила за этот месяц')).amounts.life).toBe(950);
   expect((await askSafe(page, 'Сколько в среднем трачу в день в этом месяце?')).intent).toBe('avg-month');
+  expect((await askSafe(page, 'Сколько потратила на жизнь за этот месяц?')).amounts.life).toBe(950);
+  expect((await askSafe(page, 'Сколько все расходы за этот месяц?')).amounts.life).toBe(950);
 });
 
 test('demo-only: месячный экран и чат различают демонстрационные суммы', async ({ page }) => {
@@ -235,6 +243,26 @@ test('demo-only: месячный экран и чат различают дем
 
   const y = await askSafe(page, 'Сколько я потратила вчера?');
   expect(y.amounts.life).toBe(0);
+});
+
+test('перекрёстный непривязанный возврат не даёт ложную разбивку из них', async ({ page }) => {
+  await open(page, profile({
+    entries: [
+      { id: 'demo', type: 'e', amt: 500, date: '2026-12-20', cat: 'food', acc: 'main', demo: 1 },
+      { id: 'back', type: 'i', amt: 400, date: '2026-12-21', cat: 'refund', acc: 'main' }
+    ]
+  }));
+  const split = await page.evaluate(() => window.__VP.split());
+  // Independent: demo 500 − unlinked refund 400 = 100; slices 0 and 500 do not add up.
+  expect(split.life).toBe(100);
+  expect(split.real).toBe(0);
+  expect(split.demo).toBe(500);
+  const m = await askSafe(page, 'Сколько я потратила за этот месяц?');
+  expect(m.amounts.life).toBe(100);
+  expect(m.reasons).toContain('demo-mixed-split');
+  expect(m.text).toContain(await page.evaluate(v => window.VupsenHost.money(v), 100));
+  expect(m.text).toMatch(/смешанн/i);
+  expect(m.text).not.toMatch(/из них/i);
 });
 
 test('перерасход: нет курса, нулевой лимит без трат, активный временный лимит', async ({ page }) => {

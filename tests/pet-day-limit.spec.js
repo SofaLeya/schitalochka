@@ -134,3 +134,33 @@ test('отпуск: честный ноль после возвратов, вм�
   await expect(card.locator('.bub').first()).not.toContainText('выше плана');
   await expect(card.locator('.bub').first()).toContainText('отдыхай');
 });
+
+for(const kinds of [['one_eye','fluff','cat','skel','puff'],['slime','rat','mouse','frog','duck'],['skelf','straw','cher','rozhastik','octopus'],['tonguey','puhlik','rozhok','ushastik','listik']]){
+  test('small overspend: calm for '+kinds.join(', '),async({page})=>{
+  const card=await boot(page,[purchase('Расход',1734)],cap(1625),{pet:{kind:'one_eye',name:'Синтетика'}},'13:45:00');
+  for(const kind of kinds){
+    await page.evaluate(kind=>{const s=JSON.parse(localStorage.getItem('podkopka-v1'));s.pet.kind=kind;localStorage.setItem('podkopka-v1',JSON.stringify(s))},kind);
+    await page.reload();
+    await expect(card.locator('.mbox')).toHaveAttribute('data-m','calm');
+    await expect(card.locator('.bub').first()).toHaveText('Сегодня 1 734 ₽ из 1 625 ₽. На 109 ₽ выше дневного плана.');
+    await expect(page.getByRole('button',{name:/На сегодня/}).locator('b')).toHaveText('0 ₽');
+  }
+});
+}
+test('ordinary limit: exact 10% is calm, more is think, large is worried',async({page})=>{
+  const card=await boot(page,[purchase('Расход',8800)],null,funds,'14:42:00');
+  await expect(card.locator('.mbox')).toHaveAttribute('data-m','calm');
+  await expect(card.locator('.bub').first()).toContainText('На 800 ₽ выше дневного плана.');
+  for(const [amt,mood] of [[8801,'think'],[12001,'worried']]){
+    await page.evaluate(amt=>{const s=JSON.parse(localStorage.getItem('podkopka-v1'));s.entries[0].amt=amt;localStorage.setItem('podkopka-v1',JSON.stringify(s))},amt);
+    await page.reload();
+    await expect(card.locator('.mbox')).toHaveAttribute('data-m',mood);
+    await expect(card.locator('.bub').first()).toContainText('выше дневного плана.');
+  }
+});
+test('minor daily overspend remains calm even with an independent monthly warning',async({page})=>{
+  const card=await boot(page,[oldHigh,purchase('Расход',1734)],cap(1625),funds,'14:42:00');
+  await expect(card.locator('.mbox')).toHaveAttribute('data-m','calm');
+  await expect(card.locator('.bub').first()).toContainText('На 109 ₽ выше дневного плана.');
+  await expect(card.locator('.bub').first()).toContainText('В среднем за месяц тоже выше плана.');
+});

@@ -159,49 +159,47 @@
     if(/[¥$€£₸₾֏₴₺₼₪฿₫₩₮₹]/.test(low)&&!found.length)found.push('UNK');
     return found;
   }
+  // Только одна полностью распознанная сумма. Не превращать "двадцать пять
+  // тысяч" в 5 тысяч, "2 млн" в 2 или неизвестную валюту в рубли.
   function scanMoney(low){
-    var out=[],re=/(^|[^0-9])([−\-–—]\s*)?((?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+)|\d+)(?:[.,](\d{1,2})(?!\d))?(?:\s*(?:([кk])(?![а-яa-z0-9])|(тыс(?:яч[ауи]?)?|тысячи)\.?))?/g,m;
+    var out=[],re=/(^|[^0-9])([−\-–—]\s*)?((?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+)|\d+)(?:[.,](\d{1,2})(?!\d))?(?:\s*([кk]|тыс(?:яча|ячи|яч|ячу)?)(?![а-яa-z0-9])\.?)?/g,m;
     while((m=re.exec(low))){
-      var whole=m[3].replace(/[ \u00a0\u202f]/g,''),frac=m[4]||'';
-      var n=parseFloat(whole+(frac?'.'+frac:''));
-      if(!isFinite(n))continue;
-      if(m[5]||m[6]){
-        if(n>=1000){out.push(NaN);continue}
-        n*=1000;
-      }
-      n=Math.round(n*100)/100;
+      var n=Number(m[3].replace(/[ \u00a0\u202f]/g,'')+(m[4]?'.'+m[4]:''));
+      if(m[5])n*=1000;
       if(m[2])n=-n;
-      out.push(n);
+      out.push({amount:n,start:m.index+m[1].length,end:re.lastIndex});
     }
+    var words=/(^|[^а-яa-z0-9])(один|одна|две|два|три|четыре|пять|шесть|семь|восемь|девять|десять)\s+(тысяча|тысячи|тысяч|тысячу|тыс)(?![а-яa-z0-9])/g;
+    while((m=words.exec(low)))out.push({amount:WORD_N[m[2]]*WORD_AMT[m[3]],start:m.index+m[1].length,end:words.lastIndex});
     return out;
   }
-  function negativeMoney(low){
-    return /(?:^|[^0-9а-яa-z])(?:[−\-–—]|минус)\s*(?:\d|один|одна|две|два|три|четыре|пять|шесть|семь|восемь|девять|десять|тысяч|тыс)/.test(low);
-  }
   function parsePurchaseAmount(query,snap){
-    var raw=String(query||''),low=raw.toLowerCase().replace(/ё/g,'е'),q=norm(raw);
-    var tokens=q?q.split(' ').filter(Boolean):[];
-    if(otherDay(tokens))return {needClarify:true,text:'Покупку оцениваю только на сегодня. Уточни дату и сумму.'};
+    var low=String(query||'').toLowerCase().replace(/ё/g,'е'),q=norm(low),tokens=q?q.split(' ').filter(Boolean):[];
+    if(otherDay(tokens)||/(^|\s)(май|мая|мае|маю|весной|летом|осенью|зимой|потом|позже)(\s|$)/.test(q)||/(^|\s)(?:следующ[а-я]*|будущ[а-я]*|конце|начале)\s+(?:месяц[а-я]*|год[а-я]*|недел[а-я]*)(\s|$)/.test(q)||/\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/.test(low))
+      return {needClarify:true,text:'Покупку оцениваю только на сегодня. Уточни дату и сумму.'};
     var profile=(snap&&snap.cur)||'RUB';
     var curs=detectCurrencies(low);
     if(curs.indexOf('UNK')>=0)return {needClarify:true,text:'Валюта суммы неясна. Уточни сумму в валюте профиля.'};
     if(curs.length>1)return {needClarify:true,text:'В вопросе несколько валют. Уточни одну сумму в валюте профиля.'};
-    var amounts=scanMoney(low),i;
-    if(negativeMoney(low)||amounts.some(function(v){return !(v>0)}))return {needClarify:true,text:'Сумма покупки должна быть положительной. Уточни сумму.'};
-    for(i=0;i<tokens.length-1;i++){
-      if(WORD_N[tokens[i]]&&WORD_AMT[tokens[i+1]])amounts.push(WORD_N[tokens[i]]*WORD_AMT[tokens[i+1]]);
-      if(/^\d+(?:[.,]\d+)?$/.test(tokens[i])&&WORD_AMT[tokens[i+1]])amounts.push(parseFloat(tokens[i].replace(',','.'))*WORD_AMT[tokens[i+1]]);
-    }
-    if(hasAny(tokens,['тысяча','тысячу','тысячи','тыс'])&&!amounts.length)amounts.push(1000);
-    var uniq=[];
-    amounts.forEach(function(v){if(v>0&&uniq.indexOf(v)<0)uniq.push(v)});
-    if(!uniq.length)return {needClarify:true,text:'Назови одну сумму покупки, например 5 000 или 5к. Ничего не угадываю.'};
-    if(uniq.length>1)return {needClarify:true,text:'В вопросе несколько сумм. Уточни одну сумму покупки.'};
-    var amount=uniq[0],foundCur=curs[0]||null;
+    var amounts=scanMoney(low);
+    var unclear={needClarify:true,text:'Назови одну точную сумму покупки, например 5 000 или 5к, и валюту. Ничего не угадываю.'};
+    if(amounts.length!==1)return unclear;
+    var a=amounts[0],amount=a.amount,rest=low.slice(0,a.start)+' '+low.slice(a.end);
+    if(!(amount>0)||!Number.isFinite(amount)||amount>Number.MAX_SAFE_INTEGER/100||/(?:^|[^а-я])минус(?:$|[^а-я])|[−\-–—]\s*$/.test(low.slice(0,a.start)))
+      return {needClarify:true,text:'Сумма покупки должна быть положительной. Уточни сумму.'};
+    // Любой оставшийся числительный/множитель означает, что выражение
+    // разобрано не целиком; не принимаем даже одну найденную цифру.
+    if(/(^|\s)(?:нол[ьяь]?|нуль|один|одна|две|два|три|четыре|пять|шесть|семь|восемь|девять|десят[а-я]*|[а-я]+надцать|двадцать|тридцать|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят|девяносто|сто|двести|триста|четыреста|[а-я]+сот|полтор[аы]|тыс[а-я]*|млн|миллион[а-я]*|млрд|миллиард[а-я]*)(\s|$)/.test(norm(rest)))return unclear;
+    // После суммы допускаем только известные обозначения валют и слова
+    // уточнения сегодняшней покупки. Незнакомое название/множитель — вопрос.
+    var suffix=low.slice(a.end).trim().replace(/^[\s.,!?]+|[\s.,!?]+$/g,'');
+    if(suffix&&!/^(?:(?:₽|\$|€|£|₸|₾|₴|¥|₺|֏|₼|₪|₹|₩|฿|руб(?:\.|лей|ля|ль)?|евро|доллар(?:а|ов)?|фунт(?:а|ов)?|тенге|грив(?:ен|на|ны)|юан(?:ь|я|ей)|иен(?:а|ы)?|[a-z]{3})(?:\s+|$))?(?:(?:сегодня|сейчас|могу|можно|купить|хватит|ли|потратить)(?:\s+|$))*$/.test(suffix))return unclear;
+    if(/(^|\s)(белорусск[а-я]*|турецк[а-я]*|шведск[а-я]*|норвежск[а-я]*|датск[а-я]*|канадск[а-я]*|австралийск[а-я]*|сингапурск[а-я]*|гонконгск[а-я]*|новозеландск[а-я]*|лир[а-я]*|крон[а-я]*|песо|динар[а-я]*|дирхам[а-я]*|шекел[а-я]*|рупи[а-я]*|форинт[а-я]*|вон[а-я]*|сумах|сом(?:а|ов|ах|ами)?)(\s|$)/.test(norm(rest)))return unclear;
+    var foundCur=curs[0]||null;
     if(foundCur&&foundCur!==profile){
       if(!host||!host.convert)return {needClarify:true,text:'Сумма в другой валюте. Уточни сумму в валюте профиля.'};
       var conv=host.convert(amount,foundCur);
-      if(!conv||!conv.ok)return {needClarify:true,text:'Нет надёжного курса для этой валюты. Уточни сумму в валюте профиля.'};
+      if(!conv||!conv.ok||!(conv.amount>0)||!Number.isFinite(conv.amount))return {needClarify:true,text:'Нет надёжного курса для этой валюты. Уточни сумму в валюте профиля.'};
       amount=conv.amount;
     }
     return {amount:amount};
@@ -329,7 +327,8 @@
         bits.push('Последствия до выплаты пока не могу оценить'+(outlook&&outlook.blocker?': '+outlook.blocker:'')+'.');
         reasons.push('no-outlook');
       }else if(outlook.gap){
-        bits.push('До '+dlabel(outlook.until)+' по прогнозу не хватит '+money(outlook.need)+' ('+dlabel(outlook.gapDate)+'). Безопасный остаток '+money(outlook.safe)+'. Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');
+        var first=outlook.firstNeed||outlook.need;
+        bits.push('До '+dlabel(outlook.until)+' по прогнозу не хватит '+money(first)+' ('+dlabel(outlook.gapDate)+').'+(outlook.need>first+0.005&&outlook.minDate?' Максимальная нехватка '+money(outlook.need)+' ('+dlabel(outlook.minDate)+').':'')+' Безопасный остаток '+money(outlook.safe)+'. Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');
         reasons.push('forecast-gap');
       }else{
         bits.push('До '+dlabel(outlook.until)+' прогноз не показывает дефицит. Безопасный остаток '+money(outlook.safe)+'. Это оценка по текущему плану, а не обещание.');
@@ -340,8 +339,8 @@
       if(left!=null&&amount>left+1e-9)reasons.push('over-available');
       return {
         ok:true,skill:this.id,intent:'purchase',needClarify:false,text:bits.join(' '),
-        amounts:{limit:snap.limit,left:left,spent:snap.spent,balance:balance,purchase:amount,afterLeft:afterLeft,overLimit:overLimit,safe:outlook&&outlook.ok?outlook.safe:null,need:outlook&&outlook.ok?outlook.need:null},
-        dates:{today:snap.today,until:outlook&&outlook.ok?outlook.until:null,gapDate:outlook&&outlook.gap?outlook.gapDate:null},
+        amounts:{limit:snap.limit,left:left,spent:snap.spent,balance:balance,purchase:amount,afterLeft:afterLeft,overLimit:overLimit,safe:outlook&&outlook.ok?outlook.safe:null,need:outlook&&outlook.ok?outlook.need:null,firstNeed:outlook&&outlook.ok?outlook.firstNeed:null},
+        dates:{today:snap.today,until:outlook&&outlook.ok?outlook.until:null,gapDate:outlook&&outlook.gap?outlook.gapDate:null,minDate:outlook&&outlook.gap?outlook.minDate:null},
         reasons:reasons
       };
     }

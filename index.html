@@ -6667,12 +6667,16 @@ function vupsenPurchaseOutlook(amount){
   if(pi.fxGap||(pi.c&&pi.c.fxGap))return {ok:false,reason:'fx-gap',blocker:'нет курса валюты'};
   var c=cashGapContext();
   if(c.pack&&c.pack.fxGap)return {ok:false,reason:'fx-gap',blocker:'нет курса валюты'};
-  var pd=S.simple?null:perDay(),until=null;
-  if(pd&&pd.nextIn){
-    until=pd.waitingToday||pd.nextIn<=T?T:iso(addDays(parse(pd.nextIn),-1));
-  }else{
+  var until=null;
+  if(!S.simple){
+    // perDay возвращает T+30 и без выплаты; это горизонт, а не дата дохода.
+    var ev=plannedItems(T,sourceForecastDays()).filter(function(e){return !e.uncertain});
+    var actualNext=lifePayoutLeft(T,ev)>0?T:nextLifePayoutDate(ev,T);
+    if(actualNext)until=actualNext===T?T:iso(addDays(parse(actualNext),-1));
+  }
+  if(!until){
     var near=cashGapNearestIncome((c.pack&&c.pack.ev)||[]);
-    if(near&&near.date>T)until=iso(addDays(parse(near.date),-1));
+    if(near)until=near.date===T?T:iso(addDays(parse(near.date),-1));
   }
   if(!until)return {ok:false,reason:'no-payout',blocker:'нет даты следующей выплаты'};
   var sim=Object.assign({},c,{start:c.start-amount,spentToday:c.spentToday+amount});
@@ -6680,7 +6684,7 @@ function vupsenPurchaseOutlook(amount){
   if(until<T)until=T;
   if(until>walk.end)until=walk.end;
   var range=cashGapRange(walk,T,until);
-  return {ok:true,until:until,gap:!!range.gap,gapDate:range.gapDate,need:range.need||0,min:range.min,minDate:range.minDate,safe:Math.max(0,range.min)};
+  return {ok:true,until:until,gap:!!range.gap,gapDate:range.gapDate,need:range.need||0,firstNeed:range.firstNeed||0,min:range.min,minDate:range.minDate,safe:Math.max(0,range.min)};
 }
 function vupsenConvert(amount,fromCur){
   fromCur=String(fromCur||baseCur()).toUpperCase();
@@ -16925,7 +16929,9 @@ function vupsenChatMoney(n){return money(n).replace(/ /g,'\u00a0')}
 function vupsenChatOutlookHtml(ans){
   var r=ans.reasons||[],a=ans.amounts||{},d=ans.dates||{},t=ans.text||'',phrase='';
   if(r.indexOf('forecast-gap')>=0&&d.until){
-    phrase='До '+dlabel(d.until)+' по прогнозу не хватит'+(a.need!=null?' '+money(a.need):'')+(d.gapDate?' ('+dlabel(d.gapDate)+')':'')+'.';
+    var first=a.firstNeed||a.need;
+    phrase='До '+dlabel(d.until)+' по прогнозу не хватит'+(first!=null?' '+money(first):'')+(d.gapDate?' ('+dlabel(d.gapDate)+')':'')+'.';
+    if(a.need>first+0.005&&d.minDate)phrase+=' Максимальная нехватка '+money(a.need)+' ('+dlabel(d.minDate)+').';
     if(a.safe!=null)phrase+=' Безопасный остаток '+money(a.safe)+'.';
     phrase+=' Наличие денег на счёте само по себе не значит, что их хватит до выплаты.';
   }else if(r.indexOf('forecast-ok')>=0&&d.until){

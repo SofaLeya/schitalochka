@@ -294,3 +294,50 @@ test('UI: Dec on-plan + early Jan off-plan in Dec — no second-deviation plan n
   expect(x.prevDec).toBe(1200);
   expect(x.jan).toEqual([{ date: '2026-12-28', amt: 1500, payYm: '2027-01' }]);
 });
+
+test('UI: removed recurrence can be relinked to a monthly payment without stale occurrence',async({page})=>{
+  await openApp(page,{entries:[{id:'manual',type:'e',cat:'other',amt:1200,date:'2026-12-28',acc:'m',
+    note:'Трата из выписки',rid:'removed',recurOn:'2026-12-28',recurLinked:1,payDue:'2026-12-28'}]},'2026-12-28');
+  await goPayments(page);
+  await linkPaid(page,'2027-01-05','Трата из выписки');
+  const result=await snap(page);
+  expect(result.n).toBe(1);
+  expect(result.entries[0]).toMatchObject({id:'manual',rid:'ins',payYm:'2027-01',amt:1200});
+  expect(result.janDone).toBe(true);
+  expect(result.decDone).toBe(false);
+  expect(result.bal).toBe(98800);
+  expect(await run(page,()=>S.entries[0].recurOn||null)).toBe(null);
+  await unmarkPaid(page,'2027-01-05');
+  const undone=await snap(page);
+  expect(undone.n).toBe(1);
+  expect(undone.entries[0].rid).toBe(null);
+  expect(undone.bal).toBe(98800);
+});
+
+for (const from of ['2025-01-01','2025-02-01']){
+  test('pending: active month with old planFrom '+from,async({page})=>{
+    // Earlier months with no receipts must not prevent a current one. An older
+    // real receipt also stays eligible beyond the inferred 24-month window.
+    await openApp(page,{planFrom:from,accounts:[{id:'m',name:'Карта',type:'main',start:0},{id:'save',name:'Цель',type:'save',start:0}],
+      incomes:[{id:'salary',name:'Зарплата',amt:1000,day:25,acc:'m'}],
+      rules:[{id:'r',name:'Цель',amt:400,day:25,acc:'save'}],
+      recur:[],entries:[{id:'now',iid:'salary',payYm:'2027-01',date:'2027-01-25',amt:1000,cat:'salary',type:'i',acc:'m'},
+        {id:'old',iid:'salary',payYm:'2025-02',date:'2025-02-25',amt:1000,cat:'salary',type:'i',acc:'m'}]},'2027-01-25');
+    const before=await run(page,()=>({rows:pendingPayouts().map(p=>({ym:p.ym,occ:p.occ||'',sum:p.sum})),balance:balance()}));
+    expect(before.rows.filter(p=>p.ym==='2027-01')).toEqual([{ym:'2027-01',occ:'salary@2027-01#25',sum:400}]);
+    expect(before.rows.some(p=>p.ym==='2025-02'&&p.occ==='salary@2025-02#25')).toBe(true);
+    expect(before.rows.some(p=>p.ym==='2025-01')).toBe(false);
+    expect(before.rows.length).toBeLessThanOrEqual(26);
+    expect(before.balance).toBe(2000);
+  });
+}
+
+test('older confirmed receipt remains pending, unrelated old missed rule does not reappear',async({page})=>{
+  await openApp(page,{planFrom:'2020-01-01',accounts:[{id:'m',name:'Карта',type:'main',start:0},{id:'save',name:'Цель',type:'save',start:0}],
+    incomes:[{id:'salary',name:'Зарплата',amt:1000,day:25,acc:'m'}],
+    rules:[{id:'r',name:'Цель',amt:400,day:25,acc:'save'},{id:'miss',name:'Иное',amt:100,day:10,acc:'save'}],
+    recur:[],entries:[{id:'old',iid:'salary',payYm:'2021-01',date:'2021-01-25',amt:1000,cat:'salary',type:'i',acc:'m'}]},'2027-01-25');
+  const pending=await run(page,()=>pendingPayouts());
+  expect(pending.filter(p=>p.ym<'2025-02')).toEqual([expect.objectContaining({ym:'2021-01',day:25,occ:'salary@2021-01#25',sum:400})]);
+  expect(pending.some(p=>p.ym==='2027-01'&&p.day===25)).toBe(true);
+});

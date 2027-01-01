@@ -2336,6 +2336,7 @@ function applyBackup(o,opts){
     migrated.demo=false;
     clearCorrupt();
     S=migrated;g2ProgressLift(keepProgress);
+    ydRestoreIntent(prevS,extraIds);
     try{restoreTouchAll(extraIds)}catch(eR){var _t=Date.now();(S.entries||[]).forEach(function(e){if(e&&e.id&&!extraIds[e.id])e.upd=_t})}
     var ok=save();
     if(!ok)return restorePrev('Не получилось сохранить восстановление. Исходные данные на месте — освободи место и попробуй снова.');
@@ -3344,7 +3345,7 @@ function payoutIncomeApply(row,period,spec){
   var own=sourceOwner(row.id),side=row.sourceOccurrence&&own&&own.source&&own.source.kind!=='tk';
   var en={type:'i',amt:amt,cat:side?'side':'salary',date:date,note:spec.nobal?((row.name||'Выплата')+' · уже в балансе'):(row.name||'Выплата'),cls:'',acc:acc,iid:row.id,payYm:period};
   if(spec.nobal){en.nobal=true;en.inBal=true}
-  en.id=payReceiptId(en);entryTouch(en);S.entries.push(en);
+  en.id=payReceiptId(en);if(S.entries.some(function(e){return e.id===en.id}))return {ok:false};entryTouch(en);S.entries.push(en);
   return {ok:true,added:en,acc:acc,amt:amt};
 }
 function payoutIncomeApplyAll(rows,ym,specs){
@@ -14912,7 +14913,7 @@ document.addEventListener('click',function(ev){
             sh={id:null,d:draft,onPaid:after};entrySheet();return;
           }
         }
-        if(!isR){en0.acc=en0.acc||defAcc();en0.id=payReceiptId(en0);entryTouch(en0)}
+        if(!isR){en0.acc=en0.acc||defAcc();en0.id=payReceiptId(en0);if(S.entries.some(function(e){return e.id===en0.id})){toast('Эта запись уже существует. Проверь историю.',true);return}entryTouch(en0)}
         S.entries.push(en0);save();if(incomeDetail)closeSheet();render();after(am)})};
     /* Legacy bills: касса в месяце срока или ровно сегодня (ранняя/поздняя). Доходы — как раньше, без e.date===T. */
     var cands=S.entries.filter(function(e){
@@ -15599,7 +15600,7 @@ document.addEventListener('submit',function(ev){
       if(d.tpl)rec.tpl=d.tpl;
       if(d.rid){rec.rid=d.rid;if(d.recurOn)rec.recurOn=d.recurOn;if(d.payYm)rec.payYm=d.payYm}
       if(d.iid){rec.iid=d.iid;if(d.payYm)rec.payYm=d.payYm}
-      if(d.oneReceipt&&rec.iid&&rec.payYm)rec.id=payReceiptId(rec);
+      if(d.oneReceipt&&rec.iid&&rec.payYm){rec.id=payReceiptId(rec);if(S.entries.some(function(e){return e.id===rec.id}))return showErr('Эта запись уже существует. Проверь историю.')}
       if(d.manualReceiptPart&&rec.iid&&rec.payYm)rec.payPart=true;
       entryTouch(rec);S.entries.push(rec);
       if(d.bankId)S.bankQ=(S.bankQ||[]).filter(function(x){return x.id!==d.bankId});
@@ -16438,7 +16439,7 @@ function m3obj(x){return !!x&&typeof x==='object'&&!Array.isArray(x)}
 function m3ids(a){return Array.isArray(a)&&a.every(function(x){return m3obj(x)&&x.id!=null})}
 function m3prims(a){return Array.isArray(a)&&a.every(function(x){return x===null||typeof x!=='object'})}
 var FUNDING_FIELDS=['type','amt','acc','funding','oa','oc','ca','fa','ta','from','to','date','nobal','hist'];
-var SYNC_ENTRY_FIELDS=['type','amt','cat','date','note','acc','from','to','for','funding','oa','oc','ca','fa','ta','nobal','hist','cls','rid','iid','rule','payYm','recurOn','grp','split','splitDone','cashGapFinal'];
+var SYNC_ENTRY_FIELDS=['type','amt','cat','date','note','acc','from','to','for','funding','oa','oc','ca','fa','ta','nobal','hist','cls','rid','iid','rule','payYm','payRestoreAt','payPart','recurOn','grp','split','splitDone','cashGapFinal'];
 var SYNC_ID_LISTS={entries:1,rules:1,recur:1,incomes:1,accounts:1,rare:1};
 var SYNC_KIND_FIELDS={
   entries:SYNC_ENTRY_FIELDS,
@@ -16495,6 +16496,27 @@ function syncBumpChanged(){
   }
   _syncIdx=syncBuildIdx(S);
 }
+// Explicitly choosing a backup is different from reading a stale shadow.
+ // Keep occurrence restoration intent only on entries actually restored, not
+ // newer peer extras included by the restore dialog.
+function ydRestoreIntent(prior,extras){
+  var previous=new Map((prior&&prior.entries||[]).map(function(e){return [e.id,e]}));
+  (S.entries||[]).forEach(function(e){
+    if(!e||!e.id||e.demo||extras&&extras[e.id]||typeof e.id!=='string'||!e.id.startsWith('pay1_'))return;
+    e.payRestoreAt=Math.max(Date.now(),entryUpd(e)+1,entryUpd(previous.get(e.id))+1,(+tombMap(prior)[e.id]||0)+1,(+tombMap(S)[e.id]||0)+1,+e.payRestoreAt||0);
+  });
+  var a=prior&&prior.markSkipRev||{},b=S.markSkipRev||{};
+  var known=new Set([...(prior&&prior.markSkip||[]),...(S.markSkip||[]),...Object.keys(a),...Object.keys(b)]);
+  if(!known.size)return;
+  var desired=new Set(S.markSkip||[]),rev={};
+  known.forEach(function(k){
+    if(!/^[ri]:/.test(k))return;
+    // Explicit recovery must outrank the previously observed state, including
+    // old backups which have no markSkipRev field at all.
+    rev[k]=(desired.has(k)?1:-1)*Math.max(Date.now(),Math.abs(+a[k]||0)+1,Math.abs(+b[k]||0)+1);
+  });
+  S.markSkipRev=rev;
+}
 function restoreTouchAll(exceptIds){
   if(!SYNC_KIND_FIELDS)return;
   exceptIds=exceptIds||{};
@@ -16502,7 +16524,7 @@ function restoreTouchAll(exceptIds){
   for(kind in SYNC_ID_LISTS){if(!Object.prototype.hasOwnProperty.call(SYNC_ID_LISTS,kind))continue;
     (S[kind]||[]).forEach(function(e){
       if(!e||e.id==null||e.demo||exceptIds[e.id])return;
-      e.upd=t;
+      e.upd=kind==='entries'?Math.max(t,+e.payRestoreAt||0):t;
       if(kind==='entries')tombClear(e.id);else goneClear(kind,e.id);
     })}
   syncIdxReset();
@@ -16672,6 +16694,19 @@ function ydNewDuplicate(local,cloud){
 }
 function ydCheckPayMerge(b,l,r,merged){
   if(!(l&&r&&merged))return;
+  // A reserved deterministic ID must never collapse an unrelated imported
+  // transaction, even if it is not a planned income at all.
+  var payIdEntries=new Map();
+  [l,r].forEach(function(state){
+    var seen=new Set();
+    (state.entries||[]).forEach(function(e){
+      if(!e||typeof e.id!=='string'||!e.id.startsWith('pay1_'))return;
+      if(seen.has(e.id))throw {code:'pay-conflict'};seen.add(e.id);
+      var other=payIdEntries.get(e.id);
+      if(other&&(e.type!==other.type||e.iid!==other.iid||e.payYm!==other.payYm))throw {code:'pay-conflict'};
+      payIdEntries.set(e.id,e);
+    });
+  });
   var left=ydPayGroups(l),right=ydPayGroups(r),base=ydPayGroups(b),survivors=ydPayGroups(merged);
   if(ydNewDuplicate(left,survivors)||ydNewDuplicate(right,survivors))throw {code:'pay-conflict'};
   survivors.forEach(function(m,key){
@@ -16685,6 +16720,11 @@ function ydCheckPayMerge(b,l,r,merged){
       if(!ae||!ze||typeof id!=='string'||!id.startsWith('pay1_')||m3eq(payReceiptBasis(ae),payReceiptBasis(ze)))return;
       // A verified edit may supersede its unmodified original. Without a
       // common ancestor, two different corrections cannot be ordered safely.
+      // A deliberately restored value (including the original basis) may
+      // supersede an earlier corrected one. An unmarked stale original cannot.
+      var ar=+ae.payRestoreAt||0,zr=+ze.payRestoreAt||0;
+      if(ar>entryUpd(ze)&&ar<=entryUpd(ae)&&m3eq(payReceiptBasis(e),payReceiptBasis(ae)))return;
+      if(zr>entryUpd(ae)&&zr<=entryUpd(ze)&&m3eq(payReceiptBasis(e),payReceiptBasis(ze)))return;
       var be=common&&common.get(id);
       var leftOld=be?m3eq(payReceiptBasis(ae),payReceiptBasis(be)):payReceiptId(ae)===id;
       var rightOld=be?m3eq(payReceiptBasis(ze),payReceiptBasis(be)):payReceiptId(ze)===id;

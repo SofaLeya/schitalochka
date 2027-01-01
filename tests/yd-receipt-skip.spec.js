@@ -106,3 +106,44 @@ test('actual sync refuses divergent receipts before PUT or adoption, retains pen
   },base());expect(got[0]).toBe('err');expect(got[1]).toContain('разные записи одной выплаты');
   expect(got.slice(2)).toEqual([0,true,true,0,1,true]);
 });
+
+test('explicit backup rollback outranks an older edit and undone mark; unrelated receipts remain untouched',async({page})=>{
+  const got=await probe(page,async function(seed){
+    const cl=x=>JSON.parse(JSON.stringify(x)),row={id:'i',day:1,name:'Оклад'},key='r:bill:2027-01';
+    T='2027-01-15';S=cl(seed);payoutIncomeApply(row,'2027-01',{amt:50000,acc:'a1',date:'2027-01-01'});
+    S.entries[0].upd=10;S.markSkip=[key];
+    const backup=cl(S),prior=cl(S),id=backup.entries[0].id;
+    prior.entries[0].amt=51000;prior.entries[0].upd=20;prior.markSkip=[];prior.markSkipRev={[key]:-2};
+    const extra={id:'unrelated',type:'i',amt:100,date:T,acc:'a1',upd:30};
+    prior.entries.push(extra);S=cl(backup);S.entries.push(cl(extra));
+    ydRestoreIntent(prior,{unrelated:true});restoreTouchAll({unrelated:true},true);
+    const restored=cl(S);
+    const transport=async(main,packs)=>{ydListDevPacks=async()=>packs.map((_,i)=>({path:String(i)}));ydDownloadPath=async p=>({data:cl(packs[p])});return await ydCloudUnion({data:cl(main)})};
+    const union=await transport(restored,[prior,backup]),again=await transport(prior,[union,restored]);S=again;
+    const updated=cl(again);updated.entries.find(e=>e.id===id).amt=52000;updated.entries.find(e=>e.id===id).upd=restored.entries[0].upd+100;
+    const newer=merge3State(again,again,updated);
+    const conflict1=cl(updated),conflict2=cl(updated);conflict1.entries.find(e=>e.id===id).amt=53000;conflict2.entries.find(e=>e.id===id).amt=54000;
+    let err='';try{merge3State(null,conflict1,conflict2)}catch(e){err=e.code}
+    return [balance(),markSkipped('r','bill','2027-01'),again.entries.find(e=>e.id==='unrelated').upd,again.entries.find(e=>e.id===id).amt,ydLocalCoveredByCloud(restored,again),newer.entries.find(e=>e.id===id).amt,err];
+  },base());expect(got).toEqual([60100,true,30,50000,true,52000,'pay-conflict']);
+});
+
+test('restore of old unskipped profile suppresses stale skip then allows new deliberate skip',async({page})=>{
+ const got=await probe(page,seed=>{
+   const cl=x=>JSON.parse(JSON.stringify(x)),key='r:bill:2027-01',prior=cl(seed);prior.markSkip=[key];prior.markSkipRev={[key]:5};
+   S=cl(seed);ydRestoreIntent(prior,{});const restored=cl(S),union=merge3State(null,restored,prior);S=union;
+   const before=markSkipped('r','bill','2027-01');setMarkSkip(key,true);const again=merge3State(null,S,prior);S=again;
+   return [before,ydLocalCoveredByCloud(restored,union),markSkipped('r','bill','2027-01')];
+ },base());expect(got).toEqual([false,true,true]);
+});
+
+test('reserved ID colliding with an unrelated imported transaction never drops that transaction',async({page})=>{
+ const got=await probe(page,seed=>{
+   T='2027-01-15';const cl=x=>JSON.parse(JSON.stringify(x)),row={id:'i',day:1,name:'Оклад'};
+   S=cl(seed);payoutIncomeApply(row,'2027-01',{amt:50000,acc:'a1',date:'2027-01-01'});const paid=cl(S),id=paid.entries[0].id;
+   const prior=cl(seed);prior.entries=[{id,hist:true,type:'e',amt:25,cat:'other',date:T,acc:'a1'}];
+   S=cl(prior);const added=payoutIncomeApply(row,'2027-01',{amt:50000,acc:'a1',date:'2027-01-01'});
+   let err='';try{merge3State(null,prior,paid)}catch(e){err=e.code}
+   return [added.ok,S.entries.length,S.entries[0].amt,err];
+ },base());expect(got).toEqual([false,1,25,'pay-conflict']);
+});

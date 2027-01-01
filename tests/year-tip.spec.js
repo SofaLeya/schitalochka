@@ -1,10 +1,15 @@
 const { test, expect } = require('@playwright/test');
 const KEY = 'podkopka-v1';
 test.use({ timezoneId: 'Europe/Moscow' });
-test('итоги завершённого года: 25/31 декабря нет, 1 января есть, Ура сохраняется', async ({page}) => {
+test('старое закрытие не скрывает новый лес; 1–10 января, обычный выход и явное скрытие', async ({page}) => {
   const expenses = Array.from({length: 30}, (_, i) => ({id:'dec'+i,type:'e',amt:100,date:'2026-12-'+String(i+1).padStart(2,'0'),cat:'other',acc:'main'}));
-  const state={v:1,setup:1,onb:1,unameAsked:1,planAsked:1,demo:false,simple:false,nopet:false,g2L:1,cur:'RUB',dayLimit:500,planFrom:'2026-01-01',accounts:[{id:'main',name:'Карта',type:'main',start:50000}],incomes:[],recur:[],rules:[],carry:[],skips:[],yrSeen:2026,entries:[...expenses,{id:'dec31',type:'e',amt:200,date:'2026-12-31',cat:'other',acc:'main'},{id:'jan',type:'e',amt:9999,date:'2027-01-01',cat:'other',acc:'main'},{id:'refund',type:'i',cat:'refund',amt:100,date:'2027-01-01',acc:'main',for:'dec0'}]};
+  const state={v:1,setup:1,onb:1,unameAsked:1,planAsked:1,demo:false,simple:false,nopet:false,g2L:1,cur:'RUB',dayLimit:500,planFrom:'2026-01-01',accounts:[{id:'main',name:'Карта',type:'main',start:50000}],incomes:[],recur:[],rules:[],carry:[],skips:[],yrSeen:2026,yrClosedSeen:2026,entries:[...expenses,{id:'dec31',type:'e',amt:200,date:'2026-12-31',cat:'other',acc:'main'},{id:'jan',type:'e',amt:9999,date:'2027-01-01',cat:'other',acc:'main'},{id:'refund',type:'i',cat:'refund',amt:100,date:'2027-01-01',acc:'main',for:'dec0'}]};
   await page.route(u => !/^(localhost|127\.0\.0\.1)$/.test(u.hostname), r => r.abort());
+  await page.route(/\/index\.html(?:\?.*)?$/,async route=>{
+    const response=await route.fetch(),html=await response.text();
+    const marker='})();\n/* Новая версия на сайте:';
+    await route.fulfill({response,body:html.replace(marker,'window.__yearTest={merge:merge3State,pack:()=>JSON.parse(ydPack()).data,restore:data=>applyBackup(data,{confirmed:true})};\n'+marker)});
+  });
   await page.addInitScript(({key,state})=>{if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(state))},{key:KEY,state});
   const button=page.locator('.monster-panel [data-a="yearOpen"]');
   const dialog=page.locator('#year-forest');
@@ -26,15 +31,39 @@ test('итоги завершённого года: 25/31 декабря нет,
   await dialog.getByRole('button',{name:'Закрыть итоги'}).click();
   await expect(dialog).toBeHidden();
   await expect(button).toBeVisible();
-  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrClosedSeen)).toBeUndefined();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrClosedSeen)).toBe(2026);
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrForestClosedYears)).toBeUndefined();
   await button.click();
   await page.goBack();
   await expect(dialog).toBeHidden();
+  await page.clock.setFixedTime(new Date('2027-01-10T12:00:00+03:00'));await page.reload();
+  await expect(button).toBeVisible();
+  await page.clock.setFixedTime(new Date('2027-01-11T00:00:00+03:00'));await page.reload();
+  await expect(button).toHaveCount(0);
+  await page.clock.setFixedTime(new Date('2027-01-02T12:00:00+03:00'));await page.reload();
   await button.click();
   await dialog.getByRole('button',{name:'Больше не показывать'}).click();
   await expect(dialog).toBeHidden();
   await expect(button).toHaveCount(0);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrClosedSeen)).toBe(2026);
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrForestClosedYears)).toEqual([2026]);
   await page.reload();
   await expect(button).toHaveCount(0);
+  const proof=await page.evaluate(async old=>{
+    const p=window.__yearTest,local=p.pack();
+    const cloud={...old,yrClosedSeen:2026},later={...local,yrForestClosedYears:[2027]};
+    const x=p.merge(old,local,cloud),y=p.merge(null,cloud,local),z=p.merge(null,later,local),w=p.merge(null,local,later);
+    const ok=await p.restore(old);const after=JSON.parse(localStorage.getItem('podkopka-v1'));
+    return {packed:local.yrForestClosedYears,stale:x.yrForestClosedYears,fold:y.yrForestClosedYears,forward:z.yrForestClosedYears,reverse:w.yrForestClosedYears,restored:after.yrForestClosedYears,ok};
+  },state);
+  expect(proof).toEqual({packed:[2026],stale:[2026],fold:[2026],forward:[2026,2027],reverse:[2026,2027],restored:[2026],ok:true});
+  await expect(button).toHaveCount(0);
+  await page.evaluate(()=>{
+    const raw=JSON.parse(localStorage.getItem('podkopka-v1'));
+    raw.entries.push(...Array.from({length:30},(_,i)=>({id:'next'+i,type:'e',amt:100,date:'2027-12-'+String(i+1).padStart(2,'0'),cat:'other',acc:'main'})));
+    localStorage.setItem('podkopka-v1',JSON.stringify(raw));
+  });
+  await page.clock.setFixedTime(new Date('2028-01-01T12:00:00+03:00'));await page.reload();
+  await expect(button).toBeVisible();await expect(button).toHaveText('Посмотреть итоги');
+  await button.click();await expect(dialog.locator('#year-forest-title')).toHaveText('Твой 2027 ✨');
 });

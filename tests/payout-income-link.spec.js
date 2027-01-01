@@ -673,9 +673,12 @@ test('обе выплаты на разные карты: можно разло�
   await clickPotButton(page, page.locator(`[data-a=applyP][data-occ="${occA}"]`));
   await expect(page.locator('#po_inc')).toHaveValue('300');
   await page.locator('.po_in[data-rule=r1]').fill('300');
+  // Do not move the remaining 200 to a future payday: B funds it today.
+  await page.locator('#po_short').selectOption('none');
   await page.locator('[data-a=poDo]').click();
   await expect(page.locator('#ov .sheet')).toBeHidden({ timeout: 5000 });
   let st = await stored(page);
+  expect(st.carry).toEqual([]);
   expect(st.entries.filter(e => e.type === 't' && e.payKey === occA)).toEqual([expect.objectContaining({ amt: 300, from: 'cardA' })]);
   expect(liveOf(st, 'cardA')).toBe(0);
   expect(liveOf(st, 'cardB')).toBe(700);

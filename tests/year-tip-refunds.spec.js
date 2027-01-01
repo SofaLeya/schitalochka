@@ -33,20 +33,27 @@ test('annual recap: refunds across days/months, year boundary and net saving tra
   await expect(pet).toHaveAttribute('data-m','joy');
   const details=recap.locator('details.year-recap-details');
   await expect(details).not.toHaveAttribute('open','');
-  await expect(details.locator('div')).toBeHidden();
+  await expect(details.locator('.year-recap-values')).toBeHidden();
   const collapsedHeight=(await recap.boundingBox()).height;
   await details.locator('summary').click();
-  await expect(details.locator('div')).toBeVisible();
+  await expect(details.locator('.year-recap-values')).toBeVisible();
   expect((await recap.boundingBox()).height).toBeGreaterThan(collapsedHeight);
   // Independent expected: 1000+1400-300-200-800-150=950. Summing daily floors gives 1900;
   // summing monthly floors gives 1100. January's 400 refund must not retroactively enter either period.
-  await expect(recap).toContainText(/на жизнь[^,.:;]*\b950\s*₽/i);
+  await expect(recap.locator('[data-stat="life"] b')).toHaveText(/950\s*₽/);
   await expect(recap).toContainText(/с 2 октября/i);
-  await expect(recap).toContainText(/копилк[^.:;]*370\s*₽/i); // 600-230; jar-to-jar is neutral
-  await expect(recap).toContainText(/в плане\s*6\s*д/i); // Nov 15 really spent 1200
-  await expect(recap).toContainText(/без трат(?: на жизнь)?\s*5\s*д/i);
+  await expect(recap.locator('[data-stat="savings"] b')).toHaveText(/370\s*₽/); // 600-230; jar-to-jar is neutral
+  await expect(recap.locator('[data-stat="in-plan"] b')).toHaveText('6 дней'); // Nov 15 really spent 1200
+  await expect(recap.locator('[data-stat="no-spend"] b')).toHaveText('5 дней');
   // October 700, November 400. December has only refunds, no positive life spending to rank.
-  await expect(recap).toContainText(/экономн[^.]*ноябрь/i);
+  await expect(recap.locator('[data-stat="best-month"] b')).toHaveText('ноябрь');
+  await expect(recap.getByText('С Новым годом!', {exact:true})).toHaveCount(1);
+  await expect(recap.getByText('🎄 Итоги 2026 года',{exact:true})).toHaveCount(1);
+  await expect(recap.locator('.year-recap-stat')).toHaveCount(5);
+  for(const row of await recap.locator('.year-recap-stat').all()){
+    const rb=await row.boundingBox(), vb=await row.locator('b').boundingBox();
+    expect(vb.x+vb.width).toBeLessThanOrEqual(rb.x+rb.width+1);
+  }
   await recap.locator('[data-a="yrOk"]').click();
   await expect(recap).toHaveCount(0);
   await expect(pet).not.toHaveAttribute('data-m','joy');

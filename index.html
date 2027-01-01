@@ -3065,6 +3065,35 @@ function incomeIidMatch(iid,r){
   if(!r.parent&&r.id.indexOf(iid+'~')===0)return true;
   return false;
 }
+/* A destructive cancellation needs an identified occurrence, not merely a cash month.
+   A saved period always wins. Bare legacy ids may match by a unique payday; a
+   nearest date/current month is never enough evidence to remove real money. */
+function incomeCancellationEntries(row,period){
+  var key=payKey(row),periodRows=incomeRowsForPeriod(period),legacyMonths=new Map();
+  function siblings(month){
+    if(!legacyMonths.has(month))legacyMonths.set(month,incomeRowsForPeriod(month));
+    return legacyMonths.get(month);
+  }
+  return S.entries.filter(function(e){
+    if(e.type!=='i'||e.skip||!e.iid||e.cat==='refund'||(e.demo&&!S.demo)||e.payYm&&e.payYm!==period)return false;
+    if(e.iid===key&&key!==row.id)return true;
+    if(!incomeIidMatch(e.iid,row))return false;
+    var list=periodRows;
+    if(!e.payYm){
+      if(!e.date)return false;
+      var cash=e.date.slice(0,7);
+      list=periodRows.concat(siblings(cash),siblings(nextYM(cash,-1)),siblings(nextYM(cash,1)));
+      list=list.filter(function(r){
+        return e.date===r.scheduled||e.date===r.nominal||
+          (e.iid===r.id&&/~.*\d{4}-\d\d-\d\d$/.test(r.id));
+      });
+    }
+    var possible=list.filter(function(r){return incomeIidMatch(e.iid,r)});
+    var exact=possible.filter(function(r){return r.id===e.iid});
+    var keys=new Set((exact.length?exact:possible).map(payKey));
+    return keys.size===1&&keys.has(key);
+  });
+}
 function incomeReceived(r,periodYm){
   var sym=r.sourceYM||periodYm,sch=r.scheduled||null,nom=r.nominal||(r.day!=null?planned(sym,+r.day):null);
   return S.entries.filter(function(x){
@@ -10033,7 +10062,7 @@ function planRow(kind,r,ym,noMark){ // noMark: на вкладке «План» 
   var fact=done?(kind==='i'?incomeReceived(r,period).reduce(function(a,x){return a+x.amt},0):recurFact(r.id,ym)):0;
   var when=kind!=='i'?(r.recurOn?dlabel(d):r.day+'-го числа'):(r.sourceOccurrence||nomDate)?(dlabel(d)+(shifted?' · перенесено с '+dlabel(nomDate):'')):(shifted?dlabel(d)+' · перенесено с '+r.day+'-го':r.day+'-го числа');
   var amtTxt=kind==='i'?((r.payroll||r.sourceOccurrence)?'≈ ':'')+incomeAmtTxt(r,period):(Number.isFinite(rb)?(rc!==baseCur()?mon(recurNative(r),rc)+'<span class="fine" style="display:block;text-align:right">'+(recurRateApprox(rc)?'≈ '+money(rb)+' · примерный курс':'≈ '+money(rb))+'</span>':money(rb)):'нет курса');
-  return '<div class="row" style="padding-block:10px;border-top:1px solid var(--line)'+(done&&!noMark?';opacity:.6':'')+'">'+pIco(kind,r)+'<button class="grow" style="text-align:left" data-a="editPlan" data-k="'+kind+'" data-id="'+(r.parent||r.id)+'"><div class="t">'+esc(r.name)+'</div><div class="s">'+when+(done&&Math.abs(fact-expected)>=1?' · было '+money(fact):'')+(kind==='r'&&+r.every>1?' · раз в '+r.every+' мес.':'')+(kind==='r'?pSrc(r):'')+' '+chip+'</div></button><div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="amt '+(kind==='i'?'in':'out')+'">'+amtTxt+'</span>'+(noMark?'':'<button class="btn sm '+(done?'ghost':'')+'" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'"'+(kind==='r'&&r.recurOn?' data-v="'+ym+'"':'')+'>'+(done?'Отменить':(kind==='r'?'Оплачено':'Пришло'))+'</button>'+
+  return '<div class="row" style="padding-block:10px;border-top:1px solid var(--line)'+(done&&!noMark?';opacity:.6':'')+'">'+pIco(kind,r)+'<button class="grow" style="text-align:left" data-a="editPlan" data-k="'+kind+'" data-id="'+(r.parent||r.id)+'"><div class="t">'+esc(r.name)+'</div><div class="s">'+when+(done&&Math.abs(fact-expected)>=1?' · было '+money(fact):'')+(kind==='r'&&+r.every>1?' · раз в '+r.every+' мес.':'')+(kind==='r'?pSrc(r):'')+' '+chip+'</div></button><div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="amt '+(kind==='i'?'in':'out')+'">'+amtTxt+'</span>'+(noMark?'':'<button class="btn sm '+(done?'ghost':'')+'" data-a="toggle" data-k="'+kind+'" data-id="'+r.id+'"'+(kind==='i'?' data-v="'+ym+'" data-occ="'+esc(payKey(r))+'"':r.recurOn?' data-v="'+ym+'"':'')+'>'+(done?'Отменить':(kind==='r'?'Оплачено':'Пришло'))+'</button>'+
     (kind==='r'&&r.recurOn&&!done&&d<=T?'<button class="btn sm ghost" data-a="markSkip" data-k="r" data-id="'+r.id+'" data-v="'+ym+'">Не было</button>':''))+'</div></div>';
 }
 
@@ -14827,7 +14856,7 @@ document.addEventListener('click',function(ev){
   else if(a==='billNew'&&sh&&sh.billPay){billPayNew()}
   else if(a==='billPick'&&sh&&sh.billPay){billPayLink(id)}
   else if(a==='toggle'){
-    var ym=/^\d{4}-\d\d$/.test(v||'')?v:T.slice(0,7),isR=k==='r',item=(isR?recurRows(ym):incomeRows(ym)).filter(function(e){return e.id===id})[0];if(!item)return;
+    var ym=/^\d{4}-\d\d$/.test(v||'')?v:T.slice(0,7),isR=k==='r',item=(isR?recurRows(ym):incomeRows(ym)).filter(function(e){return e.id===id&&(isR||!b.dataset.occ||payKey(e)===b.dataset.occ)})[0];if(!item)return;
     var incomeDetail=!isR&&b.dataset.incomeDetail==='1';
     var recurId=isR&&(item.parent||item.id),ro=isR&&item.recurOn;
     var f=isR?'rid':'iid',period=isR?ym:(item.sourceYM||ym),curM=ym===T.slice(0,7);
@@ -14838,16 +14867,19 @@ document.addEventListener('click',function(ev){
       if(isR&&S.entries.some(function(e){return recurEntryFor(e,id,ym)&&e.funding&&archivedEntry(e)})){
         toast('Для отмены платежа верни счёт из архива.');return;
       }
-      if(!isR)restoreCarriesForIncome(item,period);
+      var cancelIncome;
+      if(!isR){
+        cancelIncome=new Set(incomeCancellationEntries(item,period));
+        if(!cancelIncome.size){toast('Не удалось однозначно определить поступление. Проверь его в истории.');return}
+        restoreCarriesForIncome(item,period);
+      }
       S.entries=S.entries.filter(function(e){
         if(isR){
           if(!recurEntryFor(e,id,ym))return true;
           if(e.recurLinked){delete e.rid;delete e.recurOn;delete e.recurLinked;delete e.payYm;return true}
           return false;
         }
-        if(e[f]!==id)return true;
-        if(!isR&&(e.payYm===period||incomeIidMatch(e.iid,item)&&(e.date===T||(item.scheduled&&e.date===item.scheduled)||e.date.slice(0,7)===ym||e.date.slice(0,7)===period)))return false;
-        return true;
+        return !cancelIncome.has(e);
       });
       save();render();return}
     var pd=itemDate(k,item,ym),want=isR?'e':'i',lim0=dayLimit(),billCur=isR?recurCur(item):incomeCur(item),billNat=isR?recurNative(item):incomeNativeExpected(item,period),expected=isR?recurBase(item):incomeBaseExpected(item,period);

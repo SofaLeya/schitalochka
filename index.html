@@ -5995,7 +5995,8 @@ function cashGapTermProposal(until,temp,defaultRec){
     (regular.min< -0.5||actualOrdinary<old)&&
     cashGapWalk({from:T,until:until,v:old},c).min>=-0.5;
   if(keepActive)return Object.assign(base,{status:until===oldUntil?'same':'change',limit:old,later:cashGapRecalcLater(full,until,old)});
-  if(regular.min>=-0.5)return Object.assign(base,{status:temp?'restore':'unneeded',limit:actualOrdinary,later:cashGapRecalcLater(full,until,Math.max(ordinary,actualOrdinary))});
+  var searchActive=temp&&Number.isFinite(old)&&old>ordinary&&actualOrdinary<old;
+  if(regular.min>=-0.5&&!searchActive)return Object.assign(base,{status:temp?'restore':'unneeded',limit:actualOrdinary,later:cashGapRecalcLater(full,until,Math.max(ordinary,actualOrdinary))});
   var zero=cashGapWalk({from:T,until:until,v:0},c);
   if(zero.min< -0.5)return Object.assign(base,{status:'hard',deficit:Math.ceil(-zero.min),date:zero.minDate});
   var lo=0,hi=Math.max(0,Math.floor(temp?Math.max(ordinary,old):ordinary)),best=0;
@@ -6003,6 +6004,7 @@ function cashGapTermProposal(until,temp,defaultRec){
     var mid=Math.floor((lo+hi)/2),sim=cashGapWalk({from:T,until:until,v:mid},c);
     if(sim.min>=-0.5){best=mid;lo=mid+1}else hi=mid-1;
   }
+  if(searchActive&&regular.min>=-0.5&&best<=actualOrdinary)return Object.assign(base,{status:'restore',limit:actualOrdinary,later:cashGapRecalcLater(full,until,Math.max(ordinary,actualOrdinary))});
   // The initial suggested date keeps the recommendation already shown in the
   // card, if it is still within the safe prefix. A different date uses its own cap.
   if(!temp&&defaultRec&&until===defaultRec.until)best=Math.min(best,defaultRec.limit);
@@ -6021,7 +6023,7 @@ function cashGapRecalcAsk(){
   if(p.status==='horizon'){toast('Текущий срок выходит за пределы прогноза на 60 дней. Лимит не меняю.',true);return}
   var uncertain=p.uncertain?' Неподтверждённые доходы не учтены.':'';
   if(p.status==='hard'){uiConfirm('Даже без повседневных трат до '+dlabel(p.end)+' не хватит '+cashGapMoney(p.deficit)+' ('+dlabel(p.date)+'). Безопасного лимита нет; текущий '+cashGapMoney(p.old)+' в день оставлю.'+uncertain,'Понятно','Закрыть');return}
-  if(p.status==='same'){toast('Текущий лимит безопасен по прогнозу: '+cashGapMoney(p.old)+' в день до '+dlabel(p.oldUntil)+'.'+uncertain);return}
+  if(p.status==='same'){toast('Лимит не изменился: '+cashGapMoney(p.old)+' в день до '+dlabel(p.oldUntil)+'. Текущий лимит безопасен по прогнозу.'+uncertain);return}
   var restore=p.status==='restore';
   var msg='Сейчас: '+cashGapMoney(p.old)+' в день до '+dlabel(p.oldUntil)+'. '+(restore?'Обычный план на сегодня: ':'Новая безопасная сумма: ')+cashGapMoney(p.limit)+' в день. '+
     (restore?'До '+dlabel(p.oldUntil)+' включительно обычный план по прогнозу безопасен, можно убрать временный лимит. Обычная сумма будет пересчитываться.':('До '+dlabel(p.until)+' включительно.'))+cashGapRecalcLaterText(p.later)+
@@ -6060,7 +6062,7 @@ function cashGapTermAsk(){
     else if(p.status==='hard')message='Даже без повседневных трат до '+dlabel(p.end)+' не хватит '+cashGapMoney(p.deficit)+' ('+dlabel(p.date)+'). Выбери другой срок.';
     else if(p.status==='unneeded')message='До '+dlabel(p.end)+' обычного плана хватит. Временный лимит не нужен.';
     else if(p.status==='restore')message='До '+dlabel(p.end)+' обычный план ('+cashGapMoney(p.limit)+' на сегодня) безопасен. Можно вернуть его.';
-    else if(p.status==='same')message='Текущий лимит безопасен по прогнозу: '+cashGapMoney(p.limit)+' в день до '+dlabel(p.until)+'.';
+    else if(p.status==='same')message='Лимит не изменился: '+cashGapMoney(p.limit)+' в день до '+dlabel(p.until)+'. Текущий лимит безопасен по прогнозу.';
     else message=(temp?(p.limit===p.old?'Текущая безопасная сумма: ':'Новая безопасная сумма: '):'Временный лимит: ')+cashGapMoney(p.limit)+' в день до '+dlabel(p.until)+'. Обычный план вернётся '+dlabel(iso(addDays(parse(p.until),1)))+'.';
     preview.textContent=message+cashGapRecalcLaterText(p.later)+(p.uncertain?' Неподтверждённые доходы не учтены.':'')+(canApply?' Деньги не спишутся и не переведутся.':'');
   }

@@ -13,7 +13,7 @@ async function probe(page, scenario) {
 }
 
 test('EDGE-1: two same-day manual payouts — independent receive/undo, +13000, backup keeps links', async ({ page }) => {
-  const r = await probe(page, () => {
+  const r = await probe(page, async () => {
     T = '2026-07-20'; S.rucal = {}; S.entries = []; S.rules = []; S.recur = []; S.simple = false;
     S.accounts = [{ id: 'a1', name: 'Основная карта', type: 'main', start: 1000 }];
     const k1 = makeOccKey('gig', '2026-07', '2026-07-20');
@@ -53,7 +53,7 @@ test('EDGE-1: two same-day manual payouts — independent receive/undo, +13000, 
     };
     const snap = JSON.parse(JSON.stringify(S));
     S.entries = []; S.incomes = [];
-    applyBackup(snap,{confirmed:true});
+    await applyBackup(snap,{confirmed:true});
     const rows2 = incomeRows('2026-07').filter(x => sourceRootId(x) === 'gig').sort((a2, b2) => a2.amt - b2.amt);
     return {
       n: rows.length, ids, keys, idsUnique: new Set(ids).size === ids.length, keysUnique: new Set(keys).size === keys.length,

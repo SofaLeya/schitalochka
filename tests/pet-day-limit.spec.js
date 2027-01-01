@@ -136,20 +136,24 @@ test('отпуск: честный ноль после возвратов, вм�
 });
 
 for(const kinds of [['one_eye','fluff','cat','skel','puff'],['slime','rat','mouse','frog','duck'],['skelf','straw','cher','rozhastik','octopus'],['tonguey','puhlik','rozhok','ushastik','listik']]){
-  test('small overspend: calm for '+kinds.join(', '),async({page})=>{
+  test('small overspend: neutral for '+kinds.join(', '),async({page})=>{
   const card=await boot(page,[purchase('Расход',1734)],cap(1625),{pet:{kind:'one_eye',name:'Синтетика'}},'13:45:00');
   for(const kind of kinds){
     await page.evaluate(kind=>{const s=JSON.parse(localStorage.getItem('podkopka-v1'));s.pet.kind=kind;localStorage.setItem('podkopka-v1',JSON.stringify(s))},kind);
     await page.reload();
-    await expect(card.locator('.mbox')).toHaveAttribute('data-m','calm');
+    await expect(card.locator('.mbox')).toHaveAttribute('data-m','neutral');
+    const image=card.locator('.mbox image.gl-sprite');
+    await expect(image).toHaveAttribute('href','assets/glossy/frames/'+kind+'/neutral.png');
+    await expect(image).toHaveAttribute('data-gl-frame','neutral');
+    expect(await page.evaluate(async src=>{const img=new Image();img.src=src;await img.decode();return img.naturalWidth>0},'assets/glossy/frames/'+kind+'/neutral.png')).toBe(true);
     await expect(card.locator('.bub').first()).toHaveText('Сегодня 1 734 ₽ из 1 625 ₽. На 109 ₽ выше дневного плана.');
     await expect(page.getByRole('button',{name:/На сегодня/}).locator('b')).toHaveText('0 ₽');
   }
 });
 }
-test('ordinary limit: exact 10% is calm, more is think, large is worried',async({page})=>{
+test('ordinary limit: exact 10% is neutral, more is think, large is worried',async({page})=>{
   const card=await boot(page,[purchase('Расход',8800)],null,funds,'14:42:00');
-  await expect(card.locator('.mbox')).toHaveAttribute('data-m','calm');
+  await expect(card.locator('.mbox')).toHaveAttribute('data-m','neutral');
   await expect(card.locator('.bub').first()).toContainText('На 800 ₽ выше дневного плана.');
   for(const [amt,mood] of [[8801,'think'],[12001,'worried']]){
     await page.evaluate(amt=>{const s=JSON.parse(localStorage.getItem('podkopka-v1'));s.entries[0].amt=amt;localStorage.setItem('podkopka-v1',JSON.stringify(s))},amt);
@@ -158,9 +162,24 @@ test('ordinary limit: exact 10% is calm, more is think, large is worried',async(
     await expect(card.locator('.bub').first()).toContainText('выше дневного плана.');
   }
 });
-test('minor daily overspend remains calm even with an independent monthly warning',async({page})=>{
+test('minor daily overspend remains neutral even with an independent monthly warning',async({page})=>{
   const card=await boot(page,[oldHigh,purchase('Расход',1734)],cap(1625),funds,'14:42:00');
-  await expect(card.locator('.mbox')).toHaveAttribute('data-m','calm');
+  await expect(card.locator('.mbox')).toHaveAttribute('data-m','neutral');
   await expect(card.locator('.bub').first()).toContainText('На 109 ₽ выше дневного плана.');
   await expect(card.locator('.bub').first()).toContainText('В среднем за месяц тоже выше плана.');
+});
+
+test('neutral flat pose and neutral glossy pose are restored after petting',async({page})=>{
+  const card=await boot(page,[purchase('Расход',1734)],cap(1625),{pet:{kind:'fluff',visualStyle:'flat'}},'14:42:00');
+  for(const style of ['flat','glossy']){
+    const frame=style==='flat'?'data-flat-frame':'data-gl-frame';
+    const art=card.locator('.mbox ['+frame+']');
+    await expect(art).toHaveAttribute(frame,'neutral');
+    await card.locator('.mbox').click();
+    await expect(art).toHaveAttribute(frame,'neutral',{timeout:6000});
+    if(style==='flat'){
+      await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('podkopka-v1'));s.pet.visualStyle='glossy';localStorage.setItem('podkopka-v1',JSON.stringify(s))});
+      await page.reload();
+    }
+  }
 });

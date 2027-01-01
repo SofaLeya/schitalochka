@@ -24,9 +24,20 @@ test('annual recap: refunds across days/months, year boundary and net saving tra
   await page.route(u=>!['localhost','127.0.0.1'].includes(u.hostname),r=>r.abort());
   await page.clock.setFixedTime(new Date('2027-01-01T10:00:00+03:00'));
   await page.addInitScript(s=>localStorage.setItem('podkopka-v1',JSON.stringify(s)),state);
+  await page.setViewportSize({width:320,height:700});
   await page.goto('/index.html');
   const recap=page.locator('.monster-panel .bub').filter({has:page.locator('[data-a="yrOk"]')});
   await expect(recap).toBeVisible();
+  // New Year's greeting has its own mood even when today's plan is exceeded.
+  const pet=page.locator('.monster-panel .mbox');
+  await expect(pet).toHaveAttribute('data-m','joy');
+  const details=recap.locator('details.year-recap-details');
+  await expect(details).not.toHaveAttribute('open','');
+  await expect(details.locator('div')).toBeHidden();
+  const collapsedHeight=(await recap.boundingBox()).height;
+  await details.locator('summary').click();
+  await expect(details.locator('div')).toBeVisible();
+  expect((await recap.boundingBox()).height).toBeGreaterThan(collapsedHeight);
   // Independent expected: 1000+1400-300-200-800-150=950. Summing daily floors gives 1900;
   // summing monthly floors gives 1100. January's 400 refund must not retroactively enter either period.
   await expect(recap).toContainText(/на жизнь[^,.:;]*\b950\s*₽/i);
@@ -36,4 +47,7 @@ test('annual recap: refunds across days/months, year boundary and net saving tra
   await expect(recap).toContainText(/без трат(?: на жизнь)?\s*5\s*д/i);
   // October 700, November 400. December has only refunds, no positive life spending to rank.
   await expect(recap).toContainText(/экономн[^.]*ноябрь/i);
+  await recap.locator('[data-a="yrOk"]').click();
+  await expect(recap).toHaveCount(0);
+  await expect(pet).not.toHaveAttribute('data-m','joy');
 });

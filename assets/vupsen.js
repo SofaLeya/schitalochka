@@ -259,13 +259,114 @@
     skills=skills.filter(function(s){return s.id!==skill.id});
     skills.push(skill);
   }
-  function ask(query,previous){
-    var snap=host&&host.read?host.read():null;
+  function matchSkill(query,snap){
     var best=null,score=0;
     skills.forEach(function(skill){
       var s=+skill.match(query,snap)||0;
       if(s>score){score=s;best=skill}
     });
+    return {best:best,score:score};
+  }
+  function skillIsClarify(skill,query){
+    if(!skill)return true;
+    if(skill.id==='day-limit')return classifyDayLimit(query)==='need-date';
+    if(skill.id==='spend'){var c=classifySpend(query);return !c||c.intent==='need-period'}
+    if(skill.id==='ahead'){var a=classifyAhead(query);return !a||a.intent==='need-clarify'}
+    if(skill.id==='piggies')return piggyIntent(query)==='need-intent';
+    return false;
+  }
+  function followupCue(query){
+    return /^(а|и)(?:\s|$)/.test(norm(query));
+  }
+  function unsupportedFollowDate(tokens){
+    return hasAny(tokens,['завтра','послезавтра','позавчера'])||otherDay(tokens.filter(function(tok){return tok!=='вчера'&&tok!=='сегодня'&&tok!=='сейчас'}));
+  }
+  function onlyKnown(tokens,ok){
+    return tokens.every(function(tok){return ok(tok)});
+  }
+  function livePiggy(id){
+    var list=(host&&host.piggies?host.piggies():null)||[];
+    return list.filter(function(p){return p.id===id})[0]||null;
+  }
+  function dialogRewrite(query,previous){
+    var last=previous&&previous.answer;
+    if(!last||!last.ok||last.needClarify||!followupCue(query))return null;
+    var p=spendTokens(query),q=p.q,tokens=p.tokens;
+    var spendPeriod=last.skill==='spend'&&(last.intent==='spent-month'||last.intent==='spent-prev-month'||last.intent==='spent-yesterday'||last.intent==='spent-today-all')
+      ||last.skill==='day-limit'&&last.intent==='spent-today';
+    if(last.skill==='spend'&&(last.intent==='avg-month'||last.intent==='over-today')){
+      if(!onlyKnown(tokens,function(tok){
+        if(['а','и','я','за','в','во','сколько','скока','скоко','прошлый','прошлом','прошлого','предыдущий','предыдущем','предыдущего','этот','этом','этого','текущий','текущем','текущего','вчера','сегодня','сейчас'].indexOf(tok)>=0)return true;
+        return hasStem([tok],['месяц']);
+      }))return null;
+      return {clarify:'Это другой показатель, общий итог периода не подставляю. Уточни: средний расход, перерасход или траты за вчера, сегодня, этот месяц или прошлый месяц.'};
+    }
+    if(spendPeriod){
+      if(unsupportedFollowDate(tokens)||hasStem(tokens,['недел','год','январ','феврал','март','апрел','июн','июл','август','сентябр','октябр','ноябр','декабр'])||tokens.some(function(tok){return tok==='май'||tok==='мая'||tok==='мае'}))
+        return {clarify:'Будущие или другие даты в этот короткий вопрос не подставляю. Уточни период: вчера, сегодня, этот месяц или прошлый месяц.'};
+      if(!onlyKnown(tokens,function(tok){
+        if(['а','и','я','за','в','во','сколько','скока','скоко','прошлый','прошлом','прошлого','предыдущий','предыдущем','предыдущего','этот','этом','этого','текущий','текущем','текущего','вчера','сегодня','сейчас'].indexOf(tok)>=0)return true;
+        return hasStem([tok],['месяц']);
+      }))return null;
+      var prev=hasAny(tokens,['прошлый','прошлом','прошлого','предыдущий','предыдущем','предыдущего']);
+      var cur=hasAny(tokens,['этот','этом','этого','текущий','текущем','текущего']);
+      var yest=hasAny(tokens,['вчера']);
+      var tod=hasAny(tokens,['сегодня','сейчас']);
+      var n=(prev?1:0)+(cur?1:0)+(yest?1:0)+(tod?1:0);
+      if(n!==1)return {clarify:'В коротком вопросе несколько периодов или период не назван. Уточни: вчера, сегодня, этот месяц или прошлый месяц.'};
+      if(prev)return {query:'Сколько я потратила за прошлый месяц?'};
+      if(cur)return {query:'Сколько я потратила за этот месяц?'};
+      if(yest)return {query:'Сколько я потратила вчера?'};
+      return {query:'Сколько я сегодня потратила?'};
+    }
+    if(last.skill==='ahead'&&(last.intent==='next-payout'||last.intent==='overview')){
+      if(unsupportedFollowDate(tokens))
+        return {clarify:'Другую дату в платежи до выплаты не подставляю. Уточни: какие платежи до следующей выплаты?'};
+      if(!onlyKnown(tokens,function(tok){
+        if(['а','и','какие','какой','какая','платежи','платеж','до','нее','неё','следующей','выплаты','зарплаты','сколько'].indexOf(tok)>=0)return true;
+        return hasStem([tok],['платеж','обязател','оплат']);
+      }))return null;
+      if(hasStem(tokens,['платеж','обязател','оплат'])&&(hasAny(tokens,['до'])||hasAny(tokens,['нее','неё'])))
+        return {query:'Какие обязательные платежи до следующей выплаты?'};
+      return null;
+    }
+    if(last.skill==='piggies'&&last.piggy&&last.piggy.id){
+      var list=(host&&host.piggies?host.piggies():null)||[];
+      var hits=piggyHits(query,list);
+      if(hits.length>1)return {clarify:'Нашлось несколько копилок. Назови одну точно, старую сумму не подставляю.'};
+      if(hits.length===1&&hits[0].id!==last.piggy.id)return {clarify:'Это уже другая копилка. Назови её в полном вопросе, прошлый ответ не переношу.'};
+      if(!onlyKnown(tokens,function(tok){
+        if(['а','и','в','во','сколько','скока','скоко','до','цели','цель','не','хватает','осталось'].indexOf(tok)>=0)return true;
+        if(last.piggy.name&&norm(last.piggy.name).split(' ').indexOf(tok)>=0)return true;
+        return hits.length===1&&norm(hits[0].name).split(' ').indexOf(tok)>=0;
+      }))return {clarify:'В коротком вопросе про копилку есть неизвестные слова или период. Уточни полный вопрос, старую сумму не подставляю.'};
+      if(!(hasStem(tokens,['цел'])||/до цели|не хватает/.test(q)))return null;
+      var live=livePiggy(last.piggy.id);
+      if(!live)return {clarify:'Список копилок изменился. Спроси про копилку ещё раз.'};
+      return {query:'Сколько не хватает до цели копилки '+live.name+'?'};
+    }
+    if(last.skill==='purchase'){
+      if(unsupportedFollowDate(tokens))
+        return {clarify:'Покупку оцениваю только на сегодня. Уточни сумму ещё раз.'};
+      var low=String(query||'').toLowerCase().replace(/ё/g,'е');
+      var amounts=scanMoney(low),curs=detectCurrencies(low);
+      if(amounts.length!==1||!(amounts[0].amount>0))return {clarify:'Назови одну точную сумму покупки. Старую сумму не подставляю.'};
+      if(curs.indexOf('UNK')>=0||curs.length>1)return {clarify:'Валюта суммы неясна. Уточни сумму в валюте профиля.'};
+      var rest=norm(low.slice(0,amounts[0].start)+' '+low.slice(amounts[0].end));
+      var restTokens=rest?rest.split(' ').filter(Boolean):[];
+      if(!onlyKnown(restTokens,function(tok){
+        if(['а','и','за','на','могу','купить','руб','рублей','рубля','рубль','евро','доллар','доллара','долларов','тенге'].indexOf(tok)>=0)return true;
+        return /^[a-z]{3}$/.test(tok)&&KNOWN_CUR[tok.toUpperCase()];
+      }))return {clarify:'Это уже другой вопрос. Уточни сумму покупки или задай новый вопрос целиком.'};
+      var frag=String(query||'').replace(/^\s*[АаИи]\s+/,'').replace(/[?？]+\s*$/,'').trim();
+      if(!frag)return {clarify:'Назови одну точную сумму покупки. Старую сумму не подставляю.'};
+      return {query:'Могу купить вещь '+frag+'?'};
+    }
+    return null;
+  }
+  function ask(query,previous){
+    var snap=host&&host.read?host.read():null;
+    var found=matchSkill(query,snap),best=found.best,score=found.score;
     var last=previous&&previous.answer,ctx=last&&last.needClarify&&last.followup;
     if(ctx&&ctx.kind==='piggy-name'){
       // Exact choices win even when a jar is called «Копилка». Otherwise a new
@@ -275,6 +376,14 @@
         !/^(?:как|какая|какой|какие|какое|какую|когда|где|что|сколько|зачем|почему|хватит|можно|могу|покажи|расскажи|объясни|хочу)(?: |$)/.test(key);
       if(exact.length||(!best||score<0.75)&&nameLike)
         return piggySkill.run(query,snap,{intent:ctx.intent,choices:ctx.choices});
+    }
+    if(best&&score>=0.75&&!skillIsClarify(best,query))return best.run(query,snap);
+    var rewritten=dialogRewrite(query,previous);
+    if(rewritten){
+      if(rewritten.clarify)return clarify(rewritten.clarify);
+      var next=matchSkill(rewritten.query,snap);
+      if(!next.best||next.score<0.75)return clarify();
+      return next.best.run(rewritten.query,snap);
     }
     if(!best||score<0.75)return clarify();
     return best.run(query,snap);

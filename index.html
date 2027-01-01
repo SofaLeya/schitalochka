@@ -1353,6 +1353,9 @@ button[data-a=petPick][aria-busy=true]::before{
 }
 .ux-value{font-size:clamp(24px,8vw,36px);line-height:1.15;overflow-wrap:anywhere}
 #hlist .row{min-height:44px}
+/* Keep every transaction accessible/searchable; avoid laying out distant days
+   until they approach the viewport. The fallback reserves space while scrolling. */
+#hlist .hist-day{content-visibility:auto;contain-intrinsic-block-size:auto var(--day-estimate,190px)}
 .ux-allocation{width:100%;height:8px;display:block;accent-color:var(--accent);margin-bottom:8px}
 .ux-settings-list>details>summary{display:flex;align-items:center;gap:8px;min-height:48px}
 .ux-settings-list>details .hb{display:grid;gap:8px}
@@ -2756,7 +2759,18 @@ function natOf(x,a){ // сумма записи в валюте счёта a
   else if(x.ca>0)return x.ca;
   else if(x.oc===a.cur&&x.oa>0)return x.oa;
   return x.amt/rateOf(a.cur)}
-function accBalN(a,asOf){ // остаток в валюте самого счёта
+// Derived values are reused only while assembling one synchronous view. Never
+// retain them between renders, across tabs, or for a different profile/date.
+var viewReads=null;
+function currentViewReads(){return viewReads&&viewReads.s===S&&viewReads.entries===S.entries&&viewReads.day===T?viewReads:null}
+function accBalN(a,asOf){
+  var reads=currentViewReads();asOf=asOf||T;
+  if(!reads)return accountBalanceAt(a,asOf);
+  var dates=reads.bals.get(a);if(!dates){dates=new Map();reads.bals.set(a,dates)}
+  if(!dates.has(asOf))dates.set(asOf,accountBalanceAt(a,asOf));
+  return dates.get(asOf);
+}
+function accountBalanceAt(a,asOf){ // остаток в валюте самого счёта
   asOf=asOf||T;
   var b=(+a.start||0)+accAdj(a,asOf,true);
   S.entries.forEach(function(x){
@@ -7767,7 +7781,7 @@ function legacyAmbient(sc,front,opacity){
 function applyPetTheme(){
   try{var r=document.documentElement,k=petTheme(),pk=PTHEME[k]?k:'';
     if(!document.getElementById('petcss')){var g=(getComputedStyle(r).getPropertyValue('--graf')||'').trim(),st=document.createElement('style');st.id='petcss';st.textContent=petThemeCss(g);document.head.appendChild(st)}
-    if(pk)r.setAttribute('data-pet',pk);else r.removeAttribute('data-pet');
+    if(pk){if(r.getAttribute('data-pet')!==pk)r.setAttribute('data-pet',pk)}else if(r.hasAttribute('data-pet'))r.removeAttribute('data-pet');
     paintBars()}catch(e){}}
 function petName(){var n=S&&S.pet&&S.pet.name;return n&&String(n).trim()?String(n).trim():'Копейка'}
 var INK='#2b1a3f';
@@ -8725,7 +8739,8 @@ function monsterCard(me,net,dnum){
   }
   var message='<div class="bub">'+esc(msg)+'</div>',extra=sb||(tb&&tb.html);
   var bubble=payday?message+(extra||''):na||extra||message;
-  return '<div class="monster-panel"><div class="card monster'+(petSize()==='l'?' big':'')+(petBgOn()&&petBgOp()>0?' hasbg'+(MAGIC_BGS.indexOf(petBgMode())>=0?' magic-bg':''):'')+'">'+stage(mood,hr,lim?g2().L:(+S.g2L||1),pp?'pay':(mood==='sad'&&lim&&r>1.3?'shrug':''))+'<div class="mt"><b class="pet-heading"><span class="pet-name">'+esc(petName())+'</span><button class="fine"'+petPickAttrs('app')+' style="text-decoration:underline"><span>Сменить</span></button></b>'+bubble+nsBtn+'</div></div>'+(annual&&tb!==annual?'<div class="year-outside">'+annual.html+'</div>':'')+progCard()+'</div>'+planAsk();
+  var progress=lim?g2():null;
+  return '<div class="monster-panel"><div class="card monster'+(petSize()==='l'?' big':'')+(petBgOn()&&petBgOp()>0?' hasbg'+(MAGIC_BGS.indexOf(petBgMode())>=0?' magic-bg':''):'')+'">'+stage(mood,hr,lim?progress.L:(+S.g2L||1),pp?'pay':(mood==='sad'&&lim&&r>1.3?'shrug':''))+'<div class="mt"><b class="pet-heading"><span class="pet-name">'+esc(petName())+'</span><button class="fine"'+petPickAttrs('app')+' style="text-decoration:underline"><span>Сменить</span></button></b>'+bubble+nsBtn+'</div></div>'+(annual&&tb!==annual?'<div class="year-outside">'+annual.html+'</div>':'')+progCard(progress)+'</div>'+planAsk();
 }
 function oneNote(){return newsNote()||backupNote()||''}
 function walletDetailLine(label,value){return '<div class="wd-row"><span>'+label+'</span><b>'+value+'</b></div>'}
@@ -9086,6 +9101,12 @@ function refMatch(note,date,amt,ex){
 }
 /* связь возврата с тратой: явная (поле for), по «Делю с кем-то» (splitDone) или по заметке «Возврат: …» */
 function refLinks(asOf){
+  var reads=currentViewReads();asOf=asOf||T;
+  if(!reads)return buildRefLinks(asOf);
+  if(!reads.links.has(asOf))reads.links.set(asOf,buildRefLinks(asOf));
+  return reads.links.get(asOf);
+}
+function buildRefLinks(asOf){
   asOf=asOf||T;
   var byId={},byExp={},linked={},ex=[];
   S.entries.forEach(function(x){if(!vis(x)||x.date>asOf)return;byId[x.id]=x;if(x.type==='e'&&!x.skip)ex.push(x)});
@@ -9216,7 +9237,7 @@ function histList(){
         p1=pl?'<span style="color:var('+(apx?'--muted':ln>lim?'--out':'--in')+')">'+money(ln)+' из '+(apx?'≈':'')+money(lim)+'</span>':dsp>0?'траты '+money(dsp):'',
         dsum=p1+(din>0?'<span class="hist-day-income" style="color:var(--in)">+'+money(din)+'</span>':'')+(pl&&(Math.abs(dsp-ln)>1||excessRef>1)?'<span style="display:block;text-align:right;opacity:.7;font-weight:500">'+(excessRef>1?'вернули на '+money(excessRef)+' больше':dsp>=0?'всего '+money(dsp):'вернули на '+money(-dsp)+' больше')+'</span>':''),
         dn=d===T?'Сегодня, ':d===iso(addDays(parse(T),-1))?'Вчера, ':'';
-      out+='<div class="card" style="gap:4px"><div class="daytitle"><span>'+dn+dt.getDate()+' '+MONTHS_G[dt.getMonth()]+(dn?'':', '+WD[dt.getDay()])+'</span><span>'+dsum+'</span></div><div class="list">'+by[d].slice().reverse().map(function(x){return histRow(x,LK,matched,originals)}).join('')+'</div></div>';
+      out+='<div class="card hist-day" style="gap:4px;--day-estimate:'+(48+by[d].length*52)+'px"><div class="daytitle"><span>'+dn+dt.getDate()+' '+MONTHS_G[dt.getMonth()]+(dn?'':', '+WD[dt.getDay()])+'</span><span>'+dsum+'</span></div><div class="list">'+by[d].slice().reverse().map(function(x){return histRow(x,LK,matched,originals)}).join('')+'</div></div>';
     });
   });
   if(!flt&&mlist.length>shown.length)out+='<button class="btn ghost" data-a="hMore">Показать ещё месяц</button>';
@@ -10388,10 +10409,10 @@ function earlyRewardLinks(g){
     return '<button type="button" class="btn ghost sm" data-a="petReward" data-k="'+o[2]+'" data-v="'+o[0]+'" aria-haspopup="dialog">'+o[1]+'</button>';
   }).join('')+'</div>';
 }
-function progCard(){
+function progCard(progress){
   var lim=dayLimit();
   if(!lim)return ''; // без плана считать нечего; план задаётся в плитке «В среднем» на главной
-  var g=g2(),pct=Math.max(0,Math.min(100,Math.round((g.stars-g.fl)/(g.nx-g.fl)*100))),goals=g2Goals(g);
+  var g=progress||g2(),pct=Math.max(0,Math.min(100,Math.round((g.stars-g.fl)/(g.nx-g.fl)*100))),goals=g2Goals(g);
   var bar=function(x){var p=Math.max(0,Math.min(100,x.v/x.of*100)),bad=x.rev&&x.v>x.of,col=bad?'var(--out)':x.rev?(p>85?'var(--warn)':'var(--in)'):'var(--accent)';
     return '<div class="pgoal"><div class="row"><div class="grow t" style="font-size:14px">'+esc(x.t)+'</div>'+(x.reward?'<span class="prew">'+x.reward+' ★</span>':'')+'</div><div class="bar"><i style="width:'+p+'%;background:'+col+'"></i></div><span class="fine">'+x.hint+'</span></div>'};
   if(!S.demo){
@@ -12390,6 +12411,8 @@ function planBudgetOverview(){
 function viewPlan(){
   var ym=(itab==='calendar'&&planCalendarMonth)||T.slice(0,7);
   if(S.ui&&S.ui.hideVacations&&itab==='vac')itab='near';
+  var head='<div class="top"><h1>План</h1>'+topBtns()+'</div>';
+  if(itab==='near')return head+planNearestCard();
   var rTotY=rareList().reduce(function(s0,r){return s0+(+r.amt||0)},0);
   /* сколько уже ушло на редкое в этом году по категориям */
   var yr=T.slice(0,4),LKr=refLinks(),rcs={};rareList().forEach(function(r){if(r.cat)rcs[r.cat]=(rcs[r.cat]||0)+(+r.amt||0)});
@@ -12419,11 +12442,9 @@ function viewPlan(){
   function planSubHead(title){
     return '<div class="top plan-sub-top"><button type="button" class="plan-sub-back" data-a="planNavigate" data-v="near" aria-label="Назад к плану">‹</button><h1>'+title+'</h1>'+topBtns()+'</div>';
   }
-  var head='<div class="top"><h1>План</h1>'+topBtns()+'</div>';
   if(itab==='inc')return planSubHead('Доходы')+viewIncomesTab(incomeViewMonth||ym);
   if(itab==='vac')return planSubHead('Отпуска')+viewVacationsTab();
   if(itab==='payments')return planSubHead('Платежи')+planPayments();
-  if(itab==='near')return head+planNearestCard();
   if(itab==='save'){
     if(potConfiguredHasRules())return planSubHead('Копилки')+potConfiguredOverview();
     var hasPlanInputs=billStashSourceOptions().length||activeAccounts().some(function(a){return potSupported(a)||a.type==='debt'});
@@ -12517,7 +12538,7 @@ function render(){cashGapRendered=null;try{document.documentElement.classList.to
   if(S.simple&&(tab==='plan'||tab==='game'))tab='home';
   if(tab==='game')tab='home';
   /* пока рисуется экран, данные не меняются: план считаем один раз, а не на каждую запись (иначе с годом истории главная тормозит) */
-  PI_ON=1;PI_C=null;var v;try{var penaltyStart=g2PenaltyStart();if(!loadCorrupt&&(cashGapExpireTemp()||rememberDayLimit()||penaltyStart))saveLocal();v=loadCorrupt?'<div class="card"><h2>Данные недоступны</h2><p class="fine">Сначала восстанови сохранение или подтверди сброс.</p></div>':(tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan())}finally{PI_ON=0;PI_C=null}
+  PI_ON=1;PI_C=null;var v;try{var penaltyStart=g2PenaltyStart();if(!loadCorrupt&&(cashGapExpireTemp()||rememberDayLimit()||penaltyStart))saveLocal();viewReads={s:S,entries:S.entries,day:T,bals:new Map(),links:new Map()};v=loadCorrupt?'<div class="card"><h2>Данные недоступны</h2><p class="fine">Сначала восстанови сохранение или подтверди сброс.</p></div>':(tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan())}finally{viewReads=null;PI_ON=0;PI_C=null}
   if(!loadCorrupt&&tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+walletSyncHeader()+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':'')+v;
   if(loadCorrupt)v='<div class="top"><h1>считалОчка</h1></div>'+v;
   v=storageBanners()+v;

@@ -7102,6 +7102,68 @@ function vupsenSpendRead(){
     hasDemo:S.entries.some(function(x){return !!x.demo})
   };
 }
+function vupsenAheadRead(){
+  if(typeof loadCorrupt!=='undefined'&&loadCorrupt)return {ok:false,reason:'corrupt'};
+  if(!S)return {ok:false,reason:'no-data'};
+  var ym=T.slice(0,7),mend=ym+'-'+String(dim(+ym.slice(0,4),+ym.slice(5,7)-1)).padStart(2,'0');
+  var pack=cashGapCollect(sourceForecastDays()),ev=pack.ev||[],fxGap=!!pack.fxGap;
+  var next=null;
+  if(!S.simple&&(S.incomes||[]).length){
+    ev.forEach(function(e){
+      if(e.kind!=='in'||e.date<T||offMain(e)||e.uncertain)return;
+      if(!(+e.amt>0)&&!e.fxGap)return;
+      if(!next||e.date<next)next=e.date;
+    });
+  }
+  var ins=[],expected=0,received=0,inFx=false,partial=false,allSave=true,uncertain=false;
+  if(next){
+    ev.forEach(function(e){
+      if(e.kind!=='in'||e.date!==next||offMain(e))return;
+      if(e.fxGap||!Number.isFinite(+e.amt)){inFx=true;fxGap=true;return}
+      expected+=+e.amt||0;if(!(e.allSave))allSave=false;if(e.partial)partial=true;if(e.uncertain)uncertain=true;
+      ins.push({name:e.name||'Выплата',amt:+e.amt||0,partial:!!e.partial,allSave:!!e.allSave,uncertain:!!e.uncertain});
+    });
+    incomeRows(next.slice(0,7)).forEach(function(r){
+      var d=itemDate('i',r,next.slice(0,7)),period=r.sourceYM||next.slice(0,7);
+      if(d!==next)return;
+      incomeReceived(r,period).forEach(function(x){if(!x.demo&&!x.skip)received+=+x.amt||0});
+    });
+  }
+  function billKind(e){
+    if(!e||e.kind!=='out')return null;
+    if(e.rule||e.carry||e.pot)return 'topup';
+    if(offMain(e))return 'piggy-bill';
+    return 'free';
+  }
+  var until=next||mend,free=[],pots=[],tops=[],freeSum=0,potSum=0,topSum=0,billFx=false;
+  ev.forEach(function(e){
+    if(e.kind!=='out')return;
+    if(next?e.date>=next:e.date>mend)return;
+    if(e.date<T&&!e.overdue)return;
+    var kind=billKind(e);if(!kind)return;
+    if(e.fxGap||!Number.isFinite(+e.amt)){billFx=true;fxGap=true;return}
+    var row={name:e.name||'Платёж',amt:+e.amt||0,date:e.date,kind:kind};
+    if(kind==='free'){free.push(row);freeSum+=row.amt}
+    else if(kind==='topup'){tops.push(row);topSum+=row.amt}
+    else{pots.push(row);potSum+=row.amt}
+  });
+  var monthFree=[],monthPot=[],monthFreeSum=0,monthPotSum=0,monthFx=false;
+  planBillList(ym+'-01',mend,false).forEach(function(o){
+    var base=recurBase(o.r),a=o.r.acc&&accById(o.r.acc),pig=!!(a&&!isLive(a));
+    if(!Number.isFinite(base)){monthFx=true;fxGap=true;return}
+    var row={name:o.r.name||'Платёж',amt:base,date:o.date,kind:pig?'piggy-bill':'free'};
+    if(pig){monthPot.push(row);monthPotSum+=base}
+    else{monthFree.push(row);monthFreeSum+=base}
+  });
+  return {
+    ok:true,today:T,simple:!!S.simple,fxGap:fxGap,inFx:inFx,billFx:billFx,monthFx:monthFx,
+    next:next,expected:inFx?null:expected,received:received,partial:partial,allSave:!!(next&&ins.length&&allSave),
+    uncertain:uncertain,ins:ins,until:until,
+    free:free,pots:pots,tops:tops,freeSum:billFx?null:freeSum,potSum:billFx?null:potSum,topSum:billFx?null:topSum,
+    monthFree:monthFree,monthPot:monthPot,monthFreeSum:monthFx?null:monthFreeSum,monthPotSum:monthFx?null:monthPotSum,
+    hasIncome:!!(S.incomes||[]).length
+  };
+}
 function vupsenRateOk(c){
   if(!c||c===baseCur())return true;
   var i=rateInfo(c);return !!(i&&i.src!=='none'&&+i.v>0);
@@ -17731,7 +17793,7 @@ function vupsenChatBotHtml(ans){
 }
 function vupsenChatDrawLog(){
   var logEl=document.getElementById('vc-log');if(!logEl)return;
-  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?','Сколько я потратила вчера?'];
+  var hints=['Почему у меня такой лимит?','Сколько могу потратить сегодня?','Могу купить вещь за 5 000 ₽?','До какого числа временный лимит?','Сколько у меня в копилке?','Сколько я потратила вчера?','Когда следующая выплата?'];
   var log=VU_CHAT.map(function(m){return m.role==='user'?'<div class="vc-msg me"><div class="vc-bub">'+esc(m.text)+'</div></div>':vupsenChatBotHtml(m.ans)}).join('');
   logEl.innerHTML=VU_CHAT.length?'<div class="fine" style="text-align:center">Сегодня</div>'+log+(VU_CHAT_PENDING?'<div class="vc-typing" role="status"><span aria-hidden="true"><i>✦</i><i>✧</i></span>'+esc(petName())+' колдует…</div>':'<div class="vc-chips"><button type="button" data-a="vupsenHint" data-v="Почему у меня такой лимит?">Почему такой лимит?</button><button type="button" data-a="vupsenOther">Другая покупка</button></div>'):'<div class="vc-hero"><div class="mpic">'+vupsenChatAva(96)+'</div><div><b>Привет!</b><p class="fine">Помогу разобраться с бюджетом.</p></div></div><p>Я могу объяснить твой дневной лимит, оценить покупку или ответить про копилки. Денежки никуда не денутся — я ничего не списываю!</p><div class="fine">СПРОСИ МЕНЯ</div><div class="vc-hints">'+hints.map(function(q){return '<button type="button" data-a="vupsenHint" data-v="'+esc(q)+'">'+esc(q)+'</button>'}).join('')+'</div><p class="fine">Вопросы и суммы остаются на устройстве. Переписка хранится только в этой сессии.</p>';
   logEl.scrollTop=VU_CHAT.length?logEl.scrollHeight:0;
@@ -17782,7 +17844,7 @@ function vupsenChatClose(fromPop){
   if(window.visualViewport){visualViewport.removeEventListener('resize',vupsenChatFit);visualViewport.removeEventListener('scroll',vupsenChatFit)}
   if(!fromPop)return;
 }
-try{window.VupsenHost={read:vupsenFinanceRead,spend:vupsenSpendRead,piggies:vupsenPiggiesRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
+try{window.VupsenHost={read:vupsenFinanceRead,spend:vupsenSpendRead,ahead:vupsenAheadRead,piggies:vupsenPiggiesRead,money:money,dateLabel:dlabel,outlook:vupsenPurchaseOutlook,convert:vupsenConvert};if(window.Vupsen)Vupsen.attach(window.VupsenHost)}catch(e){}
 })();
 /* Новая версия на сайте: проверка и установка доступны в настройках. */
 window.__schOk=true;

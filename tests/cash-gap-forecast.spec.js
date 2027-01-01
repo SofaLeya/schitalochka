@@ -375,7 +375,13 @@ test('просроченный неподтверждённый доход не 
   expect(f.walk.endBal).toBe(4100);
   const html = await page.evaluate(() => window.__CG.card());
   expect(html).toContain('Уточни поступления (1)');
-  expect(html).not.toContain('6 000');
+  // The missing remainder is now intentionally visible as an excluded payout,
+  // never counted in today's balance or the forecast (assertions above).
+  expect(html).toContain('Зарплата · 20 декабря · 6 000');
+  expect(html).toContain('они не учтены в прогнозе');
+  const excluded=await page.evaluate(()=>{const t=document.createElement('template');t.innerHTML=window.__CG.card();return t.content.querySelector('.cash-gap-uncertain-row').textContent});
+  expect(excluded).toContain('6 000\u00a0₽');
+  expect(excluded).toContain('Остаток частичной выплаты');
   expect(await page.evaluate(() => window.__CG.bal())).toBe(4100);
 });
 

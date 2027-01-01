@@ -12163,6 +12163,17 @@ function entCur(d){ // в какой валюте вводится сумма з
   if(d.type!=='t'&&d.cur&&CUR[d.cur])return d.cur;
   return entAccCur(d)}
 function multiCur(){var b=baseCur();return S.accounts.some(function(a){return a.cur&&a.cur!==b})||S.entries.some(function(e){return e.cur&&e.cur!==b})||(S.recur||[]).some(function(r){return r.cur&&r.cur!==b})||(S.incomes||[]).some(function(r){return incomeCur(r)!==b})||!!S.curOn}
+/* Automatic transfers receive a budget amount in base currency. Lock native legs before writing any entry. */
+function baseTransfer(from,to,amt,date,note,extra){
+  var f=accById(from),t=accById(to);if(!f||!t||f.archived||t.archived||from===to||!(amt>0)||!isFinite(amt))return null;
+  var rf=rateInfo(accCur(f)),rt=rateInfo(accCur(t));
+  if(![rf,rt].every(function(r){return r.v>0&&isFinite(r.v)&&r.src!=='rough'&&r.src!=='none'}))return null;
+  var n=Math.round(amt/rf.v*100)/100,n2=Math.round(amt/rt.v*100)/100;
+  if(!(n>0&&n2>0))return null;
+  var rec=Object.assign({id:uid(),type:'t',amt:Math.round(amt*100)/100,cat:'',date:date,note:note,cls:'',from:from,to:to},extra||{});
+  if(isFx(f))rec.fa=n;if(isFx(t))rec.ta=n2;
+  return rec;
+}
 function entryFx(d,total,old){
   var ec=entCur(d),ac=entAccCur(d),chg=ec!==ac?sumAmt(d.chg):NaN;
   var rate=chg>0?chg*rateOf(ac)/total:
@@ -14751,7 +14762,7 @@ document.addEventListener('click',function(ev){
   else if(a==='owedDel'){S.owed=(S.owed||[]).filter(function(o){return o.id!==id});save();render();owedSheet()}
   else if(a==='owedGot'){var og=(S.owed||[]).filter(function(o){return o.id===id})[0];if(og)uiAsk('Сколько пришло?',{input:true,num:true,def:String(og.amt),yes:'Пришло'}).then(function(r){var gv=+String(r||'').replace(',','.').replace(/\s/g,'');if(!(gv>0))return;var ne={id:uid(),type:'i',amt:gv,cat:'side',date:T,note:og.name,cls:'',acc:defAcc()};S.entries.push(ne);S.owed=S.owed.filter(function(o){return o.id!==id});save();render();if(pctSum()>0)pctOffer(ne.id);else owedSheet();toast('Записан доход '+money(gv))})}
   else if(a==='spSave'){if(spRead())settingsSheet()}
-  else if(a==='spDo'){var sv0=+v,spa=accById(S.selfPay.acc);if(spa&&sv0>0){var st={id:uid(),type:'t',amt:sv0,cat:'',date:T,note:'Сам себе зарплата',cls:'',from:spa.id,to:defAcc()};S.entries.push(st);S.selfPayDone=spDueKey();save();render();toast('Переведено '+money(sv0),false,function(){S.entries=S.entries.filter(function(e){return e.id!==st.id});delete S.selfPayDone;save();render();toast('Отменено')})}}
+  else if(a==='spDo'){var sv0=+v,spa=accById(S.selfPay.acc);if(spa&&sv0>0){var st=baseTransfer(spa.id,defAcc(),sv0,T,'Сам себе зарплата');if(!st){toast('Нужны активные счета и известный курс для перевода.',true);return}S.entries.push(st);S.selfPayDone=spDueKey();save();render();toast('Переведено '+money(sv0),false,function(){S.entries=S.entries.filter(function(e){return e.id!==st.id});delete S.selfPayDone;save();render();toast('Отменено')})}}
   else if(a==='spSkip'){S.selfPayDone=spDueKey();save();render()}
   else if(a==='taxQuick'){var ta={id:uid(),name:'Налог',type:'save',start:0};S.accounts.push(ta);S.pct=(S.pct||[]).concat([{id:'pc'+Date.now(),acc:ta.id,pct:6}]);save();render();irrBack();toast('Копилка «Налог»: 6% с каждого дохода')}
   else if(a==='irrOn'){S.irreg=true;save();render();if(sh&&sh.fc)fcSheet();else settingsSheet();toast('Нерегулярный доход включён')}
@@ -14759,7 +14770,7 @@ document.addEventListener('click',function(ev){
   else if(a==='pctAdd'){var pv=+String(document.getElementById('pct_v').value||'').replace(',','.');if(!(pv>0&&pv<=100)){toast('Впиши процент от 1 до 100');return}S.pct=(S.pct||[]).concat([{id:'pc'+Date.now(),acc:accResolve(document.getElementById('pct_acc').value),pct:Math.round(pv*10)/10}]);save();render();irrBack()}
   else if(a==='pctDel'){S.pct=(S.pct||[]).filter(function(r){return r.id!==id});save();render();irrBack()}
   else if(a==='cuSave'){S.cushion=document.getElementById('cu_acc').value||'';save();render();settingsSheet();toast(S.cushion?'Подушка выбрана':'Подушка убрана')}
-  else if(a==='pctDo'){var px=S.entries.filter(function(e){return e.id===id})[0];if(px){var pids=[];pctParts(px).forEach(function(o){var t={id:uid(),type:'t',amt:o.v,cat:'',date:px.date,note:o.r.pct+'% с дохода',cls:'',from:px.acc||defAcc(),to:o.r.acc,pctOf:px.id};S.entries.push(t);pids.push(t.id)});save();closeSheet();render();toast('Разложено',false,function(){S.entries=S.entries.filter(function(e){return pids.indexOf(e.id)<0});save();render();toast('Отменено')})}}
+  else if(a==='pctDo'){var px=S.entries.filter(function(e){return e.id===id})[0];if(px){var ps=pctParts(px),from=px.acc||defAcc(),tx=ps.filter(function(o){return o.r.acc!==from}).map(function(o){return baseTransfer(from,o.r.acc,o.v,px.date,o.r.pct+'% с дохода',{pctOf:px.id})});if(tx.some(function(t){return !t})){toast('Нужны активные счета и известные курсы для всех переводов.',true);return}var pids=tx.map(function(t){return t.id});S.entries=S.entries.concat(tx);save();closeSheet();render();toast('Разложено',false,function(){S.entries=S.entries.filter(function(e){return pids.indexOf(e.id)<0});save();render();toast('Отменено')})}}
   else if(a==='curShow'){readEntry();sh.d.curShow=sh.d.curShow?0:1;if(sh.d.curShow)sh.d.curSet=true;entrySheet()}
   else if(a==='curPick'&&CUR[v]){readEntry();sh.d.cur=v;sh.d.curSet=true;sh.d.curShow=0;entrySheet();rtFetch(false,true)}
   else if(a==='fcOpen'){sh={id:'fc',fc:1};fcSheet()}

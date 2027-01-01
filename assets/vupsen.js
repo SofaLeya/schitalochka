@@ -329,7 +329,7 @@
         bits.push('Последствия до выплаты пока не могу оценить'+(outlook&&outlook.blocker?': '+outlook.blocker:'')+'.');
         reasons.push('no-outlook');
       }else if(outlook.gap){
-        bits.push('До '+dlabel(outlook.until)+' по прогнозу не хватит '+money(outlook.need)+' ('+dlabel(outlook.gapDate)+'). Безопасный остаток '+money(outlook.safe)+'. Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');
+        bits.push('До '+dlabel(outlook.until)+' по прогнозу не хватит '+(outlook.needText||money(outlook.need))+' ('+dlabel(outlook.gapDate)+'). Безопасный остаток '+money(outlook.safe)+'. Наличие денег на счёте само по себе не значит, что их хватит до выплаты.');
         reasons.push('forecast-gap');
       }else{
         bits.push('До '+dlabel(outlook.until)+' прогноз не показывает дефицит. Безопасный остаток '+money(outlook.safe)+'. Это оценка по текущему плану, а не обещание.');

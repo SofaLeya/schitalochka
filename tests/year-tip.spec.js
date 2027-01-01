@@ -8,7 +8,7 @@ test('старое закрытие не скрывает новый лес; 1�
   await page.route(/\/index\.html(?:\?.*)?$/,async route=>{
     const response=await route.fetch(),html=await response.text();
     const marker='})();\n/* Новая версия на сайте:';
-    await route.fulfill({response,body:html.replace(marker,'window.__yearTest={merge:merge3State,pack:()=>JSON.parse(ydPack()).data,restore:data=>applyBackup(data,{confirmed:true})};\n'+marker)});
+    await route.fulfill({response,body:html.replace(marker,'window.__yearCalls=0;var originalYearTip=yearTip;yearTip=function(...args){window.__yearCalls++;return originalYearTip.apply(this,args)};window.__yearTest={merge:merge3State,pack:()=>JSON.parse(ydPack()).data,restore:data=>applyBackup(data,{confirmed:true})};\n'+marker)});
   });
   await page.addInitScript(({key,state})=>{if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(state))},{key:KEY,state});
   const button=page.locator('.monster-panel [data-a="yearOpen"]');
@@ -24,7 +24,13 @@ test('старое закрытие не скрывает новый лес; 1�
   await page.reload();
   await expect(button).toBeVisible();
   await expect(dialog).toBeHidden();
+  expect(await page.evaluate(()=>window.__yearCalls)).toBe(0);
+  await page.locator('[data-a="tab"][data-v="an"]').click();
+  await page.locator('[data-a="tab"][data-v="home"]').click();
+  await expect(button).toBeVisible();
+  expect(await page.evaluate(()=>window.__yearCalls)).toBe(0);
   await button.click();
+  expect(await page.evaluate(()=>window.__yearCalls)).toBe(1);
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('[data-stat="life"]')).toContainText(/На жизнь по плану\s*3[\s\u00a0\u202f]?200\s*₽/);
   await expect(dialog.locator('.year-scene')).toHaveCount(3);
@@ -34,6 +40,7 @@ test('старое закрытие не скрывает новый лес; 1�
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrClosedSeen)).toBe(2026);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrForestClosedYears)).toBeUndefined();
   await button.click();
+  expect(await page.evaluate(()=>window.__yearCalls)).toBe(2);
   await page.goBack();
   await expect(dialog).toBeHidden();
   await page.clock.setFixedTime(new Date('2027-01-10T12:00:00+03:00'));await page.reload();
@@ -42,7 +49,9 @@ test('старое закрытие не скрывает новый лес; 1�
   await expect(button).toHaveCount(0);
   await page.clock.setFixedTime(new Date('2027-01-02T12:00:00+03:00'));await page.reload();
   await button.click();
+  expect(await page.evaluate(()=>window.__yearCalls)).toBe(1);
   await dialog.getByRole('button',{name:'Больше не показывать'}).click();
+  expect(await page.evaluate(()=>window.__yearCalls)).toBe(1);
   await expect(dialog).toBeHidden();
   await expect(button).toHaveCount(0);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')).yrClosedSeen)).toBe(2026);

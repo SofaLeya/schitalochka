@@ -1275,3 +1275,77 @@ test('Сейчас / Потом: риск остаётся на неактивн
   await expect(card.getByRole('button',{name:'Пересчитать лимит'})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
 });
+
+
+// Synthetic June profile: the ordinary monthly budget is not the cash-flow
+// ceiling of an already selected temporary period.
+function activeAboveMonthly(rate=1000, extra={}){
+  const today='2027-06-02',until='2027-06-07';
+  return isolated({simple:false,rare:[],planFrom:today,dayLimit:100,
+    accounts:[{id:'main',name:'Карта',type:'main',start:3200}],
+    incomes:[{id:'pay',name:'Выплата',amt:4000,day:4,scheduled:'2027-06-04',sourceYM:'2027-06',acc:'main'}],
+    recur:[{id:'bill',name:'Платёж',amt:600,day:6,acc:'main',cat:'other'}],
+    entries:[{id:'spent',type:'e',amt:200,date:today,acc:'main',cat:'food'}],
+    dayLimitTemp:{v:rate,from:today,until,ordinary:100},...extra});
+}
+test('выше месячного плана: безопасный действующий лимит сохраняется и при изменении срока',async({page})=>{
+  const st=activeAboveMonthly();
+  await openApp(page,st,{clock:'2027-06-02'});
+  await openPlan(page);
+  const card=page.getByRole('region',{name:'Хватит ли денег'}),dialog=page.getByRole('dialog');
+  const before=await page.evaluate(()=>window.__CG.snap());
+  const p=await page.evaluate(()=>window.__CG.recalc());
+  expect(p.ordinary).toBe(100);
+  expect(await page.evaluate(()=>window.__CG.bal())).toBe(3000);
+  // 3000 + 4000 - 600 - (6*1000 - 200) = 600.
+  expect(await page.evaluate(()=>window.__CG.testLimit(1000,'2027-06-07','2027-06-07'))).toBe(600);
+  expect(p).toMatchObject({status:'same',limit:1000,until:'2027-06-07'});
+  await card.getByRole('button',{name:'Пересчитать лимит'}).click();
+  await expect(page.getByRole('status')).toContainText('Текущий лимит безопасен по прогнозу');
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  await card.getByRole('button',{name:'Изменить срок'}).click();
+  const date=dialog.locator('input[type=date]'),yes=dialog.getByRole('button',{name:'Применить',exact:true});
+  await expect(yes).toBeDisabled();
+  await date.fill('2027-06-06');
+  await expect(dialog).toContainText('1 000 ₽');
+  await expect(yes).toBeEnabled();
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  await dialog.getByRole('button',{name:'Оставить старый'}).click();
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  await card.getByRole('button',{name:'Изменить срок'}).click();
+  await date.fill('2027-06-09');
+  // 8 days: (3000+4000-600+200)/8 = 825.
+  await expect(dialog).toContainText('825 ₽');
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  await yes.click();
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
+  expect(saved.dayLimitTemp).toMatchObject({v:825,until:'2027-06-09'});
+  const after=await page.evaluate(()=>JSON.parse(window.__CG.snap()));
+  const old=JSON.parse(before);delete old.temp;delete after.temp;
+  expect(after).toEqual(old);
+});
+test('выше месячного плана: действительный дефицит снижает лимит только до безопасной суммы',async({page})=>{
+  await openApp(page,activeAboveMonthly(1400),{clock:'2027-06-02'});
+  const before=await page.evaluate(()=>window.__CG.snap());
+  const p=await page.evaluate(()=>window.__CG.recalc());
+  expect(await page.evaluate(()=>window.__CG.testLimit(1400,'2027-06-07','2027-06-07'))).toBeLessThan(0);
+  // (3000+4000-600+200)/6 = 1100. Before the payout, two days
+  // consume only 2000, so no earlier cash gap limits this number.
+  expect(p).toMatchObject({status:'change',limit:1100,until:'2027-06-07'});
+  expect(p.limit).toBeGreaterThan(p.ordinary);
+  expect(await page.evaluate(()=>window.__CG.testLimit(1100,'2027-06-07','2027-06-07'))).toBe(0);
+  expect(await page.evaluate(()=>window.__CG.testLimit(1101,'2027-06-07','2027-06-07'))).toBeLessThan(-0.5);
+  await openPlan(page);
+  const card=page.getByRole('region',{name:'Хватит ли денег'}),dialog=page.getByRole('dialog');
+  await card.getByRole('button',{name:'Пересчитать лимит'}).click();
+  await expect(dialog).toContainText('1 100 ₽');
+  await dialog.getByRole('button',{name:'Оставить старый'}).click();
+  expect(await page.evaluate(()=>window.__CG.snap())).toBe(before);
+  await card.getByRole('button',{name:'Пересчитать лимит'}).click();
+  await dialog.getByRole('button',{name:'Применить',exact:true}).click();
+  const after=await page.evaluate(()=>JSON.parse(window.__CG.snap()));
+  expect(after.temp).toMatchObject({v:1100,until:'2027-06-07'});
+  const old=JSON.parse(before);delete old.temp;delete after.temp;
+  expect(after).toEqual(old);
+});

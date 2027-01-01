@@ -16963,10 +16963,57 @@ async function push(){
 var YD={cid:'7e1b24adf33f4365ba5fb9ab37619532',redir:'https://sofaleya.github.io/schitalochka/',
   api:'https://cloud-api.yandex.net/v1/disk/resources',file:'app:/schitalochka.json',dir:'app:/Копии',
   key:'yd-sync',st:'off',msg:'',busy:false,again:false,t:null};
-function ydGet(){try{return JSON.parse(localStorage.getItem(YD.key)||'{}')||{}}catch(e){return {}}}
-function ydSet(p){var m=ydGet();Object.keys(p).forEach(function(k){if(p[k]===undefined)delete m[k];else m[k]=p[k]});try{var js=JSON.stringify(m);localStorage.setItem(YD.key,js);if(localStorage.getItem(YD.key)!==js)return false;return m}catch(e){return false}}
+var YDJRN='yd-commit';
+function ydMetaRaw(){try{return localStorage.getItem(YD.key)}catch(e){return null}}
+function ydBaseRaw(){try{return localStorage.getItem('yd-base')}catch(e){return null}}
+function ydRestorePair(metaRaw,baseRaw){
+  var okM=false,okB=false;
+  try{if(baseRaw==null)localStorage.removeItem('yd-base');else localStorage.setItem('yd-base',baseRaw);okB=ydBaseRaw()===baseRaw}catch(eB){okB=false}
+  try{if(metaRaw==null)localStorage.removeItem(YD.key);else localStorage.setItem(YD.key,metaRaw);okM=ydMetaRaw()===metaRaw}catch(eM){okM=false}
+  return okM&&okB;
+}
+function ydRecoverCommit(){
+  try{
+    var j=localStorage.getItem(YDJRN);if(!j)return true;
+    var o=JSON.parse(j);
+    if(!ydRestorePair(o.prevMeta,o.prevBase))return false;
+    localStorage.removeItem(YDJRN);
+    return localStorage.getItem(YDJRN)==null;
+  }catch(e){return false}
+}
+function ydConfirmCommit(base,patch){
+  if(!ydRecoverCommit())return false;
+  var prevMeta=ydMetaRaw(),prevBase=ydBaseRaw();
+  var nextMetaObj=JSON.parse(prevMeta||'{}')||{};
+  if(patch)Object.keys(patch).forEach(function(k){if(patch[k]===undefined)delete nextMetaObj[k];else nextMetaObj[k]=patch[k]});
+  var nextMeta=JSON.stringify(nextMetaObj);
+  var nextBase=base===undefined?prevBase:(typeof base==='string'?base:JSON.stringify(base));
+  try{localStorage.setItem(YDJRN,JSON.stringify({prevMeta:prevMeta,prevBase:prevBase}))}catch(eJ){return false}
+  try{
+    if(base!==undefined&&!ydBaseSet(base))throw 1;
+    if(patch&&!ydSet(patch))throw 1;
+    if(base!==undefined&&ydBaseRaw()!==nextBase)throw 1;
+    if(patch&&ydMetaRaw()!==nextMeta)throw 1;
+    localStorage.removeItem(YDJRN);
+    return localStorage.getItem(YDJRN)==null;
+  }catch(eC){
+    ydRestorePair(prevMeta,prevBase);
+    try{if(ydMetaRaw()===prevMeta&&ydBaseRaw()===prevBase)localStorage.removeItem(YDJRN)}catch(eR){}
+    return false;
+  }
+}
+function ydGet(){try{ydRecoverCommit();return JSON.parse(localStorage.getItem(YD.key)||'{}')||{}}catch(e){return {}}}
+function ydSet(p){var m=JSON.parse(localStorage.getItem(YD.key)||'{}')||{};Object.keys(p).forEach(function(k){if(p[k]===undefined)delete m[k];else m[k]=p[k]});try{var js=JSON.stringify(m);localStorage.setItem(YD.key,js);if(localStorage.getItem(YD.key)!==js)return false;return m}catch(e){return false}}
 function ydOn(){return !!ydGet().tok}
-function ydDirty(m){m=m||ydGet();return (m.chg||0)>(m.sent||0)}
+function ydBaseCoversLocal(){
+  try{
+    var b=ydBase();
+    if(!b)return ydEmpty();
+    var mine=JSON.parse(JSON.stringify(S));
+    return ydLocalCoveredByCloud(mine,b)&&ydLocalCoveredByCloud(b,mine);
+  }catch(e){return false}
+}
+function ydDirty(m){m=m||ydGet();if((m.chg||0)>(m.sent||0))return true;return !ydBaseCoversLocal()}
 // The explicit update waits for the same cloud guard as ordinary navigation.
 window.schUpdateSyncPending=function(){return ydOn()&&(YD.busy||YD.phrBusy||(YD.st!=='err'&&ydDirty()))};
 window.schWaitUpdateSync=async function(deadline){
@@ -17518,7 +17565,7 @@ function ydEntityCovered(localArr,cloudArr,localGone,cloudGone,kind){
 }
 
 var YDBASE='yd-base';
-function ydBase(){try{var t=localStorage.getItem(YDBASE);return t?JSON.parse(t):undefined}catch(e){return undefined}}
+function ydBase(){try{ydRecoverCommit();var t=localStorage.getItem(YDBASE);return t?JSON.parse(t):undefined}catch(e){return undefined}}
 function ydBaseSet(d){try{var js=typeof d==='string'?d:JSON.stringify(d);localStorage.setItem(YDBASE,js);return localStorage.getItem(YDBASE)===js}catch(e){return false}}
 function ydPack(d){
   var data=d||S;
@@ -17599,12 +17646,21 @@ function ydLocalCoveredByCloud(local,cloud){
   if(!ydEntityCovered(local.rare,cloud.rare,goneMap(local,'rare'),goneMap(cloud,'rare'),'rare'))return false;
   return true;
 }
+function ydCanonProfile(o){
+  try{
+    var x=migrate(JSON.parse(JSON.stringify(o||{})));
+    return JSON.stringify({
+      accounts:x.accounts||[],entries:(x.entries||[]).filter(function(e){return e&&!e.demo}),
+      incomes:x.incomes||[],recur:x.recur||[],rules:x.rules||[],tomb:x.tomb||{},gone:x.gone||{}
+    });
+  }catch(e){return null}
+}
 function ydDurableProfileSaved(){
   try{
     var raw=localStorage.getItem(KEY);
-    if(!raw||lastRaw==null||raw!==lastRaw)return false;
-    var o=JSON.parse(raw);
-    return !!(o&&Array.isArray(o.entries));
+    if(!raw)return false;
+    var stored=ydCanonProfile(JSON.parse(raw)),cur=ydCanonProfile(S);
+    return !!(stored&&cur&&stored===cur);
   }catch(e){return false}
 }
 function ydApplySaveFail(prevS,prevRaw,prevCan,prevQuota,prevToast,ourJs){
@@ -17659,9 +17715,9 @@ function ydAdopt(r,mod){
   if(loadCorrupt)return false;
   var data=r&&r.data?r.data:r;
   if(!ydApplyMerged(data,null))return false;
-  if(!ydBaseSet(data))return false;
-  if(mod!=null&&!ydSet({mod:mod}))return false;
-  if(!ydSet({sent:ydGet().chg||0}))return false;
+  var patch={sent:ydGet().chg||0};
+  if(mod!=null)patch.mod=mod;
+  if(!ydConfirmCommit(data,patch))return false;
   return true;
 }
 async function ydPushConfirmed(snapObj,chg,prevBase){
@@ -17694,8 +17750,7 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   if(!m3eq(merged,live)&&!ydApplyMerged(merged,null))return {ok:false,local:true};
   if(loadCorrupt)return {ok:false};
   if(!ydDurableProfileSaved())return {ok:false,local:true};
-  if(!ydBaseSet(union))return {ok:false,local:true};
-  if(!ydSet({mod:nm2&&nm2.modified,sent:Math.min(chg,ydGet().chg||chg),bk:ydGet().bk||iso(new Date()),shadowAt:Date.now()}))return {ok:false,local:true};
+  if(!ydConfirmCommit(union,{mod:nm2&&nm2.modified,sent:Math.min(chg,ydGet().chg||chg),bk:ydGet().bk||iso(new Date()),shadowAt:Date.now()}))return {ok:false,local:true};
   return {ok:true,union:union,merged:merged,meta:nm2};
 }
 async function ydSync(){
@@ -17704,6 +17759,7 @@ async function ydSync(){
   YD.busy=true;YD.st='wait';YD.msg='';ydBadge();
   try{
     if(loadCorrupt){YD.busy=false;YD.st='off';ydBadge();return}
+    if(!ydRecoverCommit())throw {code:'save'};
     var m=ydGet(),meta=await ydMeta();
     if(loadCorrupt){YD.busy=false;ydBadge();return}
     // Если main.modified не менялся — main не качаем, но тени всё равно читаем (peer мог обновить только dev-*.json).
@@ -17732,13 +17788,13 @@ async function ydSync(){
     var cloudChanged=!!(cloud&&(!base||!m3eq(cloud,base)|| (meta&&meta.modified!==m.mod)));
     if(cloud&&cloudChanged){
       var same=JSON.stringify(cloud)===JSON.stringify(S);
-      if(same){if(!ydBaseSet(cloud))throw {code:'save'};if(meta&&!ydSet({mod:meta.modified}))throw {code:'save'}}
+      if(same){if(!ydConfirmCommit(cloud,meta?{mod:meta.modified}:null))throw {code:'save'}}
       else if(!m.mod&&!ydEmpty()){
         var cnt=(cloud.entries||[]).filter(function(e){return !e.demo}).length;
         // пустой Диск — не спрашиваем, просто отправим локальные данные
-        if(ydEmpty(cloud)){if(!ydBaseSet(cloud))throw {code:'save'};if(!ydSet({chg:Date.now()}))throw {code:'save'};if(meta&&!ydSet({mod:meta.modified}))throw {code:'save'}}
+        if(ydEmpty(cloud)){var emptyPatch={chg:Date.now()};if(meta)emptyPatch.mod=meta.modified;if(!ydConfirmCommit(cloud,emptyPatch))throw {code:'save'}}
         else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){if(loadCorrupt){YD.busy=false;ydBadge();return}if(!ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
-        else{await ydDir();if(loadCorrupt){YD.busy=false;ydBadge();return}if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));if(loadCorrupt){YD.busy=false;ydBadge();return}if(!ydBaseSet(cloud))throw {code:'save'};if(!ydSet({mod:meta&&meta.modified,chg:Date.now()}))throw {code:'save'}}
+        else{await ydDir();if(loadCorrupt){YD.busy=false;ydBadge();return}if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));if(loadCorrupt){YD.busy=false;ydBadge();return}if(!ydConfirmCommit(cloud,{mod:meta&&meta.modified,chg:Date.now()}))throw {code:'save'}}
       }
       else if(ydEmpty()){if(!ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
       else{
@@ -17746,13 +17802,12 @@ async function ydSync(){
         if(m3eq(merged,cloud)){if(!ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
         else{
           if(!m3eq(merged,mine)){if(!ydApplyMerged(merged,null))throw {code:'save'}}
-          else if(meta&&!ydSet({mod:meta.modified}))throw {code:'save'};
-          if(!ydSet({chg:Date.now()}))throw {code:'save'};
-          if(!ydBaseSet(cloud))throw {code:'save'};
+          var minePatch={chg:Date.now()};if(meta)minePatch.mod=meta.modified;
+          if(!ydConfirmCommit(cloud,minePatch))throw {code:'save'};
         }
       }
     }else if(meta&&meta.modified!==m.mod){
-      if(!ydSet({mod:meta.modified}))throw {code:'save'};
+      if(!ydConfirmCommit(undefined,{mod:meta.modified}))throw {code:'save'};
     }
     m=ydGet();
     if(loadCorrupt){YD.busy=false;ydBadge();return}

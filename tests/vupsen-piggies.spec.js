@@ -34,7 +34,7 @@ async function open(page, state, day = today) {
   await page.route(/\/index\.html(?:\?.*)?$/, async route => {
     const response = await route.fetch(), html = await response.text();
     if (!html.includes(MARKER)) throw new Error('marker missing');
-    const probe = `window.__VP={read(){return VupsenHost.read()},ask(q){return Vupsen.ask(q)},money(n){return money(n)},mon(n,c){return mon(n,c)},pig(name){return (VupsenHost.piggies()||[]).find(p=>p.name===name)},pay(ym,day){return payDate(ym,day)},fxMiss(){CUR.EUR=['€','Euro',0];RT=null;if(S.mrate)delete S.mrate.EUR}};\n`;
+    const probe = `window.__VP={read(){return VupsenHost.read()},ask(q){return Vupsen.ask(q)},money(n){return money(n)},mon(n,c){return mon(n,c)},pig(name){return (VupsenHost.piggies()||[]).find(p=>p.name===name)},pay(ym,day){return payDate(ym,day)},remaining(id,ym){return ruleRemaining(S.rules.find(r=>r.id===id),ym)},pending(id,ym){return pendingPayouts().filter(p=>p.ym===ym).flatMap(p=>p.rules.filter(r=>r.id===id).map(r=>[p.occ,r.amt]))},fxMiss(){CUR.EUR=['€','Euro',0];RT=null;if(S.mrate)delete S.mrate.EUR}};\n`;
     await route.fulfill({ response, body: html.replace(MARKER, probe + MARKER) });
   });
   await page.addInitScript(({ key, state }) => { localStorage.setItem(key, JSON.stringify(state)); }, { key: KEY, state });
@@ -268,8 +268,22 @@ test('копилки: пропуск, раннее получение, выпо�
     entries: [{ id: 'tr-part', type: 't', amt: 100, date: today, from: 'main', to: 'sub', rule: 'r-sub', payYm: '2027-01' }]
   }));
   ans = await askSafe(page, 'Когда следующее пополнение копилки Подписки?');
-  expect(ans.dates.next).toBe(feb);
-  expect(ans.amounts.nextAmt).toBe(300);
+  // Частичный ручной взнос не закрывает январское правило: остаток 200
+  // привязан к перенесённой выплате 30 декабря, полная 300 — в феврале.
+  expect(ans.dates.next).toBe('2026-12-30');
+  expect(ans.amounts.nextAmt).toBe(200);
+  expect(await page.evaluate(()=>window.__VP.remaining('r-sub','2027-01'))).toBe(200);
+
+  // With the corresponding January salary received early, the remaining
+  // contribution becomes actionable today and exactly matches «Разложить».
+  await open(page, profile({ entries: [
+    { id: 'tr-part', type: 't', amt: 100, date: today, from: 'main', to: 'sub', rule: 'r-sub', payYm: '2027-01' },
+    { id: 'inc-early', type: 'i', amt: 50000, date: today, cat: 'salary', acc: 'main', iid: 'pay', payYm: '2027-01' }
+  ] }));
+  expect(await page.evaluate(()=>window.__VP.pending('r-sub','2027-01'))).toEqual([['pay@2027-01#10',200]]);
+  ans = await askSafe(page, 'Когда следующее пополнение копилки Подписки?');
+  expect(ans.dates.next).toBe(today);
+  expect(ans.amounts.nextAmt).toBe(200);
 
   await open(page, profile({ incomes: [] }));
   ans = await askSafe(page, 'Когда следующее пополнение копилки Подписки?');

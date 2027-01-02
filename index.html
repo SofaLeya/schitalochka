@@ -566,6 +566,8 @@ html.bigtext{zoom:1.14}
 #app-update-notice .update-magic-sweep::after{content:'✦';position:absolute;right:13%;top:50%;transform:translateY(-55%);color:white;font-size:9px;line-height:1;text-shadow:0 0 5px white}
 @keyframes update-magic-sweep{from{transform:translateX(-105%)}to{transform:translateX(330%)}}
 @keyframes update-monster-spin{to{transform:rotate(1turn)}}
+.tab-finance-loading{min-height:84px;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:12px;color:var(--muted)}
+@media (prefers-reduced-motion:no-preference){:root:not(.ux-motion-off) .tab-finance-loading .mico{animation:update-monster-spin 2s linear infinite}}
 @keyframes update-spark-orbit{to{transform:rotate(-1turn)}}
 @media (prefers-reduced-motion:no-preference){
   :root:not(.ux-motion-off) #app-update-notice .update-loader:not([hidden]){animation:update-monster-spin 1.65s linear infinite}
@@ -2192,7 +2194,7 @@ function load(){
   }catch(e){return markCorrupt(null)}
 }
 function saveLocal(){
-  cashGapRendered=null;
+  tabFinancialMemo=null;cashGapRendered=null;
   if(loadCorrupt)return false;
   try{
     var cur=localStorage.getItem(KEY);
@@ -2762,6 +2764,24 @@ function natOf(x,a){ // сумма записи в валюте счёта a
 // Derived values are reused only while assembling one synchronous view. Never
 // retain them between renders, across tabs, or for a different profile/date.
 var viewReads=null;
+// Reuse detached financial calculations on explicit tab navigation only.
+// The exact serialized state, rates and date must still match. Other renders
+// and any save attempt discard these results.
+var tabFinancialMemo=null;
+function tabFinancialKey(){
+  try{
+    if(loadCorrupt||typeof structuredClone!=='function'||localStorage.getItem(KEY)!==lastRaw)return null;
+    return JSON.stringify([T,iso(new Date()),S,RT]);
+  }catch(e){return null}
+}
+function memoViewFinancial(key,compute){
+  var m=tabFinancialMemo;
+  if(!m||!currentViewReads())return compute();
+  if(m.values.has(key))return structuredClone(m.values.get(key));
+  var result=compute();
+  if(tabFinancialMemo===m&&m.values.size<12)try{m.values.set(key,structuredClone(result))}catch(e){}
+  return result;
+}
 function currentViewReads(){return viewReads&&viewReads.s===S&&viewReads.entries===S.entries&&viewReads.day===T?viewReads:null}
 // A render can ask about hundreds of scheduled payments. Keep the same
 // matching predicate, but skip unrelated ledger entries. No state persists.
@@ -3078,6 +3098,13 @@ function emitOverrideOnlyRows(r,p,ym,seenOcc,out){
   });
 }
 function incomeRows(ym,definitions){
+  var reads=currentViewReads();
+  if(!reads||definitions||!reads.fastNav)return buildIncomeRows(ym,definitions);
+  if(!reads.incomeRows)reads.incomeRows=new Map();
+  if(!reads.incomeRows.has(ym))reads.incomeRows.set(ym,buildIncomeRows(ym));
+  return reads.incomeRows.get(ym).map(function(r){return Object.assign({},r)});
+}
+function buildIncomeRows(ym,definitions){
  var out=[],seenOcc=Object.create(null);
  (definitions||S.incomes||[]).forEach(function(r){
    if(r.sourceParent)return;
@@ -3876,7 +3903,7 @@ function findAcc(name){var re=new RegExp(TKEY[name]||norm(name));var aa=activeAc
 function ruleSkipped(day,ym){return S.skips.indexOf(day+'|'+ym)>=0}
 /* Rule payout for period ym: entry may sit on shifted date in the prior month; payYm preserves the nominal period. */
 function ruleEntryForPeriod(x,r,ym){if(!x||x.rule!==r.id)return false;if(x.payYm)return x.payYm===ym;if(x.date.slice(0,7)===ym)return true;return x.date===payDateIn(ym,r.day)}
-function rulePaidAmt(r,ym){return S.entries.reduce(function(s,x){return ruleEntryForPeriod(x,r,ym)?s+(+x.amt||0):s},0)}
+function rulePaidAmt(r,ym){return (r.id?viewLinkedEntries('rule'):S.entries).reduce(function(s,x){return ruleEntryForPeriod(x,r,ym)?s+(+x.amt||0):s},0)}
 /* Остаток правила за период: частичная раскладка одной выплаты не закрывает правило целиком. */
 /* A deliberate skip belongs to a rule, nominal month and payout occurrence.
    Keep the existing ruleZero store (including its legacy month-level keys). */
@@ -3923,7 +3950,7 @@ function carryOriginForRule(c,r,ym,keys){
 }
 function ruleCarryAmounts(r,ym,rows){
   var active=0,settled=0,seen=new Set(),paidSeen=new Set();
-  if(!(S.carry||[]).length&&!S.entries.some(function(e){return e.carryRestore}))return {active:0,settled:0};
+  if(!(S.carry||[]).length&&!viewLinkedEntries('carryRestore').some(function(e){return e.carryRestore}))return {active:0,settled:0};
   var keys=new Set((rows||payoutIncomes(r.day,ym,null)).map(payKey));keys.add(rulePayKey(r.day,ym));
   (S.carry||[]).forEach(function(c){
     if(!carryOriginForRule(c,r,ym,keys)||!(+c.amt>0)||c.id!=null&&seen.has(c.id))return;
@@ -3932,7 +3959,7 @@ function ruleCarryAmounts(r,ym,rows){
     // remains available for rebind but is not reserved as a live payment.
     if(!c.toPayKey||carryTargetDate(Object.assign({},c)))active+=+c.amt;
   });
-  S.entries.forEach(function(e){
+  viewLinkedEntries('carryRestore').forEach(function(e){
     if(e.type!=='t'||e.to!==r.acc||e.demo&&!S.demo||e.skip||e.hist||e.nobal||e.id!=null&&paidSeen.has(e.id)||!(+e.amt>0)||!carryOriginForRule(e.carryRestore,r,ym,keys))return;
     if(e.id!=null)paidSeen.add(e.id);
     settled+=+e.amt;
@@ -4035,7 +4062,7 @@ function forecastPendingManual(){
   var cache=null;
   return function(){return cache||(cache=pendingManualPayouts())};
 }
-function ruleDone(r,ym){return !!(S.ruleZero&&S.ruleZero[r.id+'|'+ym])||poRulePeriodSkipped(r,ym)||S.entries.some(function(x){return ruleEntryForPeriod(x,r,ym)})}
+function ruleDone(r,ym){return !!(S.ruleZero&&S.ruleZero[r.id+'|'+ym])||poRulePeriodSkipped(r,ym)||(r.id?viewLinkedEntries('rule'):S.entries).some(function(x){return ruleEntryForPeriod(x,r,ym)})}
 function planFromYM(){return (S.planFrom||T).slice(0,7)}
 /* Skip only if both the nominal payday and the shifted date are before planFrom (shift into prior month must not hide the period). */
 function payBeforePlan(ym,day,actual){if(!S.planFrom)return false;var nom=planned(ym,+day),act=actual||payDateIn(ym,+day);return nom<S.planFrom&&act<S.planFrom}
@@ -4398,7 +4425,8 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
   return out;
 }
 
-function pendingManualPayouts(){
+function pendingManualPayouts(){return memoViewFinancial('pending-manual',buildPendingManualPayouts)}
+function buildPendingManualPayouts(){
   var out=[],from=planFromYM(),end=T.slice(0,7),last=nextYM(end,1),floor=nextYM(end,-23),months=new Set();
   /* Bound inferred missed payments to the recent window, rather than the
      first 24 months of the profile. Include the next shifted nominal month. */
@@ -4485,7 +4513,8 @@ function pendingManualPayouts(){
   });
   return out;
 }
-function pendingPayouts(){
+function pendingPayouts(){return memoViewFinancial('pending-all',buildPendingPayouts)}
+function buildPendingPayouts(){
   var out=pendingManualPayouts();
   potUpcoming(T).rows.forEach(function(r){
     if(!r.actual||!r.items.length)return;
@@ -5295,7 +5324,8 @@ function recurEveryOptions(every){
   if(every>1&&!values.some(function(o){return o[0]===every}))values.push([every,'раз в '+every+' мес.']);
   return values.map(function(o){return '<option value="'+o[0]+'"'+((every||1)===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('');
 }
-function plannedItems(from,days){
+function plannedItems(from,days){return memoViewFinancial('events:'+from+':'+days,function(){return buildPlannedItems(from,days)})}
+function buildPlannedItems(from,days){
   var out=[],manual=[],pending=forecastPendingManual(),end=iso(addDays(parse(from),days)),ym0=from.slice(0,7);
   for(var k=0;k<=Math.ceil(days/28);k++){
     var ym=nextYM(ym0,k);
@@ -6267,7 +6297,7 @@ function cashGapTempActions(){return '<div class="cash-gap-actions"><button type
 function cashGapExplainButton(v){return '<button type="button" class="cash-gap-explain-link" aria-label="Как посчитано" data-a="cashGapExplain"'+(v?' data-v="'+v+'"':'')+'>Как посчитано ›</button>'}
 function cashGapCardHtml(){
   if(S.simple)return '';
-  var f=cashGapForecast(),w=f.walk;
+  var f=memoViewFinancial('gap',cashGapForecast),w=f.walk;
   if(PI_ON)cashGapRendered={state:S,day:T,rates:RT,forecast:f};
   if(f.scopeFx)return cashGapCardWrap(f,'<p class="fine">Прогноз на 60 дней пока нельзя посчитать: нет курса валюты. Остатки и план не меняю.</p>'+(f.temp?'<p class="cash-gap-limit">Лимит '+cashGapMoney(f.temp.v)+'/день до '+esc(dlabel(f.temp.until))+' включительно.</p>'+cashGapTempActions():'')+cashGapUncertainHtml(f.uncertain));
   var body='',later=cashGapLaterHtml(f,true);
@@ -8820,14 +8850,22 @@ function irrSummary(){var P=fcPace();if(P.kn<5)return {value:'…',note:'Мал�
 function tileStars(){return '<svg class="tile-stars" viewBox="0 0 104 28" preserveAspectRatio="none" aria-hidden="true" focusable="false"><g fill="currentColor" opacity=".65"><path d="M12 11Q12 19 20 19Q12 19 12 27Q12 19 4 19Q12 19 12 11ZM92 11Q92 19 100 19Q92 19 92 27Q92 19 84 19Q92 19 92 11ZM25 21Q25 25 29 25Q25 25 25 29Q25 25 21 25Q25 25 25 21ZM79 21Q79 25 83 25Q79 25 79 29Q79 25 75 25Q79 25 79 21ZM8 1Q8 4 11 4Q8 4 8 7Q8 4 5 4Q8 4 8 1ZM96 1Q96 4 99 4Q96 4 96 7Q96 4 93 4Q96 4 96 1Z"/></g><path d="M2 5V18Q2 26 12 26M102 5V18Q102 26 92 26" stroke="currentColor" fill="none" stroke-width=".8" opacity=".4"/></svg>'}
 function statTile(l,v,sub,bar,cls){var section=l==='На сегодня'?'today':'month';return '<button type="button" class="stat'+(cls?' '+cls:'')+'" data-a="walletDetail" data-v="h_can" data-k="'+section+'" aria-haspopup="dialog"><span class="lbl">'+l+'</span><b>'+walletAmount(v)+'</b>'+(bar||'')+(sub?'<span class="fine">'+sub+'</span>':'')+tileStars()+'</button>'}
 function fitWalletAmounts(){
-  document.querySelectorAll('.hero .stats>.stat>b').forEach(function(el){
-    el.style.fontSize='';
-    el.classList.remove('ux-wrap');
-    if(!el.clientWidth)return;
-    var size=parseFloat(getComputedStyle(el).fontSize);
-    while(el.scrollWidth>el.clientWidth&&size>14){size=Math.max(14,size-.5);el.style.fontSize=size+'px'}
-    if(el.scrollWidth>el.clientWidth)el.classList.add('ux-wrap');
-  });
+  var els=Array.from(document.querySelectorAll('.hero .stats>.stat>b'));
+  els.forEach(function(el){el.style.fontSize='';el.classList.remove('ux-wrap')});
+  // Equal-width grid columns do not depend on the neighbouring amount's
+  // font size. Keep the same half-pixel steps, but batch all reads and writes
+  // instead of forcing layout for every individual amount.
+  var work=els.filter(function(el){return !!el.clientWidth}).map(function(el){return {el:el,size:parseFloat(getComputedStyle(el).fontSize)}}),wrap=[];
+  while(work.length){
+    var shrink=[];
+    work.forEach(function(o){
+      if(o.el.scrollWidth<=o.el.clientWidth)return;
+      if(o.size>14){o.size=Math.max(14,o.size-.5);shrink.push(o)}else wrap.push(o.el);
+    });
+    shrink.forEach(function(o){o.el.style.fontSize=o.size+'px'});
+    work=shrink;
+  }
+  wrap.forEach(function(el){el.classList.add('ux-wrap')});
 }
 window.addEventListener('resize',fitWalletAmounts);
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitWalletAmounts);
@@ -10329,7 +10367,8 @@ function g2LegacyRestore(sources){
   if(!(max>0))return false;
   return g2ProgressLift({L:0,stars:max,from:null});
 }
-function g2(){
+function g2(){return memoViewFinancial('progress',buildG2)}
+function buildG2(){
   var lim=dayLimit(),PD=petDay(),ns={};(S.noSpend||[]).forEach(function(d){ns[d]=1});
   var by={},first=null;
   S.entries.forEach(function(x){if(!vis(x)||x.date>PD)return;(by[x.date]=by[x.date]||[]).push(x);if(!first||x.date<first)first=x.date});
@@ -12549,14 +12588,32 @@ function renderApp(html){
   nextMonster.remove();
   app.append(next);
 }
-function render(){cashGapRendered=null;try{document.documentElement.classList.toggle('firstrec',!S.demo&&!S.entries.some(function(x){return !x.demo}))}catch(e){}
+var tabNavEpoch=0;
+function renderTabDestination(touch){
+  var to=tab;if(!touch||S.simple||loadCorrupt||(to!=='home'&&to!=='plan')){render(to==='home'||to==='plan');return}
+  var m=tabFinancialMemo,candidate=m&&(to==='plan'?m.values.has('gap'):m.values.has('events:'+T+':'+sourceForecastDays())&&m.values.has('pending-all'));
+  if(candidate&&tabFinancialKey()===m.key){render(true);return}
+  // A cold touch transition gives the selected tab a real paint before doing
+  // expensive calculations. No stale figures/actions remain in the DOM.
+  var epoch=++tabNavEpoch;
+  cashGapRendered=null;
+  var title=to==='plan'?'План':'Кошелёк';
+  document.getElementById('app').innerHTML='<div class="top"><h1>'+title+'</h1></div><div class="card tab-finance-loading" role="status" aria-busy="true">'+MagI('prediction','sm')+'<span>Обновляю данные…</span></div>';
+  renderTabs();
+  requestAnimationFrame(function(){
+    requestAnimationFrame(function(){
+      if(epoch===tabNavEpoch&&tab===to)render(true);
+    });
+  });
+}
+function render(tabSwitch){tabNavEpoch++;if(tabSwitch!==true)tabFinancialMemo=null;cashGapRendered=null;try{document.documentElement.classList.toggle('firstrec',!S.demo&&!S.entries.some(function(x){return !x.demo}))}catch(e){}
   syncCats();
   try{document.documentElement.classList.add('cheer') /* оформление одинаковое в любом режиме */}catch(e){}
   applyPetTheme();motionApply();
   if(S.simple&&(tab==='plan'||tab==='game'))tab='home';
   if(tab==='game')tab='home';
   /* пока рисуется экран, данные не меняются: план считаем один раз, а не на каждую запись (иначе с годом истории главная тормозит) */
-  PI_ON=1;PI_C=null;var v;try{var penaltyStart=g2PenaltyStart();if(!loadCorrupt&&(cashGapExpireTemp()||rememberDayLimit()||penaltyStart))saveLocal();viewReads={s:S,entries:S.entries,day:T,bals:new Map(),links:new Map()};v=loadCorrupt?'<div class="card"><h2>Данные недоступны</h2><p class="fine">Сначала восстанови сохранение или подтверди сброс.</p></div>':(tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan())}finally{viewReads=null;PI_ON=0;PI_C=null}
+  PI_ON=1;PI_C=null;var v;try{var penaltyStart=g2PenaltyStart();if(!loadCorrupt&&(cashGapExpireTemp()||rememberDayLimit()||penaltyStart))saveLocal();var fastNav=tab==='home'||tab==='plan'&&itab==='near',memoKey=fastNav?tabFinancialKey():null;if(!memoKey)tabFinancialMemo=null;else if(!tabFinancialMemo||tabFinancialMemo.key!==memoKey)tabFinancialMemo={key:memoKey,values:new Map()};viewReads={s:S,entries:S.entries,day:T,bals:new Map(),links:new Map(),fastNav:fastNav};v=loadCorrupt?'<div class="card"><h2>Данные недоступны</h2><p class="fine">Сначала восстанови сохранение или подтверди сброс.</p></div>':(tab==='home'?viewHome():tab==='hist'?viewHist():tab==='an'?viewAn():viewPlan())}finally{viewReads=null;PI_ON=0;PI_C=null;if(tabFinancialMemo&&tabFinancialMemo.key!==tabFinancialKey())tabFinancialMemo=null}
   if(!loadCorrupt&&tab==='home')v='<div class="top"><h1>Кошелёк</h1>'+walletSyncHeader()+petBtn()+'<button class="ico q" data-a="help" aria-label="Как пользоваться">?</button><button class="ico" data-a="settings" aria-label="Настройки">'+IC.gear+'</button></div>'+(!ydOn()&&!DB&&S.onb&&!S.demo&&!ydHidden()&&realDays()>=3?'<div class="syncrow"><button type="button" class="syncbtn" data-a="ydIn" aria-label="Подключить Яндекс Диск"><b>☁ Подключить Диск</b></button><button type="button" class="fine" data-a="ydHide" style="margin-left:12px;text-decoration:underline">не нужно</button></div>':'')+v;
   if(loadCorrupt)v='<div class="top"><h1>считалОчка</h1></div>'+v;
   v=storageBanners()+v;
@@ -15362,7 +15419,7 @@ document.addEventListener('click',function(ev){
   else if(a==='vupsenHint'){vupsenChatAsk(v);return}
   else if(a==='vupsenOther'){var inp=document.getElementById('vc-q');if(inp){inp.value='Могу купить вещь за ';inp.focus();try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch(e){}}return}
   else if(a==='vupsenSend'){return}
-  else if(a==='tab'){if(v==='hist'&&hScope){hScope=hq=ha=hc=hfrom=hto=hacc=hsk='';hf='all';hd=null}if(!toastEl.querySelector('button'))hideToast();if(v==='plan'){itab='near';planCalendarMonth=null;planOverviewMonth=null;planTimelineMore=false}if(v!=='home'&&!NAV.tab){NAV.tab=true;navPush('tab')}else if(v==='home'&&NAV.tab){NAV.tab=false;navBack()}tab=v;window.scrollTo(0,0);render()}
+  else if(a==='tab'){if(v==='hist'&&hScope){hScope=hq=ha=hc=hfrom=hto=hacc=hsk='';hf='all';hd=null}if(!toastEl.querySelector('button'))hideToast();if(v==='plan'){itab='near';planCalendarMonth=null;planOverviewMonth=null;planTimelineMore=false}if(v!=='home'&&!NAV.tab){NAV.tab=true;navPush('tab')}else if(v==='home'&&NAV.tab){NAV.tab=false;navBack()}tab=v;window.scrollTo(0,0);renderTabDestination(ev.isTrusted&&(ev.pointerType==='touch'||ev.sourceCapabilities&&ev.sourceCapabilities.firesTouchEvents))}
   else if(a==='walletDetail')walletDetailOpen(v,k);
   else if(a==='walletPage')openWalletPage(v);
   else if(a==='walletBack')history.back();

@@ -22,7 +22,12 @@ async function device(browser,url,disk,id,offset=0) {
    ydListDevPacks=()=>mockDisk('files');ydDir=ydDaily=async()=>{};ydListDailies=async()=>[];
    ydUpload=(p,b)=>mockDisk('put',p===YD.file?'main':p,b);
    let actualPulls=0;const realSync=ydSync;ydSync=()=>{if(!YD.busy&&!YD.phrBusy&&ydOn())actualPulls++;return realSync()};
-   window.auditDevice={pulls:()=>actualPulls,holdRestore:async(fail)=>{
+   window.auditDevice={pulls:()=>actualPulls,queued:()=>!!YD.again,terminal:mode=>{if(mode==='corrupt')loadCorrupt=true;else if(mode==='expired')ydSet({prov:'gd',exp:0});else localStorage.removeItem(YD.key)},holdSync:async()=>{
+      clearTimeout(YD.phrT);clearTimeout(YD.t);let begin,release;
+      const started=new Promise(r=>begin=r),gate=new Promise(r=>release=r),original=ydMeta;
+      ydMeta=async()=>{ydMeta=original;begin();await gate;return original()};
+      window.releaseSync=()=>release();window.heldSync=ydSync();await started;
+    },holdRestore:async(fail)=>{
      clearTimeout(YD.phrT);ydSet({phrCloudRev:0});let start,release;
      const begin=new Promise(r=>start=r),gate=new Promise(r=>release=r),original=ydDownload;
      ydDownload=async()=>{start();await gate;if(fail)throw Error('synthetic restore failure');return original()};const restoration=planHistRestore();await begin;
@@ -121,6 +126,9 @@ for(const mode of ['fresh','same','shadow-mask','metadata-fail','racing-write'])
   // No prior authenticated checkpoint exists. Keep the normal first-pairing
   // confirmation when local-only history differs; never resolve it by overwriting silently.
   const retry=d.p.evaluate(()=>auditDevice.sync());
+  await d.p.getByRole('button',{name:'Оставить эти',exact:true}).waitFor();
+  // Startup triggers its own pull (600 ms) during the open first-pairing confirmation.
+  await expect.poll(()=>d.p.evaluate(()=>auditDevice.queued())).toBe(true);
   await d.p.getByRole('button',{name:'Оставить эти',exact:true}).click();
   status=await retry;
 
@@ -174,4 +182,35 @@ for(const mode of ['unchanged','restore-fail','sync-fail'])test('sync while rest
  }
  const x=await d.p.evaluate(()=>auditDevice.get());expect(x.st).toBe('ok');expect(x.raw.accounts[0].name).toBe('Переименованная карта');expect(x.free).toBe(1000);expect(x.net).toBe(200);
  expect(disk.main.accounts[1].archived).toBeFalsy();await d.ctx.close();
+});
+
+for(const fail of [false,true])test('manual pull while ordinary sync is busy, '+(fail?'network error and reload':'coalesces until follow-up completes'),async({browser,baseURL})=>{
+ const disk={rev:1,shadows:{}};const d=await device(browser,baseURL,disk,'A');
+ const base=(await d.p.evaluate(()=>auditDevice.get())).raw;disk.main=clone(base);
+ await d.p.evaluate(b=>auditDevice.connect(b,'A'),base);
+ expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+ await d.p.evaluate(()=>auditDevice.holdSync());
+ const before=await d.p.evaluate(()=>auditDevice.pulls());
+ await d.p.evaluate(()=>{window.syncReturned=false;window.donePull=Promise.all([auditDevice.sync(),auditDevice.sync(),auditDevice.sync()]).then(result=>{window.syncReturned=true;return result})});
+ expect(await d.p.evaluate(()=>window.syncReturned)).toBe(false);expect(await d.p.evaluate(()=>auditDevice.queued())).toBe(true);
+ disk.rev++;disk.main.entries.push({id:'moved',from:'a1',to:'bank',type:'t',amt:200,date:day,upd:111});
+ disk.offline=fail;
+ await d.p.evaluate(()=>releaseSync());
+ const result=await d.p.evaluate(()=>donePull);expect(result.map(r=>r.st)).toEqual(Array(3).fill(fail?'err':'ok'));
+ expect(await d.p.evaluate(()=>auditDevice.pulls())).toBe(before+1);
+ disk.offline=false;
+ await d.p.reload();expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+ const x=await d.p.evaluate(()=>auditDevice.get());expect(x.free).toBe(1000);expect(x.net).toBe(200);expect(x.raw.entries.filter(e=>e.id==='moved')).toHaveLength(1);
+ expect(disk.main.entries.filter(e=>e.id==='moved')).toHaveLength(1);await d.ctx.close();
+});
+
+for(const mode of ['disconnected','corrupt','expired'])test('manual pull terminates honestly while history lock is held: '+mode,async({browser,baseURL})=>{
+ const disk={rev:1,shadows:{}};const d=await device(browser,baseURL,disk,'A');
+ const base=(await d.p.evaluate(()=>auditDevice.get())).raw;base.entries=[{id:'moved',from:'a1',to:'bank',type:'t',amt:200,date:day,upd:111}];disk.main=clone(base);
+ await d.p.evaluate(b=>{auditDevice.seed(b);auditDevice.connect(b,'A')},base);
+ expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+ await d.p.evaluate(()=>auditDevice.holdRestore(false));
+ await d.p.evaluate(mode=>{auditDevice.terminal(mode);window.terminalResult=null;window.terminalPull=auditDevice.sync().then(r=>window.terminalResult=r.st)},mode);
+ try{await expect.poll(()=>d.p.evaluate(()=>window.terminalResult),{timeout:1000}).toBe(mode==='expired'?'exp':'off')}
+ finally{await d.p.evaluate(()=>resumeRestore());await d.ctx.close()}
 });

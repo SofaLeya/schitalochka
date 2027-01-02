@@ -190,6 +190,13 @@ test.describe('P1 corrupt storage', () => {
       });
       save();
     });
+    // Background one-time plan history migration is intentionally persisted. Compare
+    // stable raw bytes only after that migration, not while its timer is pending.
+    const rev = await run(page, () => PLAN_HIST_RESTORE_REV);
+    await expect.poll(() => page.evaluate(([k, rev]) => {
+      const saved = JSON.parse(localStorage.getItem(k));
+      return !!saved.planHistRestored && saved.planHistRestoreRev === rev;
+    }, [KEY, rev])).toBe(true);
     const before = await page.evaluate(k => localStorage.getItem(k), KEY);
     await page.evaluate(() => sessionStorage.setItem('ss-keep-ls', '1'));
     await page.reload();

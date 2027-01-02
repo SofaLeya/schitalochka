@@ -166,19 +166,36 @@ test('temp limit cancellation outranks stale shadows; explicit reapply / expiry 
   },base());expect(got).toEqual([0,37,600].flatMap(v=>Array.from({length:3},()=>[null,false,v+1,1,true,null])));
 });
 
-test('temp register validates new envelopes, preserves legacy and explicitly chosen backup',async({page})=>{
-  const got=await probe(page,seed=>{
-    const t={v:700,from:'2027-03-15',until:'2027-03-18',ordinary:1000};
+
+test('legacy 216 writers may change projections, not the register or unrelated operations',async({page})=>{
+  const got=await probe(page,async seed=>{
+    const t={v:700,from:'2027-03-15',until:'2027-03-18',ordinary:1000}, cl=x=>JSON.parse(JSON.stringify(x));
     const legacy={...seed,dayLimitTemp:t};
-    const left={...legacy,dayLimitTempRev:2},right={...left,dayLimitTemp:{...t,v:300,until:'2027-03-20'}};
-    const ab=merge3State(null,left,right),ba=merge3State(null,right,left);
-    const cancel={...seed,dayLimitTempRev:-2};
-    const none=merge3State(null,cancel,ab);S=JSON.parse(JSON.stringify(legacy));ydRestoreIntent(none,{});
-    const fromBackup=merge3State(null,S,none);
-    return [ydCloudProfileOk(legacy),ydCloudProfileOk(cancel),ydCloudProfileOk(left),
-      ydCloudProfileOk({...legacy,dayLimitTempRev:-2}),ydCloudProfileOk({...seed,dayLimitTempRev:2}),
-      ydCloudProfileOk({...legacy,dayLimitTempRev:2.5}),ydCloudProfileOk({...left,dayLimitTemp:{...t,v:-10}}),
-      m3eq(ab.dayLimitTemp,ba.dayLimitTemp),m3eq(ab.dayLimitTemp,left.dayLimitTemp)||m3eq(ab.dayLimitTemp,right.dayLimitTemp),
-      none.dayLimitTemp||null,fromBackup.dayLimitTemp.v,fromBackup.dayLimitTempRev];
-  },base());expect(got).toEqual([true,true,true,false,false,false,false,true,true,null,700,3]);
+    S=cl(legacy);setDayLimitTemp(t);const active=cl(S);
+    const oldCancel=cl(active);delete oldCancel.dayLimitTemp; // literal #216 cancellation
+    oldCancel.entries.push({id:'B',type:'e',cat:'other',amt:37,acc:'a1',date:'2027-03-15'});
+    setDayLimitTemp(null);const cancel=cl(S);
+    const oldSet=cl(cancel);oldSet.dayLimitTemp={...t,v:300};oldSet.entries=cl(oldCancel.entries); // #216 reapply
+    ydListDevPacks=async()=>[];
+    const a=await ydCloudUnion({data:oldCancel}),b=await ydCloudUnion({data:oldSet});
+    ydListDevPacks=async()=>[{path:'b'}];ydDownloadPath=async()=>({data:oldSet});
+    const union=await ydCloudUnion({data:active});
+    const reloaded=migrate(cl(oldSet));S=cl(legacy);ydRestoreIntent(cancel,{});const restored=merge3State(null,S,oldSet);
+    const big={...cancel,dayLimitTempOp:JSON.stringify(['9999999999999999',null])};S=big;setDayLimitTemp(t);
+    const huge=tempRev(S),bad={...oldSet,dayLimitTempOp:JSON.stringify(['abc',null])};
+    return [ydCloudProfileOk(legacy),ydCloudProfileOk(oldCancel),ydCloudProfileOk(oldSet),ydCloudProfileOk(bad),
+      ydCloudProfileOk({...oldCancel,entries:[{...oldCancel.entries[0],amt:-37}]}),
+      a.dayLimitTemp.v,a.entries.length,b.dayLimitTemp||null,b.entries.length,union.dayLimitTemp||null,union.entries.length,
+      reloaded.dayLimitTemp||null,restored.dayLimitTemp.v,tempRev(restored),huge];
+  },base());expect(got).toEqual([true,true,true,false,false,700,1,null,1,null,1,null,700,'3','10000000000000000']);
+});
+test('same-clock concurrent temp edits choose one intact value in both orders; same-clock cancellation wins',async({page})=>{
+ const got=await probe(page,seed=>{
+   const t={v:700,from:'2027-03-15',until:'2027-03-18',ordinary:1000};
+   S={...seed};setDayLimitTemp(t);const a={...S};
+   S={...seed};setDayLimitTemp({...t,v:300,until:'2027-03-20'});const b={...S};
+   S={...seed};setDayLimitTemp(null);const cancel={...S};
+   const ab=merge3State(null,a,b),ba=merge3State(null,b,a),dead=merge3State(null,cancel,ab);
+   return [m3eq(ab.dayLimitTemp,ba.dayLimitTemp),m3eq(ab.dayLimitTemp,a.dayLimitTemp)||m3eq(ab.dayLimitTemp,b.dayLimitTemp),dead.dayLimitTemp||null];
+ },base());expect(got).toEqual([true,true,null]);
 });

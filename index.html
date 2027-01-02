@@ -2347,13 +2347,7 @@ function validRestoreBackup(o){
   function list(v,check){if(!Array.isArray(v))return false;var seen=new Set();return v.every(function(x){
     if(!obj(x)||!id(x.id)||seen.has(String(x.id))||!check(x))return false;seen.add(String(x.id));return true})}
   if(!obj(o)||(o.v!=null&&o.v!==1)||!Array.isArray(o.recur)||!Array.isArray(o.incomes))return false;
-  // Unversioned legacy profiles retain their previous validation contract.
-  if(o.dayLimitTempRev!==undefined){
-    var n=o.dayLimitTempRev,t=o.dayLimitTemp;
-    if(!Number.isSafeInteger(n)||!n||Math.abs(n)===Number.MAX_SAFE_INTEGER)return false;
-    if(n<0?t!=null:!obj(t)||!number(t.v)||t.v<0||!date(t.until)||
-       t.from!=null&&(!date(t.from)||t.from>t.until))return false;
-  }
+  if(o.dayLimitTempOp!==undefined&&!tempOp(o))return false;
   if(Object.prototype.hasOwnProperty.call(o,'accounts')){
     if(!list(o.accounts,function(x){return number(x.start)&&['main','other','save','debt'].indexOf(x.type)>=0&&
       (x.adj===undefined||Array.isArray(x.adj)&&x.adj.every(function(a){return obj(a)&&(date(a.date)||Number.isFinite(a.ms))&&number(a.amt)}))})||
@@ -2663,6 +2657,7 @@ function repairTransferNative(e,o){
   if(unc){e.fxTransferUncertain=1; /* fa/ta не заполняем rough/1:1 */ }
 }
 function migrate(o){
+  var op=tempOp(o);if(op)tempProject(o,op);
   if(o.incomes===undefined)o.incomes=[];if(o.recur===undefined)o.recur=[];
   if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];
   o.accounts.forEach(function(a){if(!Array.isArray(a.adj))return;a.adj=a.adj.filter(function(x){if(!x.ms)return true;a.start=(+a.start||0)+(+x.amt||0);return false});if(!a.adj.length)delete a.adj});if(o.simple===undefined)o.simple=true;
@@ -5909,27 +5904,40 @@ function cashGapTempActive(date){
   var t=S&&S.dayLimitTemp,d=date||T;
   return !!(t&&/^\d{4}-\d{2}-\d{2}$/.test(t.until||'')&&Number.isFinite(+t.v)&&+t.v>=0&&(t.from||T)<=d&&d<=t.until);
 }
-// Only intentional local changes tick this field clock. Uploading an unrelated
-// entry never makes an old limit newer. Negative revisions are cancellations.
-function tempRev(s){
-  var n=s&&s.dayLimitTempRev;
-  return Number.isSafeInteger(n)&&n&&(n<0||s.dayLimitTemp)?n:0;
+// Atomic register: old clients can edit the projection but cannot accidentally
+// splice a new revision together with another value during their object merge.
+function tempOp(s){
+  if(!s||typeof s.dayLimitTempOp!=='string')return null;
+  try{
+    var a=JSON.parse(s.dayLimitTempOp),n=a[0],t=a[1];
+    if(!Array.isArray(a)||a.length!==2||typeof n!=='string'||!/^[1-9][0-9]*$/.test(n))return null;
+    if(t!==null&&(!t||Array.isArray(t)||typeof t!=='object'||!Number.isFinite(t.v)||t.v<0||
+       !tempOpDate(t.until)||t.from!=null&&(!tempOpDate(t.from)||t.from>t.until)))return null;
+    return a;
+  }catch(e){return null}
 }
+function tempOpDate(d){return typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&iso(parse(d))===d}
+function tempRev(s){var op=tempOp(s);return op?op[0]:''}
+function tempRevCompare(x,y){return x.length-y.length||(x===y?0:x<y?-1:1)}
 function setDayLimitTemp(value,prior){
-  var n=Math.max(Math.abs(tempRev(S)),Math.abs(tempRev(prior)))+1;
-  if(!Number.isSafeInteger(n))throw Error('temp revision exhausted');
-  S.dayLimitTempRev=value?n:-n;
+  var x=tempRev(S),y=tempRev(prior),s=tempRevCompare(x,y)>=0?x:y;
+  // Decimal clock has no Number.MAX_SAFE_INTEGER rollover. No clock or
+  // identity is sent to a service outside the user's profile.
+  var i=s.length-1;while(i>=0&&s[i]==='9')i--;
+  var n=(i<0?'1':s.slice(0,i)+(Number(s[i])+1))+'0'.repeat(s.length-i-1);
+  S.dayLimitTempOp=JSON.stringify([n,value||null]);
   if(value)S.dayLimitTemp=value;else delete S.dayLimitTemp;
 }
-// Total, order-independent join for this *one* register. Concurrent deletes
-// win a tie; concurrent explicit settings select a whole value, never a hybrid.
+function tempProject(s,op){
+  if(op[1]===null)delete s.dayLimitTemp;else s.dayLimitTemp=op[1];
+  return s;
+}
 function tempCompare(a,b){
-  var x=tempRev(a),y=tempRev(b);
-  if(Math.abs(x)!==Math.abs(y))return Math.abs(x)-Math.abs(y);
-  if(x!==y)return y-x;
-  if(x<=0)return 0;
-  function key(s){var t=s.dayLimitTemp;return JSON.stringify([t.v,t.from,t.until,t.ordinary,Object.keys(t).sort().map(function(k){return [k,t[k]]})])}
-  var ak=key(a),bk=key(b);return ak===bk?0:ak<bk?-1:1;
+  var x=tempOp(a),y=tempOp(b);
+  var order=tempRevCompare(x?x[0]:'',y?y[0]:'');if(order||!x)return order;
+  if((x[1]===null)!==(y[1]===null))return x[1]===null?1:-1;
+  // Concurrent explicit writes: one complete register wins deterministically.
+  var ak=a.dayLimitTempOp,bk=b.dayLimitTempOp;return ak===bk?0:ak<bk?-1:1;
 }
 function cashGapExpireTemp(){
   if(!(S&&S.dayLimitTemp&&S.dayLimitTemp.until))return false;
@@ -17324,9 +17332,9 @@ function ydErr(e){if(e&&e.code==='pay-conflict')return 'на устройств�
   return 'нет связи с '+(gdOn()?'Google':'Яндексом')+(e&&e.message?' ('+e.message+')':'')}
 function ydRemoteProfile(pack){
   if(!pack||typeof pack!=='object')return null;
-  if(pack.data&&typeof pack.data==='object'&&!Array.isArray(pack.data))return pack.data;
-  if(Array.isArray(pack.entries))return pack;
-  return null}
+  var d=pack.data&&typeof pack.data==='object'&&!Array.isArray(pack.data)?pack.data:Array.isArray(pack.entries)?pack:null;
+  // Applies also to single main/no-shadow adoption and cached-base seeds.
+  var op=tempOp(d);return op?tempProject(Object.assign({},d),op):d}
 function ydInternalEmptySeed(d){return !!(d&&Array.isArray(d.entries)&&!d.entries.length&&Array.isArray(d.accounts)&&!d.accounts.length)}
 function ydCloudProfileOk(d){
   /* Строгое ядро для main и теней. Legacy может не иметь recur/incomes; остальные поля проверяются как restore.
@@ -17794,10 +17802,8 @@ function merge3State(b,l,r){
   // A base is an observed ancestor, not a third vote. Its revision protects
   // an already observed cancellation when both peers still carry legacy data.
   var winner=[b,l,r].reduce(function(best,s){return tempCompare(s,best)>0?s:best},null);
-  if(tempRev(winner)){
-    merged=Object.assign({},merged,{dayLimitTempRev:tempRev(winner)});
-    if(tempRev(winner)<0)delete merged.dayLimitTemp;else merged.dayLimitTemp=winner.dayLimitTemp;
-  }
+  var op=tempOp(winner);
+  if(op)merged=tempProject(Object.assign({},merged,{dayLimitTempOp:winner.dayLimitTempOp}),op);
   var yearDismissals=yearForestClosedYears(b,l,r);
   if(yearDismissals.length)merged=Object.assign({},merged,{yrForestClosedYears:yearDismissals});
   if(!(b&&b.markSkipRev||l&&l.markSkipRev||r&&r.markSkipRev))return merged;

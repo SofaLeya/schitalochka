@@ -3707,11 +3707,14 @@ function poFromBlocked(need){
 window.poFromChanged=function(v){if(sh)sh.from=v||null};
 // Both the forecast and the posting sheet split surplus with the same weights and rounding.
 function payoutExtraShares(bases,extra){
-  var total=bases.reduce(function(a,b){return a+b},0)||1,used=0;
-  return bases.map(function(b,i){
-    var add=i===bases.length-1?extra-used:Math.round(extra*b/total);
-    used+=add;return add;
-  });
+  var cents=potCents(extra),weights=bases.map(potCents),total=weights.reduce(function(a,b){return a+b},0);
+  if(!total)return weights.map(function(w,i){return i===weights.length-1?cents/100:0});
+  // Keep the established whole-ruble split when the final row can absorb the residue.
+  if(cents%100===0&&weights.every(function(w){return w%100===0})){
+    var left=cents/100,legacy=weights.map(function(w,i){var v=i===weights.length-1?left:Math.round((cents/100)*w/total);left-=v;return v});
+    if(legacy.every(function(v,i){return v>=0&&(v===0||weights[i]>0)}))return legacy;
+  }
+  return allocShares(cents,weights).map(function(c){return c/100});
 }
 function payoutExtraAccount(dest){
   return accById(dest)||activeAccounts().find(function(a){return a.type==='save'||a.type==='debt'});
@@ -3719,7 +3722,7 @@ function payoutExtraAccount(dest){
 function applySurplusToRules(rules,want,pref){
   var list=(rules||[]).map(function(r){return Object.assign({},r,{baseAmt:r.baseAmt!=null?+r.baseAmt:+r.amt||0,amt:+r.amt||0})});
   var baseSum=list.reduce(function(a,r){return a+(+r.baseAmt||0)},0);
-  var extra=Math.max(0,Math.round((+want||0)-baseSum));
+  var extra=potCents((+want||0)-baseSum)/100;
   /* all — весь излишек; иначе только surplusPolicy=rules. Явный выбор «на жизнь» в окне ставит surplusPolicy=life (см. poDistMode). */
   var use=pref&&(pref.mode==='all'||pref.surplusPolicy==='rules');
   if(!use||extra<=0||!list.length)return list;
@@ -3727,7 +3730,7 @@ function applySurplusToRules(rules,want,pref){
   /* mode=all + allRest=копилка: излишек не размазывать по правилам (уйдёт в rest-строку) */
   if(dest==='rules'||(pref.mode!=='all'&&pref.surplusPolicy==='rules')){
     var shares=payoutExtraShares(list.map(function(r){return +r.baseAmt||0}),extra);
-    list.forEach(function(r,i){r.amt=(+r.baseAmt||0)+shares[i]});
+    list.forEach(function(r,i){r.amt=potCents((+r.baseAmt||0)+shares[i])/100});
   }
   return list;
 }
@@ -4864,13 +4867,13 @@ window.poReplanAllSave=function(){
   /* Уже разданный излишек: сверх базы в выполненных правилах + отмеченный rest */
   var doneExtra=ruleIns.filter(function(e){return e.dataset.done}).reduce(function(a,e){return a+Math.max(0,(+String(e.value).replace(',','.')||0)-(+e.dataset.base||0))},0);
   doneExtra+=restIns.filter(function(e){return e.dataset.done}).reduce(function(a,e){return a+(+String(e.value).replace(',','.')||0)},0);
-  var extra=Math.max(0,Math.round(inc-carrySum-baseSum-doneExtra-poSkipReserve())),dest=(sh.pref&&sh.pref.allRest)||payAllSaveRest(sh.day);
+  var extra=potCents(inc-carrySum-baseSum-doneExtra-poSkipReserve())/100,dest=(sh.pref&&sh.pref.allRest)||payAllSaveRest(sh.day);
   if(ruleIns.some(function(e){return poSkipped(e)&&e.dataset.poSkipOther==='1'&&e.dataset.acc===dest}))dest='rules';
   if(dest==='rules'&&ruleIns.length){
     restIns.filter(function(e){return !e.dataset.done}).forEach(function(e){e.value=0;e.dataset.plan=0;var s=e.parentNode&&e.parentNode.querySelector('.s');if(s)s.textContent='остаток сверх правил'});
     var open=ruleIns.filter(function(e){return !e.dataset.done&&!poSkipped(e)});
     var shares=payoutExtraShares(open.map(function(e){return +e.dataset.base||0}),extra);
-    open.forEach(function(e,i){var b=+e.dataset.base||0;var add=shares[i];var v=b+add;e.value=v;e.dataset.plan=v;var s=e.parentNode&&e.parentNode.querySelector('.s');if(s)s.textContent=add?'по плану '+money(b)+' + остаток':'по плану '+money(b)});
+    open.forEach(function(e,i){var b=+e.dataset.base||0;var add=shares[i];var v=potCents(b+add)/100;e.value=v;e.dataset.plan=v;var s=e.parentNode&&e.parentNode.querySelector('.s');if(s)s.textContent=add?'по плану '+money(b)+' + остаток':'по плану '+money(b)});
     ruleIns.filter(function(e){return e.dataset.done}).forEach(function(e){var b=+e.dataset.base||0,v=+String(e.value).replace(',','.')||0;e.dataset.plan=Math.max(b,v)});
   }else{
     ruleIns.forEach(function(e){if(poSkipped(e))return;var b=+e.dataset.base||0;if(!e.dataset.done){e.value=b;e.dataset.plan=b}else e.dataset.plan=b;var s=e.parentNode&&e.parentNode.querySelector('.s');if(s)s.textContent='по плану '+money(b)});
@@ -5023,7 +5026,7 @@ window.poTick=function(ck){
     if(poTickCommit(ck)===false){ck.checked=false;payoutSheet(sh.day,sh.ym,!!sh.edit,sh.gateOcc||null,poSkipDraft())}
   });
 };
-window.poFill=function(m){var dn=[].slice.call(document.querySelectorAll('.po_in[data-done]')),ins=[].slice.call(document.querySelectorAll('.po_in:not([data-done]):not([data-po-skip="1"]):not([data-po-rest-hold])')),inc=Math.max(0,(+String((document.getElementById('po_inc')||{}).value||'').replace(',','.')||0)-dn.reduce(function(a,e){return a+(+e.value||0)},0)-poSkipReserve()),baseOf=poBase,tot=ins.reduce(function(a,e){return a+baseOf(e)},0),r10=function(v){return Math.floor(v/10)*10};
+window.poFill=function(m){var dn=[].slice.call(document.querySelectorAll('.po_in[data-done]')),ins=[].slice.call(document.querySelectorAll('.po_in:not([data-done]):not([data-po-skip="1"]):not([data-po-rest-hold])')),inc=Math.max(0,(+String((document.getElementById('po_inc')||{}).value||'').replace(',','.')||0)-dn.reduce(function(a,e){return a+(+e.value||0)},0)-poSkipReserve()),baseOf=poBase,tot=ins.reduce(function(a,e){return a+baseOf(e)},0);
   /* «По плану» = базовые обязательства; излишек — только если режим all (poReplanAllSave) */
   if(m==='plan'){
     ins.forEach(function(e){
@@ -5036,10 +5039,18 @@ window.poFill=function(m){var dn=[].slice.call(document.querySelectorAll('.po_in
     return poUpd();
   }
   else if(m==='zero')ins.forEach(function(e){e.value=0});
-  else if(m==='fit'){var k=tot>0?Math.min(1,inc/tot):0,sm=0;ins.forEach(function(e){var v=r10(baseOf(e)*k);e.value=v;sm+=v});
-    /* остаток от округления (копейки до 10 ₽) не оставляем «на жизнь» - докладываем, начиная с самых больших копилок */
-    var rest=Math.round(Math.min(inc,tot)-sm);ins.slice().sort(function(a,b){return baseOf(b)-baseOf(a)}).forEach(function(e){if(rest<=0)return;var room=baseOf(e)-(+e.value||0),add=Math.min(room,rest);if(add>0){e.value=Math.round((+e.value||0)+add);rest-=add}})}
-  else{var left=inc;ins.forEach(function(e){var v=Math.min(baseOf(e),Math.max(0,left));e.value=Math.round(v);left-=v})}
+  else if(m==='fit'){
+    var weights=ins.map(function(e){return potCents(baseOf(e))}),total=Math.min(potCents(inc),potCents(tot)),shares;
+    if(total%100===0&&weights.every(function(w){return w%100===0})){
+      // Preserve whole-ruble suggestions in tens; keep the remainder in minor units.
+      var k=tot>0?Math.min(1,inc/tot):0;
+      shares=weights.map(function(w){return Math.floor(w*k/1000)*1000});
+      var left=total-shares.reduce(function(n,v){return n+v},0);
+      weights.map(function(w,i){return {w:w,i:i}}).sort(function(a,b){return b.w-a.w||a.i-b.i}).forEach(function(r){var add=Math.min(left,r.w-shares[r.i]);shares[r.i]+=add;left-=add});
+    }else shares=allocShares(total,weights);
+    ins.forEach(function(e,i){e.value=shares[i]/100})
+  }
+  else{var left=potCents(inc);ins.forEach(function(e){var v=Math.min(potCents(baseOf(e)),left);e.value=v/100;left-=v})}
   window.poUpd()}
 /* ---------- правила с условием: «начать, когда набрана цель X / закрыт долг Y», «остановить на цели» ----------
    r.after - id копилки (с целью) или долга: правило ждёт, пока там не наберётся цель / долг не закроется.
@@ -11189,7 +11200,7 @@ function potPayoutOverview(forecast){
 }
 function planPotPayoutLine(id,name,amt,kind){
   var a=accById(id);
-  return '<div class="row"><div class="grow"><div class="t">'+esc(a?a.name:name||'Копилка')+'</div><div class="s">'+kind+'</div></div><strong>'+money(amt)+'</strong></div>';
+  return '<div class="row"><div class="grow"><div class="t">'+esc(a?a.name:name||'Копилка')+'</div><div class="s">'+kind+'</div></div><strong>'+cashGapDetailMoney(amt)+'</strong></div>';
 }
 function potPayoutDetail(key,date){
   var r=potUpcoming(date||null,null,null,true).rows.find(function(o){return o.key===key});
@@ -12383,9 +12394,9 @@ function planPayoutItemLines(r){
     if(extra>0){
       var dest=r.pref.allRest||'rules',eligible=rules.concat(smart);
       if(dest==='rules'&&eligible.length){
-        // Keep the payout sheet's whole-ruble split, but include any fractional remainder in the forecast.
-        var shares=payoutExtraShares(eligible.map(function(i){return i.cents}),Math.floor(extra/100));
-        eligible.forEach(function(i,n){var add=shares[n]*100+(n===eligible.length-1?extra%100:0);if(add){i.cents+=add;i.kind+=' + остаток'}});
+        // Preview and posting use the same allocation down to the last cent.
+        var shares=payoutExtraShares(eligible.map(function(i){return i.cents/100}),extra/100);
+        eligible.forEach(function(i,n){var add=potCents(shares[n]);if(add){i.cents+=add;i.kind+=' + остаток'}});
       }else{
         var acc=payoutExtraAccount(dest);
         lines.push({acc:acc&&acc.id,name:'Без копилки',cents:extra,kind:acc?'Остаток сверх правил':'Остаток не распределён'});

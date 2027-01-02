@@ -12,7 +12,7 @@ async function boot(page,o){
  await page.route(/\/index\.html(?:\?.*)?$/,async route=>{
  const res=await route.fetch(),html=await res.text(),m='})();\n/* Новая версия на сайте:';expect(html).toContain(m);
  await route.fulfill({response:res,body:html.replace(m,`window.auditAlloc={
- pct:()=>pctOffer('e'), wiz:()=>wizOpen('j'), edit:()=>irrWiz(1),
+ popup:()=>payoutSheet(15,'2026-12',false,'i@2026-12#15'),surplus:(w,x)=>payoutExtraShares(w,x),preview:x=>planPayoutItemLines({manualItems:[{acc:'j',amt:10},{acc:'z',amt:10}],items:[],actual:false,gross:potCents(x),pref:{mode:'all',allRest:'rules'}}).map(html=>{let d=document.createElement('div');d.innerHTML=html;return d.querySelector('strong').textContent}),pct:()=>pctOffer('e'), wiz:()=>wizOpen('j'), edit:()=>irrWiz(1),
  caps:()=>({on:S.rules.map(ruleOn),cap:S.rules.map(ruleCap),stage:phaseIndex(S.planPhase,accBal)}),
  state:()=>({rows:S.entries,balances:S.accounts.map(accBalN1),rules:S.rules,pct:S.pct}),
  eta:()=>ruleEta(accById('j')),rate:v=>{S.mrate.EUR=v;save();render()}, retarget:()=>{S.entries[0].to='z';save();render()},skip:()=>{S.skips.push('25|2026-12');save();render()},
@@ -101,4 +101,27 @@ test('проценты со счёта в евро не тратят лишни�
 test('смена курса пересчитывает ETA валютной цели после повторного перехода',async({page})=>{
  await boot(page,{accounts:[card,{...jar,cur:'EUR',goal:10},next],mrate:{EUR:100},rules:[{...rule,amt:500}]});
  const eta=()=>page.evaluate(()=>auditAlloc.eta());expect(await eta()).toBe('2027-01');await page.click('[data-a=tab][data-v=plan]');await page.evaluate(()=>auditAlloc.rate(200));expect(await eta()).toBe('2027-03');await page.reload();expect(await eta()).toBe('2027-03');
+});
+
+for(const mode of ['fit','order'])test('частичная выплата 0,51 не должна списывать ни копейкой больше '+mode,async({page})=>{
+ await boot(page,{accounts:[{...card,start:5},jar,next],incomes:[{...inc,day:15}],rules:[{...rule,amt:10,day:15},{...rule,amt:10,day:15,id:'b',acc:'z'}],entries:[{...earned(0.51),iid:'i',payYm:ym,cat:'salary'}]});
+ await page.evaluate(()=>auditAlloc.popup());await page.evaluate(m=>poFill(m),mode);
+ const rows=await page.locator('.po_in:not([data-done])').evaluateAll(input=>input.map(x=>Math.round(Number(x.value)*100)));
+ expect(rows.reduce((a,b)=>a+b,0)).toEqual(51);
+ expect(rows).toEqual(mode==='fit'?[26,25]:[51,0]);
+ await page.locator('#ov [data-a=poDo]').click();await page.reload();const d=await read(page);expect(Math.round(d.balances[0]*100)).toBe(500);expect(d.rows.filter(e=>e.type==='t').reduce((n,e)=>n+Math.round(e.amt*100),0)).toBe(51);
+});
+
+for(const incVal of [20.49,20.51])test('allSave surplus '+incVal,async({page})=>{
+ await boot(page,{accounts:[{...card,start:5},jar,next],incomes:[{...inc,day:15}],rules:[{...rule,amt:10,day:15},{...rule,amt:10,day:15,id:'b',acc:'z'}],entries:[{...earned(incVal),iid:'i',payYm:ym,cat:'salary'}]});
+ await page.evaluate(()=>auditAlloc.popup());await page.locator('#po_mode_all').click();
+ const rows=await page.locator('.po_in:not([data-done])').evaluateAll(input=>input.map(x=>Math.round(Number(x.value)*100)));expect(rows.reduce((a,b)=>a+b,0)).toEqual(Math.round(incVal*100));
+ const expected=incVal===20.49?[1025,1024]:[1026,1025];expect(rows).toEqual(expected);
+ const preview=await page.evaluate(x=>auditAlloc.preview(x),incVal);expect(preview.map(v=>Number(v.replace(/[^0-9,]/g,'').replace(',','.')))).toEqual(expected.map(v=>v/100));
+ await page.locator('#ov [data-a=poDo]').click();await page.reload();const d=await read(page);expect(Math.round(d.balances[0]*100)).toBe(500);expect(d.rows.filter(e=>e.type==='t').map(e=>Math.round(e.amt*100))).toEqual(expected);
+});
+
+test('целорублёвый fallback не создаёт отрицательную долю излишка и сохраняет старое округление когда оно сходится',async({page})=>{
+ await boot(page,{});expect(await page.evaluate(()=>auditAlloc.surplus([1,1,1],1))).toEqual([0,0,1]);
+ const x=await page.evaluate(()=>auditAlloc.surplus([1000,1000,1000,1],1001));expect(x.every(v=>v>=0)).toBe(true);expect(x.reduce((n,v)=>n+Math.round(v*100),0)).toBe(100100);
 });

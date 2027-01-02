@@ -18069,8 +18069,12 @@ async function ydSync(){
   finally{
     // Only the last actual pass settles the coalesced manual request. An internal
     // call which merely queues work must not block (e.g. plan history owns the lock).
-    if(YD.resolveManualPull&&!YD.busy&&!YD.phrBusy&&!YD.retryTimer){
-      var resolve=YD.resolveManualPull;YD.resolveManualPull=null;YD.manualPull=null;resolve();
+    if(YD.resolveManualPull){
+      var terminal=loadCorrupt||!ydOn()?'off':gdExpired()?'exp':'';
+      if(terminal){YD.st=terminal;YD.msg='';ydBadge()}
+      if(terminal||!YD.busy&&!YD.phrBusy&&!YD.retryTimer){
+        var resolve=YD.resolveManualPull;YD.resolveManualPull=null;YD.manualPull=null;resolve();
+      }
     }
   }
 }

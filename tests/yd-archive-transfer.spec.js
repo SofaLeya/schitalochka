@@ -22,7 +22,7 @@ async function device(browser,url,disk,id,offset=0) {
    ydListDevPacks=()=>mockDisk('files');ydDir=ydDaily=async()=>{};ydListDailies=async()=>[];
    ydUpload=(p,b)=>mockDisk('put',p===YD.file?'main':p,b);
    let actualPulls=0;const realSync=ydSync;ydSync=()=>{if(!YD.busy&&!YD.phrBusy&&ydOn())actualPulls++;return realSync()};
-   window.auditDevice={pulls:()=>actualPulls,queued:()=>!!YD.again,holdSync:async()=>{
+   window.auditDevice={pulls:()=>actualPulls,queued:()=>!!YD.again,terminal:mode=>{if(mode==='corrupt')loadCorrupt=true;else if(mode==='expired')ydSet({prov:'gd',exp:0});else localStorage.removeItem(YD.key)},holdSync:async()=>{
       clearTimeout(YD.phrT);clearTimeout(YD.t);let begin,release;
       const started=new Promise(r=>begin=r),gate=new Promise(r=>release=r),original=ydMeta;
       ydMeta=async()=>{ydMeta=original;begin();await gate;return original()};
@@ -202,4 +202,15 @@ for(const fail of [false,true])test('manual pull while ordinary sync is busy, '+
  await d.p.reload();expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
  const x=await d.p.evaluate(()=>auditDevice.get());expect(x.free).toBe(1000);expect(x.net).toBe(200);expect(x.raw.entries.filter(e=>e.id==='moved')).toHaveLength(1);
  expect(disk.main.entries.filter(e=>e.id==='moved')).toHaveLength(1);await d.ctx.close();
+});
+
+for(const mode of ['disconnected','corrupt','expired'])test('manual pull terminates honestly while history lock is held: '+mode,async({browser,baseURL})=>{
+ const disk={rev:1,shadows:{}};const d=await device(browser,baseURL,disk,'A');
+ const base=(await d.p.evaluate(()=>auditDevice.get())).raw;base.entries=[{id:'moved',from:'a1',to:'bank',type:'t',amt:200,date:day,upd:111}];disk.main=clone(base);
+ await d.p.evaluate(b=>{auditDevice.seed(b);auditDevice.connect(b,'A')},base);
+ expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+ await d.p.evaluate(()=>auditDevice.holdRestore(false));
+ await d.p.evaluate(mode=>{auditDevice.terminal(mode);window.terminalResult=null;window.terminalPull=auditDevice.sync().then(r=>window.terminalResult=r.st)},mode);
+ try{await expect.poll(()=>d.p.evaluate(()=>window.terminalResult),{timeout:1000}).toBe(mode==='expired'?'exp':'off')}
+ finally{await d.p.evaluate(()=>resumeRestore());await d.ctx.close()}
 });

@@ -17451,7 +17451,7 @@ async function planHistRestore(){
     YD.phrBusy=false;
     if(YD.phrNeedSync){YD.phrNeedSync=false;ydChanged()}
     // A user-requested pull must run even when restoration made no changes.
-    var resume=YD.pullAfterRestore;if(resume){YD.pullAfterRestore=null;YD.pendingRestorePull=null;clearTimeout(YD.t);ydSync().then(resume,resume)}
+    var resume=YD.pullAfterRestore;if(resume){YD.pullAfterRestore=null;YD.pendingRestorePull=null;YD.again=false;clearTimeout(YD.t);ydSync().then(resume,resume)}
   }
 }
 /* Склейка трёх версий: b - общая (что было в Диске при прошлой синхронизации), l - это устройство, r - Диск сейчас.
@@ -18006,10 +18006,10 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
 async function ydSync(){
   if(loadCorrupt||!ydOn())return;
   if(YD.phrBusy){
-    // Coalesce callers and wait for an actual pull. Returning here with the last
-    // successful badge let an explicit sync acknowledge yesterday's state.
+    // Keep the low-level operation nonblocking for callers already holding the
+    // restoration lock. Manual sync callers can await the separate queued pull.
     if(!YD.pendingRestorePull)YD.pendingRestorePull=new Promise(function(done){YD.pullAfterRestore=done});
-    YD.st='wait';ydBadge();return YD.pendingRestorePull;
+    YD.again=true;YD.st='wait';ydBadge();return;
   }
   if(YD.busy){YD.again=true;return}
   if(gdExpired()){YD.st='exp';ydBadge();return}
@@ -18098,11 +18098,12 @@ async function ydSync(){
   YD.busy=false;ydBadge();
   if(YD.again){YD.again=false;setTimeout(ydSync,300)}
 }
+function ydRequestSync(){var run=ydSync();return YD.pendingRestorePull||run}
 function ydTap(){ // одна кнопка в шапке: забрать новое из Диска и отправить своё
   if(loadCorrupt){toast('Сначала восстанови данные',true);return}
   if(!ydOn())return;if(gdExpired()){gdLogin(true);return}if(YD.busy){toast('Уже синхронизирую…');return}
   toast('Синхронизирую…');
-  Promise.resolve(ydSync()).then(function(){if(YD.st==='ok'&&!ydDirty())toast('Готово, всё синхронизировано с Диском');else if(YD.st==='err')toast('Не получилось: '+(YD.msg||ydErr()),true);else if(ydDirty())toast('Ещё синхронизирую…')})}
+  Promise.resolve(ydRequestSync()).then(function(){if(YD.st==='ok'&&!ydDirty())toast('Готово, всё синхронизировано с Диском');else if(YD.st==='err')toast('Не получилось: '+(YD.msg||ydErr()),true);else if(ydDirty())toast('Ещё синхронизирую…')})}
 function ydChanged(){if(loadCorrupt||!ydOn())return;if(YD.phrBusy){YD.phrNeedSync=true;return}var m=ydGet();if(!ydSet({chg:Math.max(Date.now(),(m.chg||0)+1,(m.sent||0)+1)})){
     YD.lostChange=uid();try{localStorage.setItem('yd-change-pending',YD.lostChange)}catch(e){}
   }clearTimeout(YD.t);YD.t=setTimeout(ydSync,1000)}

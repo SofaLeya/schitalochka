@@ -30,7 +30,7 @@ async function device(browser,url,disk,id,offset=0) {
     },seed:(s)=>{S=migrate(s);syncIdxReset();saveLocal();render()},meta:()=>({meta:ydGet(),base:ydBase(),dirty:ydDirty()}),
     failMeta:()=>{ydSet({sent:10,chg:13});const old=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===YD.key&&JSON.parse(v).mod==='2')throw Error('quota');return old.call(this,k,v)};window.undoFail=()=>Storage.prototype.setItem=old},
     setUnrelated:()=>{S.accounts[0].name='Переименованная карта';save()},connect:(base,id,mod='1')=>{if(base)ydBaseSet(base);ydSet({tok:'test',dev:id,mod,sent:0,chg:0,bk:T})},
-    sync:async()=>{clearTimeout(YD.t);await ydSync();return {st:YD.st,msg:YD.msg}},
+    sync:async()=>{clearTimeout(YD.t);await ydRequestSync();return {st:YD.st,msg:YD.msg}},
     get:()=>({raw:JSON.parse(lastRaw),free:balance(),st:YD.st,notice:ydPanel(),net:accById('bank')?accBalN(accById('bank')):0}),
     merge:(b,l,r)=>merge3State(b,l,r)};\n`;
   await r.fulfill({response:res,body:h.replace(marker,js+marker)});

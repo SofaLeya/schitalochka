@@ -1,0 +1,91 @@
+const {test,expect}=require('@playwright/test');
+const clone=x=>JSON.parse(JSON.stringify(x));
+const day='2027-01-02';
+const fixture={v:1,cur:'RUB',simple:true,onb:1,setup:1,demo:false,entries:[],accounts:[
+ {id:'a1',type:'main',start:1000,name:'Основная карта'},{id:'bank',type:'other',live:true,start:0,name:'Вторая карта'}
+],recur:[],incomes:[],rules:[]};
+// Three independent devices. Only the Disk transport is replaced, with shared main and per-device shadows.
+async function device(browser,url,disk,id) {
+ const ctx=await browser.newContext({baseURL:url,serviceWorkers:'block'}),p=await ctx.newPage();
+ await p.clock.setFixedTime(new Date(day+'T12:00:00Z'));
+ await p.exposeFunction('mockDisk',(op,path,body)=>{
+  if(op==='meta')return {modified:String(disk.rev)};
+  if(op==='files')return Object.keys(disk.shadows).map(path=>({path}));
+  if(op==='get')return {data:clone(path==='main'?disk.main:disk.shadows[path])};
+  if(op==='put'){const data=JSON.parse(body).data;if(path==='main'){disk.main=data;disk.rev++}else disk.shadows[path]=data;}
+ });
+ await p.route(u=>!['localhost','127.0.0.1'].includes(u.hostname),r=>r.abort());
+ await p.route(/\/index\.html(?:\?.*)?$/,async r=>{
+  const res=await r.fetch(),h=await res.text(),marker='})();\n/* Новая версия на сайте:';
+  if(!h.includes(marker))throw Error('missing marker');
+  const js=`ydMeta=()=>mockDisk('meta');ydDownload=()=>mockDisk('get','main');ydDownloadPath=p=>mockDisk('get',p);
+   ydListDevPacks=()=>mockDisk('files');ydDir=ydDaily=async()=>{};
+   ydUpload=(p,b)=>mockDisk('put',p===YD.file?'main':p,b);
+   window.auditDevice={setUnrelated:()=>{S.accounts[0].name='Переименованная карта';save()},connect:(base,id)=>{ydBaseSet(base);ydSet({tok:'test',dev:id,mod:'1',sent:0,chg:0,bk:T})},
+    sync:async()=>{clearTimeout(YD.t);await ydSync();return {st:YD.st,msg:YD.msg}},
+    get:()=>({raw:JSON.parse(lastRaw),free:balance(),st:YD.st,notice:ydPanel(),net:accBalN(accById('bank'))}),
+    merge:(b,l,r)=>merge3State(b,l,r)};\n`;
+  await r.fulfill({response:res,body:h.replace(marker,js+marker)});
+ });
+ await p.goto('/index.html');
+ await p.evaluate(s=>localStorage.setItem('podkopka-v1',JSON.stringify(s)),fixture);
+ await p.reload();
+ return {p,ctx};
+}
+for(const first of ['archive','transfer'])test('archive vs transfer, '+first+' syncs first',async({browser,baseURL})=>{
+ const disk={};const a=await device(browser,baseURL,disk,'A'),b=await device(browser,baseURL,disk,'B');
+ const base=(await a.p.evaluate(()=>auditDevice.get())).raw;
+ Object.assign(disk,{rev:1,main:clone(base),shadows:{}});
+ await a.p.locator('[data-a=walletCards]').click();
+ await a.p.locator('.hero .hcard',{hasText:'Вторая карта'}).click();
+ await a.p.locator('#ov [data-a=editAcc]').click();
+ await a.p.locator('#ov [data-a=askDel]').click();
+ await a.p.locator('#ov [data-a=delAcc]').click();
+ await a.p.waitForSelector('#ov',{state:'hidden'});
+ await b.p.locator('.tabs .plus').click();
+ await b.p.locator('[data-a=stype][data-v=t]').click();
+ await b.p.selectOption('#f_from','a1');await b.p.selectOption('#f_to','bank');
+ await b.p.fill('#f_amt','200');await b.p.locator('#fm button[type=submit]').click();
+ await b.p.waitForSelector('#ov',{state:'hidden'});
+ await a.p.evaluate(()=>auditDevice.setUnrelated());
+ for (const [d,id] of [[a,'A'],[b,'B']])await d.p.evaluate(([base,id])=>auditDevice.connect(base,id),[base,id]);
+ const order=first==='archive'?[a,b]:[b,a];
+ for(const d of [...order,...order])expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+ for(const d of order){
+  const x=await d.p.evaluate(()=>auditDevice.get());
+  expect(x.free).toBe(1000);expect(x.raw.accounts[0].name).toBe('Переименованная карта');expect(x.net).toBe(200);expect(x.raw.entries.filter(e=>e.type==='t')).toHaveLength(1);
+  expect(x.notice).toContain('возвращён из архива');expect(x.raw.accounts.find(a=>a.id==='bank').archived).toBeFalsy();
+ }
+ expect(disk.main.accounts.find(a=>a.id==='bank').archived).toBeFalsy();
+ await expect(a.p.getByText('возвращён из архива',{exact:false}).first()).toBeVisible();
+ const stableRev=disk.rev;for(const d of order)await d.p.evaluate(()=>auditDevice.sync());expect(disk.rev).toBe(stableRev);
+ const c=await device(browser,baseURL,disk,'C');
+ await c.p.evaluate(base=>auditDevice.connect(base,'C'),base);
+ expect((await c.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');await c.p.reload();
+ expect((await c.p.evaluate(()=>auditDevice.get())).free).toBe(1000);
+ await Promise.all([a.ctx.close(),b.ctx.close(),c.ctx.close()]);
+});
+
+test('native amounts, debt, split funding, balanced and historical/unknown archives',async({browser,baseURL})=>{
+ const d=await device(browser,baseURL,{},'local');
+ const result=await d.p.evaluate(()=>{
+  let original=auditDevice.get().raw;
+  function check(ac,entries){
+   const b=structuredClone(original);Object.assign(b.accounts[1],ac);
+   const archive=structuredClone(b),other=structuredClone(b);
+   Object.assign(archive.accounts[1],{archived:true,archivedAt:'2027-01-02',upd:77});
+   other.entries.push(...entries);const keep=JSON.stringify([b,archive,other]);
+   const merged=auditDevice.merge(b,archive,other);
+   if(JSON.stringify([b,archive,other])!==keep)throw Error('mutated input');
+   return [!!merged.accounts[1].archived,merged.entries.length];
+  }
+  const transfer={id:'x',date:'2027-01-02',type:'t',amt:1,from:'a1',to:'bank',upd:21};
+  return [check({},[]),check({type:'save',cur:'EUR'},[{...transfer,ta:0.01}]),
+   check({type:'debt'},[{...transfer,from:'bank',to:'a1'}]),
+   check({},[{id:'s',date:transfer.date,type:'e',amt:2,funding:[{acc:'bank',amt:1},{acc:'a1',amt:1}]}]),
+   check({},[transfer,{...transfer,id:'y',from:'bank',to:'a1'}]),
+   check({},[{...transfer,hist:true}]),check({unknownAccount:true},[transfer]),
+   check({},[{...transfer,date:'2027-01-03'}])];
+ });expect(result).toEqual([[true,0],[false,1],[false,1],[false,1],[true,2],[true,1],[true,1],[false,1]]);
+ await d.ctx.close();
+});

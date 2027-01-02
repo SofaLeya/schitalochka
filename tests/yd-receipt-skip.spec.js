@@ -147,3 +147,55 @@ test('reserved ID colliding with an unrelated imported transaction never drops t
    return [added.ok,S.entries.length,S.entries[0].amt,err];
  },base());expect(got).toEqual([false,1,25,'pay-conflict']);
 });
+
+test('temp limit cancellation outranks stale shadows; explicit reapply / expiry converge without losing unrelated entries',async({page})=>{
+  const got=await probe(page,seed=>{
+    const cl=x=>JSON.parse(JSON.stringify(x)), rows=[];
+    T='2027-03-15';
+    for(const v of [0,37,600])for(const days of [1,10,29]){
+      S=cl(seed);const until=iso(new Date(2027,2,15+days));
+      const temp={v,from:T,until,ordinary:1000};S.dayLimitTemp=cl(temp);const old=cl(S);
+      setDayLimitTemp(null);const cancel=cl(S);
+      const stale=cl(old);stale.entries.push({id:'B',type:'e',cat:'other',amt:37,acc:'a1',date:T});
+      const synced=merge3State(null,stale,cancel);S=cl(synced);setDayLimitTemp({...temp,v:v+1});
+      const applied=merge3State(null,cancel,merge3State(null,S,stale));
+      S=cl(applied);T='2027-05-01';const expired=cashGapExpireTemp();const end=merge3State(null,applied,S);T='2027-03-15';
+      rows.push([synced.dayLimitTemp||null,ydLocalCoveredByCloud(cancel,stale),applied.dayLimitTemp.v,applied.entries.length,expired,end.dayLimitTemp||null]);
+    }
+    return rows;
+  },base());expect(got).toEqual([0,37,600].flatMap(v=>Array.from({length:3},()=>[null,false,v+1,1,true,null])));
+});
+
+
+test('legacy 216 writers may change projections, not the register or unrelated operations',async({page})=>{
+  const got=await probe(page,async seed=>{
+    const t={v:700,from:'2027-03-15',until:'2027-03-18',ordinary:1000}, cl=x=>JSON.parse(JSON.stringify(x));
+    const legacy={...seed,dayLimitTemp:t};
+    S=cl(legacy);setDayLimitTemp(t);const active=cl(S);
+    const oldCancel=cl(active);delete oldCancel.dayLimitTemp; // literal #216 cancellation
+    oldCancel.entries.push({id:'B',type:'e',cat:'other',amt:37,acc:'a1',date:'2027-03-15'});
+    setDayLimitTemp(null);const cancel=cl(S);
+    const oldSet=cl(cancel);oldSet.dayLimitTemp={...t,v:300};oldSet.entries=cl(oldCancel.entries); // #216 reapply
+    ydListDevPacks=async()=>[];
+    const a=await ydCloudUnion({data:oldCancel}),b=await ydCloudUnion({data:oldSet});
+    ydListDevPacks=async()=>[{path:'b'}];ydDownloadPath=async()=>({data:oldSet});
+    const union=await ydCloudUnion({data:active});
+    const reloaded=migrate(cl(oldSet));S=cl(legacy);ydRestoreIntent(cancel,{});const restored=merge3State(null,S,oldSet);
+    const big={...cancel,dayLimitTempOp:JSON.stringify(['9999999999999999',null])};S=big;setDayLimitTemp(t);
+    const huge=tempRev(S),bad={...oldSet,dayLimitTempOp:JSON.stringify(['abc',null])};
+    return [ydCloudProfileOk(legacy),ydCloudProfileOk(oldCancel),ydCloudProfileOk(oldSet),ydCloudProfileOk(bad),
+      ydCloudProfileOk({...oldCancel,entries:[{...oldCancel.entries[0],amt:-37}]}),
+      a.dayLimitTemp.v,a.entries.length,b.dayLimitTemp||null,b.entries.length,union.dayLimitTemp||null,union.entries.length,
+      reloaded.dayLimitTemp||null,restored.dayLimitTemp.v,tempRev(restored),huge];
+  },base());expect(got).toEqual([true,true,true,false,false,700,1,null,1,null,1,null,700,'3','10000000000000000']);
+});
+test('same-clock concurrent temp edits choose one intact value in both orders; same-clock cancellation wins',async({page})=>{
+ const got=await probe(page,seed=>{
+   const t={v:700,from:'2027-03-15',until:'2027-03-18',ordinary:1000};
+   S={...seed};setDayLimitTemp(t);const a={...S};
+   S={...seed};setDayLimitTemp({...t,v:300,until:'2027-03-20'});const b={...S};
+   S={...seed};setDayLimitTemp(null);const cancel={...S};
+   const ab=merge3State(null,a,b),ba=merge3State(null,b,a),dead=merge3State(null,cancel,ab);
+   return [m3eq(ab.dayLimitTemp,ba.dayLimitTemp),m3eq(ab.dayLimitTemp,a.dayLimitTemp)||m3eq(ab.dayLimitTemp,b.dayLimitTemp),dead.dayLimitTemp||null];
+ },base());expect(got).toEqual([true,true,null]);
+});

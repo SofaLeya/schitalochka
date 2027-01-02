@@ -2347,6 +2347,7 @@ function validRestoreBackup(o){
   function list(v,check){if(!Array.isArray(v))return false;var seen=new Set();return v.every(function(x){
     if(!obj(x)||!id(x.id)||seen.has(String(x.id))||!check(x))return false;seen.add(String(x.id));return true})}
   if(!obj(o)||(o.v!=null&&o.v!==1)||!Array.isArray(o.recur)||!Array.isArray(o.incomes))return false;
+  if(o.dayLimitTempOp!==undefined&&!tempOp(o))return false;
   if(Object.prototype.hasOwnProperty.call(o,'accounts')){
     if(!list(o.accounts,function(x){return number(x.start)&&['main','other','save','debt'].indexOf(x.type)>=0&&
       (x.adj===undefined||Array.isArray(x.adj)&&x.adj.every(function(a){return obj(a)&&(date(a.date)||Number.isFinite(a.ms))&&number(a.amt)}))})||
@@ -2656,6 +2657,7 @@ function repairTransferNative(e,o){
   if(unc){e.fxTransferUncertain=1; /* fa/ta не заполняем rough/1:1 */ }
 }
 function migrate(o){
+  var op=tempOp(o);if(op)tempProject(o,op);
   if(o.incomes===undefined)o.incomes=[];if(o.recur===undefined)o.recur=[];
   if(!Array.isArray(o.accounts)||!o.accounts.length)o.accounts=[{id:'a1',name:'Основная карта',type:'main',start:+o.start||0}];
   o.accounts.forEach(function(a){if(!Array.isArray(a.adj))return;a.adj=a.adj.filter(function(x){if(!x.ms)return true;a.start=(+a.start||0)+(+x.amt||0);return false});if(!a.adj.length)delete a.adj});if(o.simple===undefined)o.simple=true;
@@ -5902,10 +5904,45 @@ function cashGapTempActive(date){
   var t=S&&S.dayLimitTemp,d=date||T;
   return !!(t&&/^\d{4}-\d{2}-\d{2}$/.test(t.until||'')&&Number.isFinite(+t.v)&&+t.v>=0&&(t.from||T)<=d&&d<=t.until);
 }
+// Atomic register: old clients can edit the projection but cannot accidentally
+// splice a new revision together with another value during their object merge.
+function tempOp(s){
+  if(!s||typeof s.dayLimitTempOp!=='string')return null;
+  try{
+    var a=JSON.parse(s.dayLimitTempOp),n=a[0],t=a[1];
+    if(!Array.isArray(a)||a.length!==2||typeof n!=='string'||!/^[1-9][0-9]*$/.test(n))return null;
+    if(t!==null&&(!t||Array.isArray(t)||typeof t!=='object'||!Number.isFinite(t.v)||t.v<0||
+       !tempOpDate(t.until)||t.from!=null&&(!tempOpDate(t.from)||t.from>t.until)))return null;
+    return a;
+  }catch(e){return null}
+}
+function tempOpDate(d){return typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&iso(parse(d))===d}
+function tempRev(s){var op=tempOp(s);return op?op[0]:''}
+function tempRevCompare(x,y){return x.length-y.length||(x===y?0:x<y?-1:1)}
+function setDayLimitTemp(value,prior){
+  var x=tempRev(S),y=tempRev(prior),s=tempRevCompare(x,y)>=0?x:y;
+  // Decimal clock has no Number.MAX_SAFE_INTEGER rollover. No clock or
+  // identity is sent to a service outside the user's profile.
+  var i=s.length-1;while(i>=0&&s[i]==='9')i--;
+  var n=(i<0?'1':s.slice(0,i)+(Number(s[i])+1))+'0'.repeat(s.length-i-1);
+  S.dayLimitTempOp=JSON.stringify([n,value||null]);
+  if(value)S.dayLimitTemp=value;else delete S.dayLimitTemp;
+}
+function tempProject(s,op){
+  if(op[1]===null)delete s.dayLimitTemp;else s.dayLimitTemp=op[1];
+  return s;
+}
+function tempCompare(a,b){
+  var x=tempOp(a),y=tempOp(b);
+  var order=tempRevCompare(x?x[0]:'',y?y[0]:'');if(order||!x)return order;
+  if((x[1]===null)!==(y[1]===null))return x[1]===null?1:-1;
+  // Concurrent explicit writes: one complete register wins deterministically.
+  var ak=a.dayLimitTempOp,bk=b.dayLimitTempOp;return ak===bk?0:ak<bk?-1:1;
+}
 function cashGapExpireTemp(){
   if(!(S&&S.dayLimitTemp&&S.dayLimitTemp.until))return false;
   if(!(T>S.dayLimitTemp.until))return false;
-  delete S.dayLimitTemp;
+  setDayLimitTemp(null);
   return true;
 }
 function cashGapLimitAt(d,preview,ordinary){
@@ -6516,8 +6553,7 @@ function cashGapRecalcAsk(){
     if(iso(new Date())!==T)dayTick();
     var next=cashGapRecalcProposal();
     if(JSON.stringify(next)!==JSON.stringify(p)){toast('Данные изменились. Пересчитай лимит ещё раз.',true);return}
-    if(restore)delete S.dayLimitTemp;
-    else S.dayLimitTemp={v:p.limit,until:p.until,ordinary:p.ordinary,from:T};
+    setDayLimitTemp(restore?null:{v:p.limit,until:p.until,ordinary:p.ordinary,from:T});
     if(save()){render();toast(restore?'Обычный план восстановлен':'Временный лимит '+cashGapMoney(p.limit)+' в день до '+dlabel(p.until))}
     else render();
   });
@@ -6564,8 +6600,8 @@ function cashGapTermAsk(){
     var freshRec=currentTemp?null:cashGapForecast().rec;
     var current=cashGapTermProposal(input.value,currentTemp,freshRec);
     if(JSON.stringify(current)!==JSON.stringify(p)){close();toast('Данные изменились. Пересчитай лимит ещё раз.',true);return}
-    if(p.status==='restore')delete S.dayLimitTemp;
-    else if(p.status==='change'||p.status==='apply')S.dayLimitTemp={v:p.limit,until:p.until,ordinary:p.ordinary,from:T};
+    if(p.status==='restore')setDayLimitTemp(null);
+    else if(p.status==='change'||p.status==='apply')setDayLimitTemp({v:p.limit,until:p.until,ordinary:p.ordinary,from:T});
     else return;
     close();if(save()){render();toast(p.status==='restore'?'Обычный план восстановлен':'Временный лимит '+cashGapMoney(p.limit)+' в день до '+dlabel(p.until))}else render();
   };
@@ -17296,9 +17332,9 @@ function ydErr(e){if(e&&e.code==='pay-conflict')return 'на устройств�
   return 'нет связи с '+(gdOn()?'Google':'Яндексом')+(e&&e.message?' ('+e.message+')':'')}
 function ydRemoteProfile(pack){
   if(!pack||typeof pack!=='object')return null;
-  if(pack.data&&typeof pack.data==='object'&&!Array.isArray(pack.data))return pack.data;
-  if(Array.isArray(pack.entries))return pack;
-  return null}
+  var d=pack.data&&typeof pack.data==='object'&&!Array.isArray(pack.data)?pack.data:Array.isArray(pack.entries)?pack:null;
+  // Applies also to single main/no-shadow adoption and cached-base seeds.
+  var op=tempOp(d);return op?tempProject(Object.assign({},d),op):d}
 function ydInternalEmptySeed(d){return !!(d&&Array.isArray(d.entries)&&!d.entries.length&&Array.isArray(d.accounts)&&!d.accounts.length)}
 function ydCloudProfileOk(d){
   /* Строгое ядро для main и теней. Legacy может не иметь recur/incomes; остальные поля проверяются как restore.
@@ -17522,6 +17558,8 @@ function syncBumpChanged(){
  // Keep occurrence restoration intent only on entries actually restored, not
  // newer peer extras included by the restore dialog.
 function ydRestoreIntent(prior,extras){
+  if(tempRev(S)||tempRev(prior)||!m3eq(S.dayLimitTemp,prior&&prior.dayLimitTemp))
+    setDayLimitTemp(S.dayLimitTemp||null,prior);
   var previous=new Map((prior&&prior.entries||[]).map(function(e){return [e.id,e]}));
   (S.entries||[]).forEach(function(e){
     if(!e||!e.id||e.demo||extras&&extras[e.id]||typeof e.id!=='string'||!e.id.startsWith('pay1_'))return;
@@ -17761,6 +17799,11 @@ function merge3State(b,l,r){
   var merged=merge3(b,l,r);
   if(!merged)return merged;
   ydCheckPayMerge(b,l,r,merged);
+  // A base is an observed ancestor, not a third vote. Its revision protects
+  // an already observed cancellation when both peers still carry legacy data.
+  var winner=[b,l,r].reduce(function(best,s){return tempCompare(s,best)>0?s:best},null);
+  var op=tempOp(winner);
+  if(op)merged=tempProject(Object.assign({},merged,{dayLimitTempOp:winner.dayLimitTempOp}),op);
   var yearDismissals=yearForestClosedYears(b,l,r);
   if(yearDismissals.length)merged=Object.assign({},merged,{yrForestClosedYears:yearDismissals});
   if(!(b&&b.markSkipRev||l&&l.markSkipRev||r&&r.markSkipRev))return merged;
@@ -17805,7 +17848,7 @@ function ydEmpty(state){
   if((d.entries||[]).some(function(e){return !e.demo}))return false;
   // Пустая история не означает пустое устройство: удаление последней записи,
   // платежи и правила без операций должны быть отправлены и объединены с облаком.
-  if(Object.keys(tombMap(d)).length||Object.keys(d.markSkipRev||{}).length||(d.markSkip||[]).length)return false;
+  if(tempRev(d)||Object.keys(tombMap(d)).length||Object.keys(d.markSkipRev||{}).length||(d.markSkip||[]).length)return false;
   for(var kind in SYNC_ID_LISTS){
     if(Object.keys(goneMap(d,kind)).length)return false;
     if(kind!=='entries'&&kind!=='accounts'&&(d[kind]||[]).some(function(e){return !e.demo}))return false;
@@ -17858,6 +17901,7 @@ async function ydCloudUnion(mainPack){
 }
 function ydLocalCoveredByCloud(local,cloud){
   if(!local||!cloud)return false;
+  if(tempCompare(local,cloud)>0)return false;
   if(ydNewDuplicate(ydPayGroups(local),ydPayGroups(cloud)))return false;
   var lr=local.markSkipRev||{},cr=cloud.markSkipRev||{},cm=new Set(cloud.markSkip||[]);
   for(var k of Object.keys(lr)){

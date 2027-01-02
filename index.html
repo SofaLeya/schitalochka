@@ -17450,6 +17450,8 @@ async function planHistRestore(){
     if(restoredFlag){S.planHistRestored=1;S.planHistRestoreRev=PLAN_HIST_RESTORE_REV}
     YD.phrBusy=false;
     if(YD.phrNeedSync){YD.phrNeedSync=false;ydChanged()}
+    // A user-requested pull must run even when restoration made no changes.
+    var resume=YD.pullAfterRestore;if(resume){YD.pullAfterRestore=null;YD.pendingRestorePull=null;clearTimeout(YD.t);ydSync().then(resume,resume)}
   }
 }
 /* Склейка трёх версий: b - общая (что было в Диске при прошлой синхронизации), l - это устройство, r - Диск сейчас.
@@ -18002,7 +18004,14 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   return {ok:true,union:union,merged:merged,meta:nm2};
 }
 async function ydSync(){
-  if(loadCorrupt||!ydOn())return;if(YD.phrBusy){YD.again=true;return}if(YD.busy){YD.again=true;return}
+  if(loadCorrupt||!ydOn())return;
+  if(YD.phrBusy){
+    // Coalesce callers and wait for an actual pull. Returning here with the last
+    // successful badge let an explicit sync acknowledge yesterday's state.
+    if(!YD.pendingRestorePull)YD.pendingRestorePull=new Promise(function(done){YD.pullAfterRestore=done});
+    YD.st='wait';ydBadge();return YD.pendingRestorePull;
+  }
+  if(YD.busy){YD.again=true;return}
   if(gdExpired()){YD.st='exp';ydBadge();return}
   YD.busy=true;YD.st='wait';YD.msg='';ydBadge();
   try{

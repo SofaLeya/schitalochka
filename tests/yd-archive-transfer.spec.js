@@ -5,11 +5,11 @@ const fixture={v:1,cur:'RUB',simple:true,onb:1,setup:1,demo:false,entries:[],acc
  {id:'a1',type:'main',start:1000,name:'Основная карта'},{id:'bank',type:'other',live:true,start:0,name:'Вторая карта'}
 ],recur:[],incomes:[],rules:[]};
 // Three independent devices. Only the Disk transport is replaced, with shared main and per-device shadows.
-async function device(browser,url,disk,id) {
+async function device(browser,url,disk,id,offset=0) {
  const ctx=await browser.newContext({baseURL:url,serviceWorkers:'block'}),p=await ctx.newPage();
- await p.clock.setFixedTime(new Date(day+'T12:00:00Z'));
+ await p.clock.setFixedTime(new Date(Date.parse(day+'T12:00:00Z')+offset));
  await p.exposeFunction('mockDisk',(op,path,body)=>{
-  if(op==='meta')return {modified:String(disk.rev)};
+  if(disk.offline)throw Error('offline synthetic Disk');if(op==='meta')return {modified:String(disk.rev)};
   if(op==='files')return Object.keys(disk.shadows).map(path=>({path}));
   if(op==='get')return {data:clone(path==='main'?disk.main:disk.shadows[path])};
   if(op==='put'){const data=JSON.parse(body).data;if(path==='main'){disk.main=data;disk.rev++;if(disk.race){disk.main=clone(disk.race);delete disk.race;disk.rev++}}else if(/dev-[^/]+\.json$/.test(path))disk.shadows[path]=data;}
@@ -19,9 +19,15 @@ async function device(browser,url,disk,id) {
   const res=await r.fetch(),h=await res.text(),marker='})();\n/* Новая версия на сайте:';
   if(!h.includes(marker))throw Error('missing marker');
   const js=`ydMeta=()=>mockDisk('meta');ydDownload=()=>mockDisk('get','main');ydDownloadPath=p=>mockDisk('get',p);
-   ydListDevPacks=()=>mockDisk('files');ydDir=ydDaily=async()=>{};
+   ydListDevPacks=()=>mockDisk('files');ydDir=ydDaily=async()=>{};ydListDailies=async()=>[];
    ydUpload=(p,b)=>mockDisk('put',p===YD.file?'main':p,b);
-   window.auditDevice={seed:(s)=>{S=migrate(s);syncIdxReset();saveLocal();render()},meta:()=>({meta:ydGet(),base:ydBase(),dirty:ydDirty()}),
+   let actualPulls=0;const realSync=ydSync;ydSync=()=>{if(!YD.busy&&!YD.phrBusy&&ydOn())actualPulls++;return realSync()};
+   window.auditDevice={pulls:()=>actualPulls,holdRestore:async(fail)=>{
+     clearTimeout(YD.phrT);ydSet({phrCloudRev:0});let start,release;
+     const begin=new Promise(r=>start=r),gate=new Promise(r=>release=r),original=ydDownload;
+     ydDownload=async()=>{start();await gate;if(fail)throw Error('synthetic restore failure');return original()};const restoration=planHistRestore();await begin;
+     ydDownload=original;window.resumeRestore=async()=>{release();await restoration};
+    },seed:(s)=>{S=migrate(s);syncIdxReset();saveLocal();render()},meta:()=>({meta:ydGet(),base:ydBase(),dirty:ydDirty()}),
     failMeta:()=>{ydSet({sent:10,chg:13});const old=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===YD.key&&JSON.parse(v).mod==='2')throw Error('quota');return old.call(this,k,v)};window.undoFail=()=>Storage.prototype.setItem=old},
     setUnrelated:()=>{S.accounts[0].name='Переименованная карта';save()},connect:(base,id,mod='1')=>{if(base)ydBaseSet(base);ydSet({tok:'test',dev:id,mod,sent:0,chg:0,bk:T})},
     sync:async()=>{clearTimeout(YD.t);await ydSync();return {st:YD.st,msg:YD.msg}},
@@ -34,8 +40,8 @@ async function device(browser,url,disk,id) {
  await p.reload();
  return {p,ctx};
 }
-for(const first of ['archive','transfer'])test('archive vs transfer, '+first+' syncs first',async({browser,baseURL})=>{
- const disk={};const a=await device(browser,baseURL,disk,'A'),b=await device(browser,baseURL,disk,'B');
+for(const [first,offset] of [['archive',0],['transfer',0],['archive',-5000],['archive',5000],['transfer',-5000],['transfer',5000]])test('archive vs transfer, '+first+' syncs first; clock offset '+offset,async({browser,baseURL})=>{
+ const disk={};const a=await device(browser,baseURL,disk,'A',offset),b=await device(browser,baseURL,disk,'B');
  const base=(await a.p.evaluate(()=>auditDevice.get())).raw;
  Object.assign(disk,{rev:1,main:clone(base),shadows:{}});
  await a.p.locator('[data-a=walletCards]').click();
@@ -143,4 +149,29 @@ for(const mode of ['fresh','same','shadow-mask','metadata-fail','racing-write'])
   const x=await d.p.evaluate(()=>auditDevice.get());expect(x.notice).not.toContain('возвращён из архива');expect(x.free).toBe(1000);
  }
  await d.ctx.close();
+});
+
+for(const mode of ['unchanged','restore-fail','sync-fail'])test('sync while restoring plan history: '+mode,async({browser,baseURL})=>{
+ const disk={rev:1,shadows:{}};const d=await device(browser,baseURL,disk,'B');
+ const base=(await d.p.evaluate(()=>auditDevice.get())).raw;
+ base.entries=[{id:'moved',from:'a1',to:'bank',type:'t',amt:200,date:day,upd:111}];
+ disk.main=clone(base);
+ await d.p.evaluate(b=>{auditDevice.seed(b);auditDevice.connect(b,'B')},base);
+ expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+ disk.rev++;Object.assign(disk.main.accounts[1],{archived:true,archivedAt:day,upd:100});disk.main.accounts[0].name='Переименованная карта';disk.main.accounts[0].upd=112;
+ await d.p.evaluate(fail=>auditDevice.holdRestore(fail),mode==='restore-fail');
+ const beforePulls=await d.p.evaluate(()=>auditDevice.pulls());
+ await d.p.evaluate(()=>{window.syncReturned=false;window.tapDone=Promise.all([auditDevice.sync(),auditDevice.sync(),auditDevice.sync()]).then(v=>{window.syncReturned=true;return v})});
+ const whileHeld=await d.p.evaluate(()=>({returned:window.syncReturned,st:auditDevice.get().st}));
+ if(mode==='sync-fail')disk.offline=true;
+ await d.p.evaluate(()=>resumeRestore());await d.p.evaluate(()=>tapDone);
+ expect(await d.p.evaluate(()=>auditDevice.pulls())).toBe(beforePulls+1);
+ expect(whileHeld.returned).toBe(false);expect(whileHeld.st).toBe('wait');
+ if(mode==='sync-fail'){
+  expect((await d.p.evaluate(()=>auditDevice.get())).st).toBe('err');
+  expect((await d.p.evaluate(()=>auditDevice.meta())).meta.mod).toBe('1');disk.offline=false;
+  await d.p.reload();expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+ }
+ const x=await d.p.evaluate(()=>auditDevice.get());expect(x.st).toBe('ok');expect(x.raw.accounts[0].name).toBe('Переименованная карта');expect(x.free).toBe(1000);expect(x.net).toBe(200);
+ expect(disk.main.accounts[1].archived).toBeFalsy();await d.ctx.close();
 });

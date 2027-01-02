@@ -3278,6 +3278,20 @@ function incomeReceived(r,periodYm){
     // A shifted row may store the slot id with its nominal date, never its sibling's id.
     var dated=nom&&(r.id===x.iid+'~'+nom||x.iid===r.id+'~'+nom);
     if(x.iid!==r.id&&!dated)return false;
+    if(x.payYm&&x.payYm!==sym)return false;
+    if(dated&&x.iid.endsWith('~'+nom))return true; // dated receipt survives a later calendar change
+    // A bare ID in old weekly/daily records means a source, not a particular payday.
+    // Consider actual and nominal dates: holidays can move two paydays to one date.
+    if(dated&&r.id===x.iid+'~'+nom&&key.endsWith('#'+nom)){
+      if(x.date!==sch&&x.date!==nom)return false;
+      var periods=x.payYm?[sym]:[sym,nextYM(sym,-1),nextYM(sym,1)];
+      var possible=new Set();
+      periods.forEach(function(m){incomeRowsForPeriod(m).forEach(function(q){
+        if(q.parent===x.iid&&q.id===x.iid+'~'+q.nominal&&(q.nominal===x.date||q.scheduled===x.date))
+          possible.add(payKey(q));
+      })});
+      return possible.size===1&&possible.has(key);
+    }
     /* One cash receipt → one nominal period (never reuse last month's iid for the next). */
     if(x.payYm)return x.payYm===sym;
     if(sch&&x.date===sch)return true;
@@ -14646,9 +14660,13 @@ function perEst(p){var am=avgMonthInc(),ad=am/29.3,miss={},days=0,d=p.from;
   var r100=function(v){return Math.round(v/100)*100};
   return {am:am,ad:ad,days:days,charged:charged,miss:miss,lossBy:lossBy,loss:r100(loss),pay:r100(pay),payDate:pd}}
 function vacPayDate(from){
+  if(!tempOpDate(from))return '';
   var date=iso(addDays(parse(from),-3));
-  while(!isWorkday(date))date=iso(addDays(parse(date),-1));
-  return date;
+  for(var i=0;i<366;i++){
+    if(isWorkday(date))return date;
+    date=iso(addDays(parse(date),-1));
+  }
+  return ''; // No corroborated workday in an entire year; do not invent a payment date.
 }
 function roundSourceEstimate(v,src){return incomeCur(src)==='RUB'?Math.round(v/100)*100:Math.round(v*100)/100}
 function perEstForSource(per,src){

@@ -8,7 +8,7 @@ async function open(page,s,date='2027-01-12'){
   rows:m=>incomeRows(m).map(r=>({key:payKey(r),slot:r.slot,date:r.scheduled,n:incomeNativeExpected(r,r.sourceYM),b:incomeBaseExpected(r,r.sourceYM),received:incomeReceived(r,r.sourceYM).length,closed:incomeOccurrenceClosed(r,m),vac:!!r.vacPay})),
   forecast:m=>cashGapCollect(60).ev.filter(r=>r.kind==='in'&&r.date.slice(0,7)===m).map(r=>[r.date,r.amt]),
   carry:d=>futureCarryTargets(d).map(t=>t.key), impact:p=>vacPaymentImpact(p), avg:()=>avgMonthIncInfoForSource(S.incomes[0],T),
-  preview:()=>{closeSheet(true);tab='plan';itab='vac';render()}, dates:from=>[vacPayDate(from),perEst({kind:'vac',from:from,to:from}).payDate]
+  dateFor:from=>vacPayDate(from),preview:()=>{closeSheet(true);tab='plan';itab='vac';render()}, dates:from=>[vacPayDate(from),perEst({kind:'vac',from:from,to:from}).payDate]
  };\n`+marker)});});await page.addInitScript(s=>{if(!localStorage.getItem('podkopka-v1'))localStorage.setItem('podkopka-v1',JSON.stringify(s))},s);
  await page.goto('/index.html');await page.waitForFunction(()=>window.payProbe);
 }
@@ -51,6 +51,7 @@ test('дата отпускных не попадает в длинную цеп
  await open(page,state({}, {periods:[leave('2027-01-13')]}));
  expect(await page.evaluate(()=>payProbe.dates('2027-01-13'))).toEqual(['2026-12-30','2026-12-30']);
  expect((await page.evaluate(()=>payProbe.rows('2026-12'))).find(r=>r.vac).date).toBe('2026-12-30');
+ expect(await page.evaluate(()=>[null,'2027-02-31',''].map(payProbe.dateFor))).toEqual(['','','']);
 });
 
 test('ключ периода и перенесённый заработок: декабрьская запись только для первого январского слота',async({page})=>{
@@ -68,4 +69,26 @@ test('старая история без исходной валютной су�
  await open(page,state({cur:'EUR',amount:1000},{entries,periods:[leave('2027-02-15')]}));
  expect(await page.evaluate(()=>payProbe.avg())).toMatchObject({am:1000,fromPlan:true,n:0});
  expect((await page.evaluate(()=>payProbe.rows('2027-02'))).find(r=>r.vac)).toMatchObject({n:34.13,b:3413});
+});
+test('старый общий iid у недельного графика: оставляет оплаченной только одну неделю',async({page})=>{
+ const inc=(d)=>({id:'legacy',type:'i',cat:'salary',date:d,payYm:'2027-01',amt:1000,iid:'job',acc:'m'});
+ await open(page,state({kind:'ip',freq:'weekly',basis:'payment',amount:1000,start:'2027-01-01',shift:false},{entries:[inc('2027-01-15')]}));
+ expect(await page.evaluate(()=>payProbe.rows('2027-01').filter(r=>r.received).map(r=>r.date))).toEqual(['2027-01-15']);
+});
+test('старый id с номинальной датой, без payYm: поздний приход надёжно относится к исходному месяцу после изменения переноса',async({page})=>{
+ const e={id:'late',type:'i',cat:'salary',date:'2027-02-01',amt:40000,iid:'job~2027-01-10',acc:'m'};
+ await open(page,state({shift:false},{entries:[e]}));
+ expect(await page.evaluate(()=>['2027-01','2027-02'].flatMap(m=>payProbe.rows(m).filter(r=>r.received).map(r=>r.key)))).toEqual(['job@2027-01#0']);
+});
+
+test('два недельных начисления перенесены на одну дату: голый старый ID не закрывает ни одно',async({page})=>{
+ const e={id:'legacy',type:'i',cat:'salary',date:'2026-12-30',payYm:'2027-01',amt:1000,iid:'job',acc:'m'};
+ await open(page,state({kind:'ip',freq:'weekly',basis:'payment',amount:1000,start:'2027-01-01',shift:true},{entries:[e]}));
+ const shifted=await page.evaluate(()=>payProbe.rows('2026-12').filter(r=>r.date==='2026-12-30'));
+ expect(shifted).toHaveLength(2);expect(shifted.map(r=>r.received)).toEqual([0,0]);
+});
+test('старое имя второго слота и поздний факт в своём месяце не закрывают другие периоды',async({page})=>{
+ const e={id:'late',type:'i',cat:'salary',date:'2027-01-28',amt:60000,iid:'old-remainder',acc:'m'};
+ await open(page,state({secondId:'old-remainder'},{entries:[e]}));
+ expect(await page.evaluate(()=>['2026-12','2027-01','2027-02'].flatMap(m=>payProbe.rows(m).filter(r=>r.received).map(r=>r.key)))).toEqual(['job@2027-01#1']);
 });

@@ -17957,13 +17957,13 @@ function ydApplyMerged(merged,mod){
   if(document.getElementById('ov')&&!document.getElementById('ov').hidden&&!document.getElementById('yd_box')){try{closeSheet()}catch(e){}}render();
   return true;
 }
-async function ydAdopt(r,mod){
+async function ydAdopt(r,mod,repairMain){
   if(loadCorrupt)return false;
   var data=r&&r.data?r.data:r;
   var checked=ydRepairArchives(data);
   if(!ydApplyMerged(checked,null))return false;
   var patch={sent:ydGet().chg||0};
-  if(checked!==data)patch.chg=Math.max(Date.now(),patch.sent+1);
+  if(checked!==data||repairMain)patch.chg=Math.max(Date.now(),patch.sent+1);
   if(mod!=null)patch.mod=mod;
   if(!await ydConfirmCommit(data,patch))return false;
   return true;
@@ -17988,7 +17988,7 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   // запроса метаданных тоже должно пережить применение облачного union.
   var live=JSON.parse(JSON.stringify(S));
   var merged=merge3State(prevBase,live,union);
-  if(ydRepairArchives(union)!==union||!ydLocalCoveredByCloud(snapObj,union)||!ydLocalCoveredByCloud(live,union)){
+  if(ydRepairArchives(gotData)!==gotData||ydRepairArchives(union)!==union||!ydLocalCoveredByCloud(snapObj,union)||!ydLocalCoveredByCloud(live,union)){
     if(!m3eq(merged,live)&&!ydApplyMerged(merged,null))return {ok:false,local:true};
     if(!ydSet({chg:Math.max(Date.now(),(ydGet().sent||0)+1,(ydGet().chg||0)+1)}))return {ok:false,local:true}; // pending не сбрасываем, пока live не покрыт
     return {ok:false,merged:merged,union:union};
@@ -18033,21 +18033,27 @@ async function ydSync(){
       if(loadCorrupt){YD.busy=false;ydBadge();return}
     }
     if(loadCorrupt){YD.busy=false;ydBadge();return}
-    var cloudChanged=!!(cloud&&(!base||!m3eq(cloud,base)|| (meta&&meta.modified!==m.mod)));
+    var checkedCloud=ydRepairArchives(cloud),rawNeedsRepair=rd&&ydRepairArchives(rd)!==rd;
+    var cloudChanged=!!(cloud&&(checkedCloud!==cloud||rawNeedsRepair||!base||!m3eq(cloud,base)|| (meta&&meta.modified!==m.mod)));
     if(cloud&&cloudChanged){
       var same=JSON.stringify(cloud)===JSON.stringify(S);
-      if(same&&ydRepairArchives(cloud)===cloud){if(!await ydConfirmCommit(cloud,meta?{mod:meta.modified}:null))throw {code:'save'}}
+      if((same&&checkedCloud===cloud)||(checkedCloud!==cloud&&m3eq(S,checkedCloud))){
+        var samePatch={};if(meta)samePatch.mod=meta.modified;
+        // A healed shadow or an already saved local repair is not proof that the main file is healed.
+        if(checkedCloud!==cloud||rawNeedsRepair)samePatch.chg=Math.max(Date.now(),(m.sent||0)+1,(m.chg||0)+1);
+        if(!await ydConfirmCommit(cloud,samePatch))throw {code:'save'};
+      }
       else if(!m.mod&&!ydEmpty()){
         var cnt=(cloud.entries||[]).filter(function(e){return !e.demo}).length;
         // пустой Диск — не спрашиваем, просто отправим локальные данные
         if(ydEmpty(cloud)){var emptyPatch={chg:Date.now()};if(meta)emptyPatch.mod=meta.modified;if(!await ydConfirmCommit(cloud,emptyPatch))throw {code:'save'}}
-        else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){if(loadCorrupt){YD.busy=false;ydBadge();return}if(!await ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
+        else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){if(loadCorrupt){YD.busy=false;ydBadge();return}if(!await ydAdopt({data:cloud},meta&&meta.modified,rawNeedsRepair))throw {code:'save'}}
         else{await ydDir();if(loadCorrupt){YD.busy=false;ydBadge();return}if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));if(loadCorrupt){YD.busy=false;ydBadge();return}if(!await ydConfirmCommit(cloud,{mod:meta&&meta.modified,chg:Date.now()}))throw {code:'save'}}
       }
-      else if(ydEmpty()){if(!await ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
+      else if(ydEmpty()){if(!await ydAdopt({data:cloud},meta&&meta.modified,rawNeedsRepair))throw {code:'save'}}
       else{
         var mine=JSON.parse(JSON.stringify(S)),merged=merge3State(ydBase(),mine,cloud);
-        if(m3eq(merged,cloud)){if(!await ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
+        if(m3eq(merged,cloud)){if(!await ydAdopt({data:cloud},meta&&meta.modified,rawNeedsRepair))throw {code:'save'}}
         else{
           if(!m3eq(merged,mine)){if(!ydApplyMerged(merged,null))throw {code:'save'}}
           var minePatch={chg:Date.now()};if(meta)minePatch.mod=meta.modified;

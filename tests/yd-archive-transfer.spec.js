@@ -12,7 +12,7 @@ async function device(browser,url,disk,id) {
   if(op==='meta')return {modified:String(disk.rev)};
   if(op==='files')return Object.keys(disk.shadows).map(path=>({path}));
   if(op==='get')return {data:clone(path==='main'?disk.main:disk.shadows[path])};
-  if(op==='put'){const data=JSON.parse(body).data;if(path==='main'){disk.main=data;disk.rev++}else disk.shadows[path]=data;}
+  if(op==='put'){const data=JSON.parse(body).data;if(path==='main'){disk.main=data;disk.rev++;if(disk.race){disk.main=clone(disk.race);delete disk.race;disk.rev++}}else if(/dev-[^/]+\.json$/.test(path))disk.shadows[path]=data;}
  });
  await p.route(u=>!['localhost','127.0.0.1'].includes(u.hostname),r=>r.abort());
  await p.route(/\/index\.html(?:\?.*)?$/,async r=>{
@@ -21,9 +21,11 @@ async function device(browser,url,disk,id) {
   const js=`ydMeta=()=>mockDisk('meta');ydDownload=()=>mockDisk('get','main');ydDownloadPath=p=>mockDisk('get',p);
    ydListDevPacks=()=>mockDisk('files');ydDir=ydDaily=async()=>{};
    ydUpload=(p,b)=>mockDisk('put',p===YD.file?'main':p,b);
-   window.auditDevice={setUnrelated:()=>{S.accounts[0].name='Переименованная карта';save()},connect:(base,id)=>{ydBaseSet(base);ydSet({tok:'test',dev:id,mod:'1',sent:0,chg:0,bk:T})},
+   window.auditDevice={seed:(s)=>{S=migrate(s);syncIdxReset();saveLocal();render()},meta:()=>({meta:ydGet(),base:ydBase(),dirty:ydDirty()}),
+    failMeta:()=>{ydSet({sent:10,chg:13});const old=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k===YD.key&&JSON.parse(v).mod==='2')throw Error('quota');return old.call(this,k,v)};window.undoFail=()=>Storage.prototype.setItem=old},
+    setUnrelated:()=>{S.accounts[0].name='Переименованная карта';save()},connect:(base,id,mod='1')=>{if(base)ydBaseSet(base);ydSet({tok:'test',dev:id,mod,sent:0,chg:0,bk:T})},
     sync:async()=>{clearTimeout(YD.t);await ydSync();return {st:YD.st,msg:YD.msg}},
-    get:()=>({raw:JSON.parse(lastRaw),free:balance(),st:YD.st,notice:ydPanel(),net:accBalN(accById('bank'))}),
+    get:()=>({raw:JSON.parse(lastRaw),free:balance(),st:YD.st,notice:ydPanel(),net:accById('bank')?accBalN(accById('bank')):0}),
     merge:(b,l,r)=>merge3State(b,l,r)};\n`;
   await r.fulfill({response:res,body:h.replace(marker,js+marker)});
  });
@@ -87,5 +89,58 @@ test('native amounts, debt, split funding, balanced and historical/unknown archi
    check({},[{...transfer,hist:true}]),check({unknownAccount:true},[transfer]),
    check({},[{...transfer,date:'2027-01-03'}])];
  });expect(result).toEqual([[true,0],[false,1],[false,1],[false,1],[true,2],[true,1],[true,1],[false,1]]);
+ await d.ctx.close();
+});
+
+for(const mode of ['fresh','same','shadow-mask','metadata-fail','racing-write'])test('old hidden balance: '+mode,async({browser,baseURL})=>{
+ const disk={rev:2,shadows:{}};const d=await device(browser,baseURL,disk,'fresh');
+ const damaged=(await d.p.evaluate(()=>auditDevice.get())).raw;
+ Object.assign(damaged.accounts[1],{archived:true,archivedAt:day,upd:100});
+ damaged.entries.push({id:'moved',from:'a1',to:'bank',type:'t',amt:200,date:day,upd:111});
+ disk.main=clone(damaged);
+ if(mode==='shadow-mask'){
+  const mask=clone(damaged);Object.assign(mask.accounts[1],{archived:false,archiveSyncNotice:true,upd:101});delete mask.accounts[1].archivedAt;
+  disk.shadows['old-device']=mask;
+ }
+ if(mode==='racing-write')disk.race={...clone(damaged),entries:[...clone(damaged.entries),{id:'gift',type:'i',cat:'other',amt:5,date:day,acc:'a1',upd:155}]};
+ const empty={...clone(fixture),accounts:[{name:'Основная карта',id:'a1',type:'main',start:0}]};
+ await d.p.evaluate(([s,mode])=>{auditDevice.seed(s);auditDevice.connect(mode==='same'?auditDevice.get().raw:null,'old',mode==='same'?'2':'');
+   if(mode==='metadata-fail')auditDevice.failMeta()},[mode==='same'?damaged:empty,mode]);
+ let status=await d.p.evaluate(()=>auditDevice.sync());
+ if(mode==='metadata-fail'){
+  expect(status.st).toBe('err');
+  const fail=await d.p.evaluate(()=>auditDevice.meta());expect(fail.meta.mod||'').toBe('');expect(fail.meta.sent).toBe(10);expect(fail.meta.chg).toBe(13);
+  expect(fail.base).toBeUndefined();expect(disk.rev).toBe(2);expect(disk.main.accounts[1].archived).toBe(true);
+  await d.p.evaluate(()=>undoFail());await d.p.reload();
+  // No prior authenticated checkpoint exists. Keep the normal first-pairing
+  // confirmation when local-only history differs; never resolve it by overwriting silently.
+  const retry=d.p.evaluate(()=>auditDevice.sync());
+  await d.p.getByRole('button',{name:'Оставить эти',exact:true}).click();
+  status=await retry;
+
+ }
+ if(mode==='racing-write'&&status.st==='wait'){
+   await expect.poll(async()=>{return (await d.p.evaluate(()=>auditDevice.get())).st}).toBe('ok');
+ }else expect(status.st).toBe('ok');
+ const promised=mode==='racing-write'?1005:1000;
+ expect((await d.p.evaluate(()=>auditDevice.get())).free).toBe(promised);
+ expect(disk.main.accounts[1].archived).toBeFalsy();expect(disk.main.entries.filter(x=>x.id==='moved')).toHaveLength(1);
+ if(mode==='racing-write')expect(disk.main.entries.find(x=>x.id==='gift')?.amt).toBe(5);
+ const stable=disk.rev;await d.p.reload();expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+ expect(disk.rev).toBe(stable);const ok=await d.p.evaluate(()=>auditDevice.meta());expect(ok.dirty).toBe(false);expect(ok.base.accounts[1].archived).toBeFalsy();
+ // Cash was moved back, then the user deliberately archives again; an old shadow must not resurrect the warning.
+ if(mode==='fresh'){
+  const stale=clone(disk.main);
+  await d.p.locator('.tabs .plus').click();await d.p.locator('[data-a=stype][data-v=t]').click();
+  await d.p.selectOption('#f_from','bank');await d.p.selectOption('#f_to','a1');
+  await d.p.fill('#f_amt','200');await d.p.locator('#fm button[type=submit]').click();await d.p.waitForSelector('#ov',{state:'hidden'});
+  await d.p.locator('[data-a=walletCards]').click();await d.p.locator('.hero .hcard',{hasText:'Вторая карта'}).click();
+  await d.p.locator('#ov [data-a=editAcc]').click();await d.p.locator('#ov [data-a=askDel]').click();await d.p.locator('#ov [data-a=delAcc]').click();
+  await d.p.waitForSelector('#ov',{state:'hidden'});disk.shadows['old-device']=stale;
+  expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+  expect(disk.main.accounts[1].archived).toBe(true);expect(disk.main.accounts[1].archiveSyncNotice).toBeFalsy();
+  await d.p.reload();expect((await d.p.evaluate(()=>auditDevice.sync())).st).toBe('ok');
+  const x=await d.p.evaluate(()=>auditDevice.get());expect(x.notice).not.toContain('возвращён из архива');expect(x.free).toBe(1000);
+ }
  await d.ctx.close();
 });

@@ -4321,12 +4321,8 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
     if(track)row.manualItems=[];
     var carryOnAccount=new Map();
     var dueCarry=carryRows.filter(function(x){return x.date===row.date&&(x.c.toPayKey===row.key||(!x.c.toPayKey||x.c.toPayKey===rulePayKey(row.day,row.ym))&&i===dateLast[row.date])}).map(function(x){return x.c});
-    capCarryRows(dueCarry,[],null,forecastBalance,carryOrigins).forEach(function(c){
-      carry+=potCents(c.amt);(row.carryItems||(row.carryItems=[])).push(c);
-      carryOnAccount.set(c.acc,(carryOnAccount.get(c.acc)||0)+potCents(c.amt));
-    });
-    {
-      rules.forEach(function(r,ruleIndex){
+    var dueRules=[];
+    rules.forEach(function(r,ruleIndex){
         if(+r.day!==row.day)return;
         // Draft phase rules have no ID until import. Use array position to reserve
         // each distinct rule once; only persisted IDs can carry scoped skips.
@@ -4337,17 +4333,21 @@ function potUpcoming(end,overrideAcc,override,includeManual,draftRules,draftPlan
         var open=draftRules||r.id==null?{amt:ruleDone(r,row.ym)?0:+r.amt||0}:forecastRuleSchedule(r,row.ym,pendingManual);
         if(open.occ&&open.occ!==row.key||open.date&&open.date>row.date||!(open.amt>0))return;
         lseen.add(ruleGroup);
-        var a=accById(r.acc),v=0;
-        if(a&&ruleOnAt(r,r.stageMask?forecastBalance:manualBefore,stage)){
-          v=potCents(open.amt);
-          if(ruleStops(r,a))v=Math.min(v,potCents(Math.max(0,ruleLeft(a,forecastBalance(a)+((manualAssigned.get(a.id)||0)+(carryOnAccount.get(a.id)||0))/100))));
-        }
+        var a=accById(r.acc);
+        if(a&&ruleOnAt(r,r.stageMask?forecastBalance:manualBefore,stage))dueRules.push(Object.assign({},r,{amt:open.amt}));
+    });
+    capCarryRows(dueCarry,dueRules,null,forecastBalance,carryOrigins).forEach(function(c){
+      carry+=potCents(c.amt);(row.carryItems||(row.carryItems=[])).push(c);
+      carryOnAccount.set(c.acc,(carryOnAccount.get(c.acc)||0)+potCents(c.amt));
+    });
+    dueRules.forEach(function(r){
+        var a=accById(r.acc),v=potCents(r.amt);
+        if(ruleStops(r,a))v=Math.min(v,potCents(Math.max(0,ruleLeft(a,forecastBalance(a)+((manualAssigned.get(a.id)||0)+(carryOnAccount.get(a.id)||0))/100))));
         if(a&&v>0)manualAssigned.set(a.id,(manualAssigned.get(a.id)||0)+v);
         legacy+=v;
         if(track&&v>0)row.manualItems.push({acc:r.acc,name:r.name,amt:v/100});
         if(v>0)staged.push({account:a,amount:v/100});
-      });
-    }
+    });
     if(row.actual)entries.forEach(function(e){if(e.type==='t'&&e.payKey===row.key&&e.from===row.account&&!e.demo&&!e.hist&&!e.skip&&!e.nobal&&isLiveId(e.from)&&!isLiveId(e.to))paid+=potCents(e.amt)});
 
     if(track){row.manualCents=legacy+carry;row.paidCents=paid;row.shortCents=Math.max(0,legacy+paid+carry-row.gross)}
@@ -5376,7 +5376,8 @@ function buildPlannedItems(from,days){
       balances.set(a.id,projected(a)+(e.kind==='in'?1:-1)*(+e.amt||0))});
     var phase=phaseIndex(S.planPhase,projected);
     activeAccounts().forEach(opening);
-    var carr=b.events.filter(function(e){return e.carry}),caps=new Map(capCarryRows(carr.map(function(e){return carryById.get(e.id)}),[],null,projected,origins).map(function(c){return [c.id,c.amt]}));
+    var carr=b.events.filter(function(e){return e.carry}),sameDayRules=carr.length?b.manual.filter(function(m){return ruleOnAt(m.rule,opening,phase)}).map(function(m){return Object.assign({},m.rule,{amt:m.amt})}):[];
+    var caps=new Map(capCarryRows(carr.map(function(e){return carryById.get(e.id)}),sameDayRules,null,projected,origins).map(function(c){return [c.id,c.amt]}));
     carr.forEach(function(e){var a=accById(e.acc);e.amt=caps.get(e.id)||0;if(a)balances.set(a.id,projected(a)+e.amt)});
     b.manual.sort(function(a,b){return a.scheduled.localeCompare(b.scheduled)||(+a.rule.day)-(+b.rule.day)});
     b.manual.forEach(function(m){var r=m.rule,a=accById(r.acc);if(!a||!ruleOnAt(r,opening,phase))return;

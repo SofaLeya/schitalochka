@@ -12,6 +12,18 @@ async function openApp(page, state, { width = 390, clock = '2026-12-30' } = {}) 
     const html = await response.text();
     if (!html.includes(MARKER)) throw new Error('marker missing');
     const probe = `var cgCounters={forecast:0,collect:0,ordinary:0};\n    var originalForecast=cashGapForecast,originalCollect=cashGapCollect,originalOrdinary=cashGapOrdinaryLimit;\n    cashGapForecast=function(){cgCounters.forecast++;return originalForecast.apply(this,arguments)};\n    cashGapCollect=function(){cgCounters.collect++;return originalCollect.apply(this,arguments)};\n    cashGapOrdinaryLimit=function(){cgCounters.ordinary++;return originalOrdinary.apply(this,arguments)};\n    window.__CG={\n      counts(){return {...cgCounters}},\n      resetCounts(){cgCounters={forecast:0,collect:0,ordinary:0}},\n      adopt(state){var raw=JSON.stringify(state);localStorage.setItem(KEY,raw);window.dispatchEvent(new StorageEvent('storage',{key:KEY,newValue:raw}))},
+      diskInit(dev,base){
+        ydSet({tok:'test',prov:'yd',dev,mod:base?'m0':undefined,chg:0,sent:0,bk:T});
+        if(base)ydBaseSet(base);
+        ydDir=async()=>{};ydDaily=async()=>{};
+        ydMeta=async()=>await window.mockDisk('meta');
+        ydDownload=async()=>await window.mockDisk('main');
+        ydUpload=async(path,body)=>await window.mockDisk('put',path===YD.file?'main':dev,JSON.parse(body));
+        ydListDevPacks=async()=>(await window.mockDisk('list')).map(path=>({path}));
+        ydDownloadPath=async path=>await window.mockDisk('get',path);
+      },
+      peerEdit(){S.entries.push({id:'B-only',date:T,type:'e',cat:'other',amt:37,acc:'main',upd:Date.now()});save()},
+      async syncDisk(){clearTimeout(YD.t);await ydSync();return {st:YD.st,msg:YD.msg,dirty:ydDirty(),base:ydBase(),local:JSON.parse(localStorage.getItem(KEY))}},
       forecast(){return cashGapForecast()},
       outlook(a){return vupsenPurchaseOutlook(a)},
       ask(q){return Vupsen.ask(q)},
@@ -1498,4 +1510,58 @@ test('safe temporary plan: overdue partial payout shows exact source/date/remain
   await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('podkopka-v1'));s.demo=true;window.__CG.adopt(s)});
   await expect(page.locator('[data-a=cashGapFinal]')).toHaveCount(0);
   await expect(page.locator('.cash-gap-uncertain [data-a=planNavigate]')).toHaveCount(0);
+});
+
+for(const first of ['A','B'])test('cloud cancellation survives stale shadow, independent offline spend and new device: '+first+' syncs first',async({browser})=>{
+  const today='2027-03-15',temp={from:today,until:'2027-03-18',ordinary:1000,v:700};
+  const seed=isolated({simple:false,dayLimit:1000,dayLimitTemp:temp,planFrom:today,rare:[],accounts:[{id:'main',name:'Карта',type:'main',start:20000}]});
+  const contexts=[],store={},read=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('podkopka-v1')));
+  let version=0,brokenShadow=false;
+  async function device(id,state){
+    const c=await browser.newContext({serviceWorkers:'block'});contexts.push(c);const page=await c.newPage();
+    await page.exposeFunction('mockDisk',(op,key,payload)=>{
+      if(op==='meta')return {modified:'m'+version};
+      if(op==='main')return store.main;
+      if(op==='list')return Object.keys(store).filter(k=>k!=='main');
+      if(op==='get'){if(brokenShadow)throw Error('offline shadow');return store[key]}
+      if(op==='put'){store[key]=payload;if(key==='main')version++;return true}
+      throw Error(op);
+    });
+    await openApp(page,state,{clock:today});
+    return page;
+  }
+  try{
+    const a=await device('A',seed),base=await read(a),b=await device('B',base);
+    for(const k of ['A','B','main'])store[k]={data:structuredClone(base)};
+    // Both clients make their edits offline. Confirm through the real Plan dialog.
+    await b.evaluate(()=>window.__CG.peerEdit());
+    await openPlan(a);await a.getByRole('button',{name:'Пересчитать лимит'}).click();
+    await a.getByRole('dialog').getByRole('button',{name:'Вернуть обычный'}).click();
+    expect((await read(a)).dayLimitTemp).toBeFalsy();
+    for(const [id,p] of [['A',a],['B',b]])await p.evaluate(([id,base])=>window.__CG.diskInit(id,base),[id,base]);
+    if(first==='B'){
+      brokenShadow=true;const stopped=await b.evaluate(()=>window.__CG.syncDisk());brokenShadow=false;
+      expect(stopped.st).toBe('err');expect(version).toBe(0);
+    }
+    for(const p of (first==='A'?[a,b,a]:[b,a,b])){
+      if(first==='A'&&p===b){
+        const blocked=await b.evaluate(async()=>{
+          const write=Storage.prototype.setItem;
+          Storage.prototype.setItem=function(k,v){if(k==='podkopka-v1')throw Error('quota');return write.call(this,k,v)};
+          try{return await window.__CG.syncDisk()}finally{Storage.prototype.setItem=write}
+        });
+        expect(blocked.st).toBe('err');expect(blocked.dirty).toBe(true);
+        expect(blocked.local.dayLimitTemp.v).toBe(700);expect(blocked.local.entries.filter(e=>e.id==='B-only')).toHaveLength(1);
+      }
+      const r=await p.evaluate(()=>window.__CG.syncDisk());
+      if(p===a)expect(r.base.dayLimitTemp).toBeFalsy();
+      expect(r.st,r.msg).toBe('ok');expect(r.dirty).toBe(false);
+    }
+    const c=await device('C',isolated({rare:[],accounts:[{id:'a1',type:'main',name:'Основная карта',start:0}]}));
+    await c.evaluate(()=>window.__CG.diskInit('C',null));
+    const r=await c.evaluate(()=>window.__CG.syncDisk());
+    expect(r.st,r.msg).toBe('ok');expect(r.local.dayLimitTemp).toBeFalsy();expect(r.local.entries.filter(e=>e.id==='B-only')).toHaveLength(1);
+    expect(await c.evaluate(()=>window.__CG.limit())).toBe(1000);
+    await c.reload();expect((await read(c)).dayLimitTemp).toBeFalsy();expect((await read(c)).entries.filter(e=>e.id==='B-only')).toHaveLength(1);
+  }finally{await Promise.all(contexts.map(c=>c.close()))}
 });

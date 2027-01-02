@@ -8880,7 +8880,7 @@ function viewHomeSimple(){
   var hero='<div class="card hero">'+homeHeroHead()+homeBalanceHelp()+homeBalanceRow(bal)+heroCards()+'<div class="stats">'+(irr?statTile('Хватит',irr.value,null,null,'main'):statTile('На сегодня',todayLeft==null?'—':money(todayLeft),null,null,'main'))+statTile('В среднем',money(lnet/dnum))+statTile('За месяц',money(lnet))+'</div>'+homeBudgetDetails(null,spentToday,todayLeft,{avg:lnet/dnum,total:lnet,extra:0,irrNote:irr&&irr.note})+'</div>';
   var rec=S.entries.slice().reverse().sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0}).slice(0,6);
   var recent='<div class="card"><h2>🧾 Последние записи</h2>'+(rec.length?'<div class="list">'+rec.map(function(x){return entryRow(x)}).join('')+'</div>':'<p class="empty">Пока пусто. Запиши первую трату, и тут появится история.</p><div class="btns"><button class="btn sm" data-a="newEntry">Добавить трату</button></div>')+'<div class="btns"><button class="btn ghost sm" data-a="tab" data-v="hist">Вся история</button></div></div>';
-  return demo+oneNote()+fcHero(hero)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+modeSwitch()+walletNavCard()+tplCard()+recent;
+  return demo+oneNote()+ydArchiveNotice()+fcHero(hero)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+modeSwitch()+walletNavCard()+tplCard()+recent;
 }
 function irrSummary(){var P=fcPace();if(P.kn<5)return {value:'…',note:'Мало записей для прогноза'};var r=fcRun(P.pace);return {value:r.date?r.days+' '+plw(r.days,'день','дня','дней'):'3+ мес.',note:r.date?'Хватит до '+r.date.slice(8)+'.'+r.date.slice(5,7):'Хватит при этом темпе'}}
 function tileStars(){return '<svg class="tile-stars" viewBox="0 0 104 28" preserveAspectRatio="none" aria-hidden="true" focusable="false"><g fill="currentColor" opacity=".65"><path d="M12 11Q12 19 20 19Q12 19 12 27Q12 19 4 19Q12 19 12 11ZM92 11Q92 19 100 19Q92 19 92 27Q92 19 84 19Q92 19 92 11ZM25 21Q25 25 29 25Q25 25 25 29Q25 25 21 25Q25 25 25 21ZM79 21Q79 25 83 25Q79 25 79 29Q79 25 75 25Q79 25 79 21ZM8 1Q8 4 11 4Q8 4 8 7Q8 4 5 4Q8 4 8 1ZM96 1Q96 4 99 4Q96 4 96 7Q96 4 93 4Q96 4 96 1Z"/></g><path d="M2 5V18Q2 26 12 26M102 5V18Q102 26 92 26" stroke="currentColor" fill="none" stroke-width=".8" opacity=".4"/></svg>'}
@@ -8918,7 +8918,7 @@ function viewHome(){
    statTile('За месяц',money(lnet))+'</div>'+homeBudgetDetails(pd,spentToday,todayLeft,{avg:lnet/dnum,total:lnet,extra:Math.round(exp-sum(life(me),'e')),irrNote:irr&&irr.note})+'</div>';
   var demo=S.demo?'<div class="note info"><b>Это примеры</b><span class="fine">Записи и свободные деньги ниже показаны для знакомства. Когда захочешь, очисти их.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="clearDemo">Очистить примеры</button><button class="btn sm ghost" data-a="help">Как пользоваться</button></div></div>':'';
   var pend=pendingPayouts(),nudge=pend.length?'<div class="note info"><b>Разложить по плану</b><span>Выплат ждёт раскладки: '+pend.length+', всего '+money(pend.reduce(function(a,p){return a+p.sum},0))+' в копилки.</span><div class="btns" style="margin-top:8px"><button class="btn sm" data-a="planPendingOpen">Открыть</button></div></div>':'';
-  return demo+oneNote()+fcHero(hero,events)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+nudge+modeSwitch()+walletNavCard()+tplCard();
+  return demo+oneNote()+ydArchiveNotice()+fcHero(hero,events)+monsterCard(me,lnet,dnum)+(S.nopet?progCard():'')+nudge+modeSwitch()+walletNavCard()+tplCard();
 }
 
 
@@ -16107,7 +16107,7 @@ document.addEventListener('click',function(ev){
     sh={id:null,d:draftTransfer};entrySheet();
   }
   else if(a==='editAcc'){var ac=accById(id);if(ac&&ac.archived){toast('Сначала верни счёт из архива.');return}if(ac){var detailsId=sh&&sh.accountDetails;if(detailsId){NAV.walletReturn=function(){accountDetails(detailsId)};NAV.walletNest=true}sh={ac:true,id:id,d:{ico:ac.ico||'',goal:ac.goal?String(ac.goal):'',monthly:ac.monthly?String(ac.monthly):'',name:ac.name,type:ac.type,cur:ac.cur&&CUR[ac.cur]?ac.cur:baseCur(),live:!!ac.live,planSpend:ac.planSpend===undefined?!!ac.live:!!ac.planSpend,dk:ac.dk||'',start:String(Math.round((ac.type==='debt'?Math.abs(accBalN(ac)):accBalN(ac))*100)/100)}};accSheet()}}
-  else if(a==='delAcc'){var ac=accById(sh.id),err=canArchiveAccount(ac);if(err)return showErr(err);var _sn=JSON.stringify(S);ac.archived=true;ac.archivedAt=T;itemTouch('accounts',ac);save();closeSheet();if(!NAV.walletPage)render();undoSnap(_sn,'Счёт в архиве. История сохранена.')}
+  else if(a==='delAcc'){var ac=accById(sh.id),err=canArchiveAccount(ac);if(err)return showErr(err);var _sn=JSON.stringify(S);delete ac.archiveSyncNotice;ac.archived=true;ac.archivedAt=T;itemTouch('accounts',ac);save();closeSheet();if(!NAV.walletPage)render();undoSnap(_sn,'Счёт в архиве. История сохранена.')}
   else if(a==='unarchiveAcc'){var ac=accById(id);if(ac&&ac.archived){if(ac.unknownAccount){toast('Исходный остаток неизвестен. Восстанови счёт из резервной копии.');return}var _sn=JSON.stringify(S);delete ac.archived;delete ac.archivedAt;itemTouch('accounts',ac);save();refreshWalletOrRender();undoSnap(_sn,'Счёт восстановлен')}}
   else if(a==='newTransfer'){sh={id:null,d:newDraft('t')};tDefaults(sh.d);entrySheet()}
   else if(a==='newDeposit'||a==='newWithdraw'){var fd=activeAccounts().filter(function(x){return x.type==='save'})[0];if(!fd){sh={ac:true,id:null,d:{name:'',type:'save',start:''}};accSheet();return}
@@ -17486,6 +17486,8 @@ async function planHistRestore(){
     if(restoredFlag){S.planHistRestored=1;S.planHistRestoreRev=PLAN_HIST_RESTORE_REV}
     YD.phrBusy=false;
     if(YD.phrNeedSync){YD.phrNeedSync=false;ydChanged()}
+    // A user-requested pull must run even when restoration made no changes.
+    var resume=YD.pullAfterRestore;if(resume){YD.pullAfterRestore=null;YD.pendingRestorePull=null;YD.again=false;clearTimeout(YD.t);ydSync().then(resume,resume)}
   }
 }
 /* Склейка трёх версий: b - общая (что было в Диске при прошлой синхронизации), l - это устройство, r - Диск сейчас.
@@ -17501,7 +17503,7 @@ var SYNC_ENTRY_FIELDS=['type','amt','cat','date','note','acc','from','to','for',
 var SYNC_ID_LISTS={entries:1,rules:1,recur:1,incomes:1,accounts:1,rare:1};
 var SYNC_KIND_FIELDS={
   entries:SYNC_ENTRY_FIELDS,
-  accounts:['name','type','start','cur','goal','monthly','live','planSpend','dk','ico','archived','archivedAt','adj','unknownAccount','demoStart'],
+  accounts:['name','type','start','cur','goal','monthly','live','planSpend','dk','ico','archived','archivedAt','adj','unknownAccount','archiveSyncNotice','demoStart'],
   rules:['name','amt','day','acc','after','stop','cur'],
   recur:['name','amt','day','cat','acc','cur','every','from','repeat','repeatPast','payroll','legacyBefore'],
   incomes:['name','day','amt','acc','cur','source','sourceParent','added','payroll'],
@@ -17520,7 +17522,7 @@ function tombClear(id){if(S.tomb&&id)delete S.tomb[id]}
 function goneTouch(kind,ids){goneEnsure();if(!S.gone[kind]||typeof S.gone[kind]!=='object')S.gone[kind]={};var t=Date.now();(ids||[]).forEach(function(id){if(id)S.gone[kind][id]=t})}
 function goneClear(kind,id){if(S.gone&&S.gone[kind]&&id)delete S.gone[kind][id]}
 function entryTouch(e){if(e&&typeof e==='object'){e.upd=typeof e.id==='string'&&e.id.startsWith('pay1_')?Math.max(Date.now(),entryUpd(e),+(tombMap(S)[e.id]||0)+1):Date.now();if(e.id)tombClear(e.id)}}
-function itemTouch(kind,e){if(e&&typeof e==='object'){e.upd=Date.now();if(e.id)goneClear(kind,e.id)}}
+function itemTouch(kind,e){if(e&&typeof e==='object'){e.upd=kind==='accounts'?Math.max(Date.now(),itemUpd(e)+1):Date.now();if(e.id)goneClear(kind,e.id)}}
 function syncContentSig(kind,e){
   if(!e)return '';
   var fields=SYNC_KIND_FIELDS[kind]||SYNC_ENTRY_FIELDS,o={},i,k;
@@ -17795,7 +17797,34 @@ function ydCheckPayMerge(b,l,r,merged){
     if(leftNew&&rightNew)throw {code:'pay-conflict'};
   });
 }
-function merge3State(b,l,r){
+// Never change ledger entries to reconcile an archive. Only known accounts explicitly
+// archived by the current UI are eligible (not migrated placeholders). Inspect the
+// *final* union with the same native-balance and dependency guard as the archive UI.
+// This is synchronous: S and both source snapshots are untouched on return.
+function ydRepairArchives(data){
+  if(!data||!Array.isArray(data.entries)||!Array.isArray(data.accounts))return data;
+  var candidates=data.accounts.filter(function(a){return a&&a.archived&&a.archivedAt&&!a.unknownAccount&&a.type!=='main'});
+  if(!candidates.length)return data;
+  var previous=S,reopen=new Set();
+  try{
+    S=data;
+    candidates.forEach(function(a){if(canArchiveAccount(a))reopen.add(a.id)});
+  }finally{S=previous}
+  if(!reopen.size)return data;
+  return Object.assign({},data,{accounts:data.accounts.map(function(a){
+    if(!reopen.has(a.id))return a;
+    // Deterministic and newer than the rejected archive, so a stale device shadow
+    // can't win it back. A later intentional archive clears the explanation.
+    var copy=Object.assign({},a,{archived:false,archiveSyncNotice:true,upd:itemUpd(a)+1});
+    delete copy.archivedAt;return copy;
+  })});
+}
+function ydArchiveNotice(){
+  return (S.accounts||[]).filter(function(a){return a.archiveSyncNotice&&!a.archived}).map(function(a){
+    return '<p class="note info fine">Счёт «'+esc(accName(a))+'» возвращён из архива: после синхронизации у него остался баланс или связанные операции. Проверь счёт в кошельке.</p>';
+  }).join('');
+}
+function merge3State(b,l,r,foldingShadows){
   var merged=merge3(b,l,r);
   if(!merged)return merged;
   ydCheckPayMerge(b,l,r,merged);
@@ -17804,6 +17833,7 @@ function merge3State(b,l,r){
   var winner=[b,l,r].reduce(function(best,s){return tempCompare(s,best)>0?s:best},null);
   var op=tempOp(winner);
   if(op)merged=tempProject(Object.assign({},merged,{dayLimitTempOp:winner.dayLimitTempOp}),op);
+  if(!foldingShadows)merged=ydRepairArchives(merged);
   var yearDismissals=yearForestClosedYears(b,l,r);
   if(yearDismissals.length)merged=Object.assign({},merged,{yrForestClosedYears:yearDismissals});
   if(!(b&&b.markSkipRev||l&&l.markSkipRev||r&&r.markSkipRev))return merged;
@@ -17896,7 +17926,7 @@ async function ydCloudUnion(mainPack){
   if(shadowFail)throw {code:'shadow',message:'dev-shadow'};
   if(!states.length)return null;
   var u=states[0];
-  for(var j=1;j<states.length;j++)u=merge3State(null,u,states[j]);
+  for(var j=1;j<states.length;j++)u=merge3State(null,u,states[j],true);
   return u;
 }
 function ydLocalCoveredByCloud(local,cloud){
@@ -17973,11 +18003,13 @@ function ydApplyMerged(merged,mod){
   if(document.getElementById('ov')&&!document.getElementById('ov').hidden&&!document.getElementById('yd_box')){try{closeSheet()}catch(e){}}render();
   return true;
 }
-async function ydAdopt(r,mod){
+async function ydAdopt(r,mod,repairMain){
   if(loadCorrupt)return false;
   var data=r&&r.data?r.data:r;
-  if(!ydApplyMerged(data,null))return false;
+  var checked=ydRepairArchives(data);
+  if(!ydApplyMerged(checked,null))return false;
   var patch={sent:ydGet().chg||0};
+  if(checked!==data||repairMain)patch.chg=Math.max(Date.now(),patch.sent+1);
   if(mod!=null)patch.mod=mod;
   if(!await ydConfirmCommit(data,patch))return false;
   return true;
@@ -18002,7 +18034,7 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   // запроса метаданных тоже должно пережить применение облачного union.
   var live=JSON.parse(JSON.stringify(S));
   var merged=merge3State(prevBase,live,union);
-  if(!ydLocalCoveredByCloud(snapObj,union)||!ydLocalCoveredByCloud(live,union)){
+  if(ydRepairArchives(gotData)!==gotData||ydRepairArchives(union)!==union||!ydLocalCoveredByCloud(snapObj,union)||!ydLocalCoveredByCloud(live,union)){
     if(!m3eq(merged,live)&&!ydApplyMerged(merged,null))return {ok:false,local:true};
     if(!ydSet({chg:Math.max(Date.now(),(ydGet().sent||0)+1,(ydGet().chg||0)+1)}))return {ok:false,local:true}; // pending не сбрасываем, пока live не покрыт
     return {ok:false,merged:merged,union:union};
@@ -18016,7 +18048,14 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   return {ok:true,union:union,merged:merged,meta:nm2};
 }
 async function ydSync(){
-  if(loadCorrupt||!ydOn())return;if(YD.phrBusy){YD.again=true;return}if(YD.busy){YD.again=true;return}
+  if(loadCorrupt||!ydOn())return;
+  if(YD.phrBusy){
+    // Keep the low-level operation nonblocking for callers already holding the
+    // restoration lock. Manual sync callers can await the separate queued pull.
+    if(!YD.pendingRestorePull)YD.pendingRestorePull=new Promise(function(done){YD.pullAfterRestore=done});
+    YD.again=true;YD.st='wait';ydBadge();return;
+  }
+  if(YD.busy){YD.again=true;return}
   if(gdExpired()){YD.st='exp';ydBadge();return}
   YD.busy=true;YD.st='wait';YD.msg='';ydBadge();
   try{
@@ -18047,21 +18086,27 @@ async function ydSync(){
       if(loadCorrupt){YD.busy=false;ydBadge();return}
     }
     if(loadCorrupt){YD.busy=false;ydBadge();return}
-    var cloudChanged=!!(cloud&&(!base||!m3eq(cloud,base)|| (meta&&meta.modified!==m.mod)));
+    var checkedCloud=ydRepairArchives(cloud),rawNeedsRepair=rd&&ydRepairArchives(rd)!==rd;
+    var cloudChanged=!!(cloud&&(checkedCloud!==cloud||rawNeedsRepair||!base||!m3eq(cloud,base)|| (meta&&meta.modified!==m.mod)));
     if(cloud&&cloudChanged){
       var same=JSON.stringify(cloud)===JSON.stringify(S);
-      if(same){if(!await ydConfirmCommit(cloud,meta?{mod:meta.modified}:null))throw {code:'save'}}
+      if((same&&checkedCloud===cloud)||(checkedCloud!==cloud&&m3eq(S,checkedCloud))){
+        var samePatch={};if(meta)samePatch.mod=meta.modified;
+        // A healed shadow or an already saved local repair is not proof that the main file is healed.
+        if(checkedCloud!==cloud||rawNeedsRepair)samePatch.chg=Math.max(Date.now(),(m.sent||0)+1,(m.chg||0)+1);
+        if(!await ydConfirmCommit(cloud,samePatch))throw {code:'save'};
+      }
       else if(!m.mod&&!ydEmpty()){
         var cnt=(cloud.entries||[]).filter(function(e){return !e.demo}).length;
         // пустой Диск — не спрашиваем, просто отправим локальные данные
         if(ydEmpty(cloud)){var emptyPatch={chg:Date.now()};if(meta)emptyPatch.mod=meta.modified;if(!await ydConfirmCommit(cloud,emptyPatch))throw {code:'save'}}
-        else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){if(loadCorrupt){YD.busy=false;ydBadge();return}if(!await ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
+        else if(await uiConfirm('В '+(gdOn()?'Google Диске':'Яндекс Диске')+' уже есть данные считалОчки ('+cnt+' записей). Какие оставить на этом устройстве?\n\nЕсли оставить эти, версия из Диска сохранится в папке «Копии».','Взять из Диска','Оставить эти')){if(loadCorrupt){YD.busy=false;ydBadge();return}if(!await ydAdopt({data:cloud},meta&&meta.modified,rawNeedsRepair))throw {code:'save'}}
         else{await ydDir();if(loadCorrupt){YD.busy=false;ydBadge();return}if(r)await ydUpload(YD.dir+'/до-подключения-'+iso(new Date())+'.json',JSON.stringify(r));if(loadCorrupt){YD.busy=false;ydBadge();return}if(!await ydConfirmCommit(cloud,{mod:meta&&meta.modified,chg:Date.now()}))throw {code:'save'}}
       }
-      else if(ydEmpty()){if(!await ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
+      else if(ydEmpty()){if(!await ydAdopt({data:cloud},meta&&meta.modified,rawNeedsRepair))throw {code:'save'}}
       else{
         var mine=JSON.parse(JSON.stringify(S)),merged=merge3State(ydBase(),mine,cloud);
-        if(m3eq(merged,cloud)){if(!await ydAdopt({data:cloud},meta&&meta.modified))throw {code:'save'}}
+        if(m3eq(merged,cloud)){if(!await ydAdopt({data:cloud},meta&&meta.modified,rawNeedsRepair))throw {code:'save'}}
         else{
           if(!m3eq(merged,mine)){if(!ydApplyMerged(merged,null))throw {code:'save'}}
           var minePatch={chg:Date.now()};if(meta)minePatch.mod=meta.modified;
@@ -18097,11 +18142,12 @@ async function ydSync(){
   YD.busy=false;ydBadge();
   if(YD.again){YD.again=false;setTimeout(ydSync,300)}
 }
+function ydRequestSync(){var run=ydSync();return YD.pendingRestorePull||run}
 function ydTap(){ // одна кнопка в шапке: забрать новое из Диска и отправить своё
   if(loadCorrupt){toast('Сначала восстанови данные',true);return}
   if(!ydOn())return;if(gdExpired()){gdLogin(true);return}if(YD.busy){toast('Уже синхронизирую…');return}
   toast('Синхронизирую…');
-  Promise.resolve(ydSync()).then(function(){if(YD.st==='ok'&&!ydDirty())toast('Готово, всё синхронизировано с Диском');else if(YD.st==='err')toast('Не получилось: '+(YD.msg||ydErr()),true);else if(ydDirty())toast('Ещё синхронизирую…')})}
+  Promise.resolve(ydRequestSync()).then(function(){if(YD.st==='ok'&&!ydDirty())toast('Готово, всё синхронизировано с Диском');else if(YD.st==='err')toast('Не получилось: '+(YD.msg||ydErr()),true);else if(ydDirty())toast('Ещё синхронизирую…')})}
 function ydChanged(){if(loadCorrupt||!ydOn())return;if(YD.phrBusy){YD.phrNeedSync=true;return}var m=ydGet();if(!ydSet({chg:Math.max(Date.now(),(m.chg||0)+1,(m.sent||0)+1)})){
     YD.lostChange=uid();try{localStorage.setItem('yd-change-pending',YD.lostChange)}catch(e){}
   }clearTimeout(YD.t);YD.t=setTimeout(ydSync,1000)}
@@ -18117,7 +18163,7 @@ function ydPanel(){var m=ydGet(),h='';
       '<p class="fine" style="margin:4px 0 0">'+(gdOn()?'Копии за последние 14 дней лежат там же, в папке «считалОчка».':'Копии за последние 14 дней лежат там же, в папке «Копии».')+'</p>'+
       '<div class="btns" style="margin-top:8px"><button type="button" class="btn ghost sm" data-a="ydNow">Синхронизировать сейчас</button><button type="button" class="btn ghost sm" data-a="ydOut">Отключить</button></div>';
   }
-  return h}
+  return h+ydArchiveNotice()}
 function ydBadge(){renderBadge();var b=document.getElementById('yd_box');if(b)b.innerHTML=ydPanel()}
 function ydOut(){uiConfirm('Отключить '+cloudName()+' на этом устройстве? Данные останутся и тут, и в Диске.','Отключить').then(function(y){if(y)ydOut2()})}
 function ydOut2(){

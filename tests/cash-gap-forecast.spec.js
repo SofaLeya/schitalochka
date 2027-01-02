@@ -23,7 +23,7 @@ async function openApp(page, state, { width = 390, clock = '2026-12-30' } = {}) 
         ydDownloadPath=async path=>await window.mockDisk('get',path);
       },
       peerEdit(){S.entries.push({id:'B-only',date:T,type:'e',cat:'other',amt:37,acc:'main',upd:Date.now()});save()},
-      async syncDisk(){clearTimeout(YD.t);await ydSync();return {st:YD.st,msg:YD.msg,dirty:ydDirty(),base:ydBase(),local:JSON.parse(localStorage.getItem(KEY))}},
+      async syncDisk(){clearTimeout(YD.t);await ydRequestSync();return {st:YD.st,msg:YD.msg,dirty:ydDirty(),base:ydBase(),local:JSON.parse(localStorage.getItem(KEY))}},
       forecast(){return cashGapForecast()},
       outlook(a){return vupsenPurchaseOutlook(a)},
       ask(q){return Vupsen.ask(q)},

@@ -18065,6 +18065,16 @@ async function ydPushConfirmed(snapObj,chg,prevBase){
   return {ok:true,union:union,merged:merged,meta:nm2};
 }
 async function ydSync(){
+  try{return await ydSyncRun()}
+  finally{
+    // Only the last actual pass settles the coalesced manual request. An internal
+    // call which merely queues work must not block (e.g. plan history owns the lock).
+    if(YD.resolveManualPull&&!YD.busy&&!YD.phrBusy&&!YD.retryTimer){
+      var resolve=YD.resolveManualPull;YD.resolveManualPull=null;YD.manualPull=null;resolve();
+    }
+  }
+}
+async function ydSyncRun(){
   if(loadCorrupt||!ydOn())return;
   if(YD.phrBusy){
     // Keep the low-level operation nonblocking for callers already holding the
@@ -18073,6 +18083,7 @@ async function ydSync(){
     YD.again=true;YD.st='wait';ydBadge();return;
   }
   if(YD.busy){YD.again=true;return}
+  if(YD.retryTimer){clearTimeout(YD.retryTimer);YD.retryTimer=null}
   if(gdExpired()){YD.st='exp';ydBadge();return}
   YD.busy=true;YD.st='wait';YD.msg='';ydBadge();
   try{
@@ -18157,9 +18168,14 @@ async function ydSync(){
     else {YD.st='wait'}
   }catch(e){YD.st=ydOn()?'err':'off';if(!(e&&e.code===401))YD.msg=ydErr(e)}
   YD.busy=false;ydBadge();
-  if(YD.again){YD.again=false;setTimeout(ydSync,300)}
+  if(YD.again){YD.again=false;YD.retryTimer=setTimeout(function(){YD.retryTimer=null;void ydSync()},300)}
 }
-function ydRequestSync(){var run=ydSync();return YD.pendingRestorePull||run}
+function ydRequestSync(){
+  if(YD.manualPull)return YD.manualPull;
+  var request=new Promise(function(done){YD.resolveManualPull=done});YD.manualPull=request;
+  if(!YD.retryTimer)void ydSync();
+  return request;
+}
 function ydTap(){ // одна кнопка в шапке: забрать новое из Диска и отправить своё
   if(loadCorrupt){toast('Сначала восстанови данные',true);return}
   if(!ydOn())return;if(gdExpired()){gdLogin(true);return}if(YD.busy){toast('Уже синхронизирую…');return}

@@ -2907,7 +2907,7 @@ function sourceStartFactor(p,ym,part){
   if(ym!==startYm)return ym<startYm?0:1;
   var days=p.days&&p.days.length?p.days:[1,2,3,4,5],total=0,worked=0;
   for(var d=part==='second'?16:1;d<=(part==='first'?15:+planned(ym,31).slice(8));d++){
-    var date=planned(ym,d),wd=date==='2027-02-20'&&sourceCalendarMode(p)==='ru'?1:parse(date).getDay();
+    var date=planned(ym,d),wd=sourceScheduleWeekday(date,p);
     if(days.indexOf(wd)<0||!isPayWorkday(date,p))continue;
     total++;
     if(date>=p.workStart)worked++;
@@ -2933,13 +2933,15 @@ function payDateForSource(ym,day,p){
   while(!isPayWorkday(d,p)&&g<20){d=iso(addDays(parse(d),-1));g++}
   return d;
 }
+function sourceScheduleWeekday(d,p){
+  var wd=parse(d).getDay();
+  return (wd===0||wd===6)&&sourceCalendarMode(p)==='ru'&&isPayWorkday(d,p)?1:wd;
+}
 function sourceScheduledOn(d,p){
   if(!d)return false;
   if(!isPayWorkday(d,p||{calendar:'ru'}))return false;
   if(!(p&&Array.isArray(p.days)&&p.days.length))return true;
-  var wd=parse(d).getDay();
-  if((p.calendar||'ru')==='ru'&&!isWorkday(d)&&isPayWorkday(d,p))wd=1;
-  return p.days.indexOf(wd)>=0;
+  return p.days.indexOf(sourceScheduleWeekday(d,p))>=0;
 }
 function sourceWdIn(ym,p){
   var a=ym.split('-'),n=dim(+a[0],+a[1]-1),c=0;
@@ -3172,9 +3174,7 @@ function buildIncomeRows(ym,definitions){
        var net=incomePlanMode(p)==='stats'?statsSourceMonthly(r):sourceNet(p);
        if(p.freq==='twice'&&p.kind==='tk'&&p.method!=='fixed'&&p.basis==='month'){
          var adv=p.advance,cal=sourceCalendarMode(p);
-         var payHrs=+p.hours||8,stdH=8,grossPay=sourcePayrollGross(p);
-         if(!p.workStart&&+p.fullRateSalary>0&&p.method==='hours'&&payHrs>0&&payHrs!==stdH)
-           net=p.net!==false?grossPay:Math.round(grossPay*(1-(+p.tax||0)/100)*100)/100;
+         var payHrs=+p.hours||8,grossPay=sourcePayrollGross(p);
          if(adv&&(adv.mode==='pct'||adv.mode==='fixed')&&+adv.value>0){
            /* аванс pct/fixed — доля от месячного net; даты/календарь — через shift */
            if(adv.mode==='fixed'){var fv=Math.round(+adv.value*100)/100;row.amt=o.slot===0?Math.min(fv,net):Math.max(0,Math.round((net-fv)*100)/100)}
@@ -3271,15 +3271,34 @@ function incomeCancellationEntries(row,period){
 }
 function incomeReceived(r,periodYm){
   var sym=r.sourceYM||periodYm,sch=r.scheduled||null,nom=r.nominal||(r.day!=null?planned(sym,+r.day):null);
+  var key=payKey(r);
   return viewLinkedEntries('iid').filter(function(x){
-    if(x.skip||x.type!=='i'||!incomeIidMatch(x.iid,r))return false;
+    if(x.skip||x.type!=='i'||!x.iid)return false;
+    if(x.iid===key&&key!==r.id)return !x.payYm||x.payYm===sym;
+    // A shifted row may store the slot id with its nominal date, never its sibling's id.
+    var dated=nom&&(r.id===x.iid+'~'+nom||x.iid===r.id+'~'+nom);
+    if(x.iid!==r.id&&!dated)return false;
+    if(x.payYm&&x.payYm!==sym)return false;
+    if(dated&&x.iid.endsWith('~'+nom))return true; // dated receipt survives a later calendar change
+    // A bare ID in old weekly/daily records means a source, not a particular payday.
+    // Consider actual and nominal dates: holidays can move two paydays to one date.
+    if(dated&&r.id===x.iid+'~'+nom&&key.endsWith('#'+nom)){
+      if(x.date!==sch&&x.date!==nom)return false;
+      var periods=x.payYm?[sym]:[sym,nextYM(sym,-1),nextYM(sym,1)];
+      var possible=new Set();
+      periods.forEach(function(m){incomeRowsForPeriod(m).forEach(function(q){
+        if(q.parent===x.iid&&q.id===x.iid+'~'+q.nominal&&(q.nominal===x.date||q.scheduled===x.date))
+          possible.add(payKey(q));
+      })});
+      return possible.size===1&&possible.has(key);
+    }
     /* One cash receipt → one nominal period (never reuse last month's iid for the next). */
     if(x.payYm)return x.payYm===sym;
     if(sch&&x.date===sch)return true;
     if(nom&&x.date===nom)return true;
     /* Exact occurrence id, late mark: only on/after this payday or inside the nominal month. */
     if(x.iid===r.id&&(r.parent||String(r.id).indexOf('~')>=0)){
-      if(sch&&x.date>=sch)return true;
+      if(nom&&r.id.endsWith('~'+nom)&&sch&&x.date>=sch)return true;
       return x.date.slice(0,7)===sym;
     }
     if(!sch&&!nom)return x.date.slice(0,7)===sym;
@@ -6656,10 +6675,7 @@ function payrollExpected(r,ym,opts){
  var leaveOpts=(!ignoreLeave&&opts&&opts.period)?{period:opts.period}:null;
  for(var d=1;d<=n;d++){
    var dt=planned(m,d);if(!isPayWorkday(dt,calSrc))continue;
-   var wd=parse(dt).getDay();
-   /* перенесённый рабочий день (как 2027-02-20) — считать пн для графика пн–пт */
-   if(calSrc.calendar==='ru'&&!isWorkday(dt)&&isPayWorkday(dt,calSrc))wd=1;
-   if(calSrc.calendar==='ru'&&dt==='2027-02-20')wd=1;
+   var wd=sourceScheduleWeekday(dt,calSrc);
    var short=(sd[a[0]]||[]).indexOf(dt.slice(5))>=0;
    if(!sd[a[0]])short=['01-01','02-23','03-08','05-01','05-09','06-12','11-04'].indexOf(iso(addDays(parse(dt),1)).slice(5))>=0;
    if(calSrc.calendar==='none')short=false;
@@ -14615,13 +14631,16 @@ function avgMonthIncInfoForSource(src,asOf){
   /* История для отпускных. Неполные месяцы (одна выплата из двух) не считаем полным заработком;
      при короткой истории — явная плановая оценка sourceMonthNet. */
   if(!src)return {am:avgMonthInc(),fromPlan:false,n:0};
-  var cur=(asOf||T).slice(0,7),tot=0,n=0,plan=sourceMonthNet(src),p=src.source||{},ids=sourceHistIds(src);
+  var cur=(asOf||T).slice(0,7),tot=0,n=0,plan=sourceMonthNet(src),p=src.source||{},ids=sourceHistIds(src),ccy=incomeCur(src);
   for(var k=1;k<=12;k++){
-    var m=nextYM(cur,-k),v=S.entries.reduce(function(a,x){
+    var m=nextYM(cur,-k),complete=true,v=S.entries.reduce(function(a,x){
       if(x.type!=='i'||x.skip||x.demo||x.cat==='refund'||x.date.slice(0,7)!==m)return a;
-      return entryBelongsToIds(x.iid,ids)&&!String(x.iid).includes('vacpay:')?a+x.amt:a;
+      if(!entryBelongsToIds(x.iid,ids)||String(x.iid).includes('vacpay:'))return a;
+      if(ccy===baseCur())return a+x.amt;
+      if(x.oc===ccy&&+x.oa>0)return a+(+x.oa);
+      complete=false;return a;
     },0);
-    if(!(v>0))continue;
+    if(!complete||!(v>0))continue;
     /* twice: меньше ~¾ плана — скорее одна выплата (аванс/окончаловка), не полный месяц */
     if(p.freq==='twice'&&plan>0&&v<plan*0.75)continue;
     tot+=v;n++;
@@ -14629,7 +14648,7 @@ function avgMonthIncInfoForSource(src,asOf){
   if(n>=3)return {am:tot/n,fromPlan:false,n:n};
   if(plan>0)return {am:plan,fromPlan:true,n:n};
   if(n>0)return {am:tot/n,fromPlan:false,n:n};
-  return {am:avgMonthInc(),fromPlan:true,n:0};
+  return {am:ccy===baseCur()?avgMonthInc():0,fromPlan:true,n:0};
 }
 function avgMonthIncForSource(src){return avgMonthIncInfoForSource(src).am}
 function wdIn(ym){var a=ym.split('-'),n=dim(+a[0],+a[1]-1),c=0;for(var i=1;i<=n;i++)if(isWorkday(ym+'-'+p2(i)))c++;return c||1}
@@ -14637,14 +14656,19 @@ function perEst(p){var am=avgMonthInc(),ad=am/29.3,miss={},days=0,d=p.from;
   while(d<=p.to){days++;if(isWorkday(d)){var ym=d.slice(0,7);miss[ym]=(miss[ym]||0)+1}d=iso(addDays(parse(d),1))}
   var loss=0,lossBy={};Object.keys(miss).forEach(function(ym){var v=am*miss[ym]/wdIn(ym);lossBy[ym]=v;loss+=v});
   var charged=vacChargedDays(p.from,p.to);
-  var pay=p.kind==='vac'?ad*charged:p.kind==='sick'?ad*days*0.8:0,pd=iso(addDays(parse(p.from),-3));var g=0;while(!isWorkday(pd)&&g<10){pd=iso(addDays(parse(pd),-1));g++}
+  var pay=p.kind==='vac'?ad*charged:p.kind==='sick'?ad*days*0.8:0,pd=vacPayDate(p.from);
   var r100=function(v){return Math.round(v/100)*100};
   return {am:am,ad:ad,days:days,charged:charged,miss:miss,lossBy:lossBy,loss:r100(loss),pay:r100(pay),payDate:pd}}
 function vacPayDate(from){
-  var date=iso(addDays(parse(from),-3)),limit=10;
-  while(!isWorkday(date)&&limit--)date=iso(addDays(parse(date),-1));
-  return date;
+  if(!tempOpDate(from))return '';
+  var date=iso(addDays(parse(from),-3));
+  for(var i=0;i<366;i++){
+    if(isWorkday(date))return date;
+    date=iso(addDays(parse(date),-1));
+  }
+  return ''; // No corroborated workday in an entire year; do not invent a payment date.
 }
+function roundSourceEstimate(v,src){return incomeCur(src)==='RUB'?Math.round(v/100)*100:Math.round(v*100)/100}
 function perEstForSource(per,src){
   /* Отпускные — от среднего (история/план). Потеря: payroll hours/days — как payrollExpected; иначе доля оклада по графику. */
   var p=src&&src.source||{},pol=sourcePolicyForPeriod(per,src);
@@ -14697,7 +14721,7 @@ function perEstForSource(per,src){
   if(pol==='pause')pay=0;
   if(pol==='keep'||pol==='manual'){lossByFirst={};lossBySecond={}}
   var pd=vacPayDate(per.from);
-  var r100=function(v){return Math.round(v/100)*100};
+  var r100=function(v){return roundSourceEstimate(v,src)};
   var rf={},rs={};Object.keys(lossByFirst||{}).forEach(function(k){rf[k]=r100(lossByFirst[k])});
   Object.keys(lossBySecond||{}).forEach(function(k){rs[k]=r100(lossBySecond[k])});
   if(usePay)Object.keys(lossBy).forEach(function(k){lossBy[k]=r100(lossBy[k])});
@@ -14739,7 +14763,7 @@ function perLine(p){
 /* потеря планового дохода из-за периодов — по конкретному источнику; legacy без sourceIds делит поровну */
 function perIncLossParts(root,ym){
   /* Потеря за период заработка ym: всего / 1–15 / 16–конец. Уникальные рабочие дни — без двойного вычета при пересечении. */
-  var tot=0,first=0,second=0,r100=function(v){return Math.round(v/100)*100};
+  var tot=0,first=0,second=0,r100=function(v){return roundSourceEstimate(v,src)};
   var src=root?(S.incomes||[]).find(function(x){return x.id===root}):null;
   if(src&&src.source){
     var ps=src.source,seen={},miss=0,missFirst=0,missSecond=0,hasSrcPeriods=false,usePay=sourceUsesPayrollLeave(ps);
@@ -14786,13 +14810,6 @@ function twiceSlotBases(p){
   /* Базы слотов до perIncAdj — как в incomeRows (share / advance / short-day fullRate). */
   if(!p)return [0,0];
   var net=sourceNet(p);
-  if(p.kind==='tk'&&p.method&&p.method!=='fixed'&&p.basis==='month'){
-    var hrs=+p.hours||8;
-    if(!p.workStart&&+p.fullRateSalary>0&&p.method==='hours'&&hrs>0&&hrs!==8){
-      var g=+p.fullRateSalary;
-      net=p.net!==false?g:Math.round(g*(1-(+p.tax||0)/100)*100)/100;
-    }
-  }
   var adv=p.advance;
   if(adv&&adv.mode==='fixed'&&+adv.value>0){
     var fv=Math.round(+adv.value*100)/100;
@@ -14855,7 +14872,7 @@ function emitVacPayRows(r,p,ym,seenOcc,out){
     if(!(uniq>0))return;
     var payDate=vacPayDate(per.from);if(payDate.slice(0,7)!==ym)return;
     var est=perEstForSource(per,r);
-    var pay=Math.round(est.ad*uniq/100)*100;if(!(pay>0))return;
+    var pay=roundSourceEstimate(est.ad*uniq,r);if(!(pay>0))return;
     var occ=makeOccKey(r.id,ym,'vacpay:'+per.id),id=legacyOccId(r.id,occ,payDate);
     if(seenOcc[occ])return;
     // The logical payout belongs to the vacation and employer, even if a move changes its nominal month.

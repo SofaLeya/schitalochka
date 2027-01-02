@@ -5868,9 +5868,9 @@ function cashGapOrdinaryLimit(){
   if(pi.src==='full'&&pi.c&&!pi.fxGap)return planCalcVal(pi.c);
   return pi.v;
 }
-function cashGapTempActive(){
-  var t=S&&S.dayLimitTemp;
-  return !!(t&&/^\d{4}-\d{2}-\d{2}$/.test(t.until||'')&&Number.isFinite(+t.v)&&+t.v>=0&&T<=t.until);
+function cashGapTempActive(date){
+  var t=S&&S.dayLimitTemp,d=date||T;
+  return !!(t&&/^\d{4}-\d{2}-\d{2}$/.test(t.until||'')&&Number.isFinite(+t.v)&&+t.v>=0&&(t.from||T)<=d&&d<=t.until);
 }
 function cashGapExpireTemp(){
   if(!(S&&S.dayLimitTemp&&S.dayLimitTemp.until))return false;
@@ -5880,10 +5880,7 @@ function cashGapExpireTemp(){
 }
 function cashGapLimitAt(d,preview,ordinary){
   if(preview&&d>=preview.from&&d<=preview.until)return Math.max(0,+preview.v||0);
-  if(cashGapTempActive()){
-    var from=S.dayLimitTemp.from||T;
-    if(d>=from&&d<=S.dayLimitTemp.until)return Math.max(0,+S.dayLimitTemp.v||0);
-  }
+  if(cashGapTempActive(d))return Math.max(0,+S.dayLimitTemp.v||0);
   return ordinary===undefined?cashGapOrdinaryLimit():ordinary;
 }
 function cashGapOccurrenceKey(r,period,date){return JSON.stringify([r.id,period,date])}
@@ -6005,7 +6002,7 @@ function cashGapContext(){
     if(e.kind==='in'){if(!e.uncertain)row.ins.push(e)}
     else if(cashGapLiveOut(e)>0||e.kind==='out'&&e.allSave)row.outs.push(e);
   });
-  return {pack:pack,end:end,by:by,uncertain:uncertain,start:balance(),spentToday:Math.max(0,cashPlanSpent(T,T)),ordinary:cashGapOrdinaryLimit(),projectCycles:!S.simple&&!S.irreg&&!!(S.incomes||[]).length};
+  return {pack:pack,end:end,by:by,uncertain:uncertain,start:balance(),spentToday:cashPlanSpent(T,T),ordinary:cashGapOrdinaryLimit(),projectCycles:!S.simple&&!S.irreg&&!!(S.incomes||[]).length};
 }
 // Amounts in the ledger are stored to cents/kopecks. Evaluate solvency at
 // that same precision, not a half-unit tolerance or a whole-unit ceiling.
@@ -6016,10 +6013,11 @@ function cashGapHasGap(v){return cashGapNeed(v)>0}
 function cashGapMore(a,b){return cashGapMinor(a)>cashGapMinor(b)}
 function cashGapWalk(preview,context,recordDays){
   var c=context||cashGapContext(),pack=c.pack,end=c.end,by=c.by,uncertain=c.uncertain;
-  var bal=c.start,min=bal,minDate=T,minWhy=[],spentToday=c.spentToday;
+  // Apply the floor after a hypothetical purchase is netted against any refunds.
+  var bal=c.start,min=bal,minDate=T,minWhy=[],spentToday=Math.max(0,c.spentToday);
   var firstGap=null,firstNeed=0,allSaveSeen=Object.create(null),at=Object.create(null),partsAt=Object.create(null),bills=0,saves=0,lifeSpent=0;
   // No change to ordinary baseline without a chosen temporary period.
-  var after=preview&&recordDays?preview.until:!preview&&cashGapTempActive()?S.dayLimitTemp.until:null;
+  var after=preview&&recordDays?preview.until:!preview&&S.dayLimitTemp&&S.dayLimitTemp.until>=T&&cashGapTempActive(S.dayLimitTemp.until)?S.dayLimitTemp.until:null;
   var projected=after&&after<end?cashGapFuturePeriods(c).filter(function(p){return p.until>after&&p.from<=end}):[];
   /* Keep the actual applied events only for the displayed walk, not binary-search previews. */
   var ledger=preview?null:[],dayGaps=!preview||recordDays?Object.create(null):null;
@@ -6163,6 +6161,15 @@ function cashGapLaterHtml(f,compact){
   }
   return html+'<p class="fine">'+(compact?'Текущий лимит не меняется.':'Это отдельный период. Текущий лимит из-за него не меняется.')+'</p></div>';
 }
+// Called only after proving that a zero daily budget is solvent.
+function cashGapMaxSafe(scope,until,ceiling){
+  var lo=0,hi=Math.max(0,Math.floor(ceiling)),best=0;
+  while(lo<=hi){
+    var mid=lo+Math.floor((hi-lo)/2),sim=cashGapWalk({from:T,until:until,v:mid},scope);
+    if(!cashGapHasGap(sim.min)){best=mid;lo=mid+1}else hi=mid-1;
+  }
+  return best;
+}
 function cashGapForecast(){
   cashGapExpireTemp();
   var context=cashGapContext(),walk=cashGapWalk(null,context),ordinary=context.ordinary,near=cashGapNearestIncome(walk.events);
@@ -6183,20 +6190,14 @@ function cashGapForecast(){
   }
   if(until<T)until=T;
   var rec=null,hard=null;
-  if(gap&&ordinary>0){
+  if(gap){
     var zero=cashGapWalk({from:T,until:until,v:0},scope);
     if(cashGapHasGap(zero.min))hard={deficit:cashGapNeed(zero.min),date:zero.minDate,saves:cashGapOptionalSaves(walk.events,zero.minDate,walk.uncertain)};
     else{
-      var lo=0,hi=Math.max(0,Math.floor(ordinary)-1),best=0;
-      while(lo<=hi){
-        var mid=Math.floor((lo+hi)/2),sim=cashGapWalk({from:T,until:until,v:mid},scope);
-        if(!cashGapHasGap(sim.min)){best=mid;lo=mid+1}else hi=mid-1;
-      }
-      rec={limit:best,from:T,until:until,ordinary:ordinary,cut:Math.max(0,Math.round(ordinary-best))};
+      var ceiling=temp?Math.max(ordinary,+temp.v):ordinary;
+      var best=cashGapMaxSafe(scope,until,ceiling);
+      rec={limit:best,from:T,until:until,ordinary:ordinary,cut:Math.max(0,Math.round((temp?+temp.v:ordinary)-best))};
     }
-  }else if(gap){
-    var z=cashGapWalk({from:T,until:until,v:0},scope);
-    hard={deficit:cashGapNeed(Math.min(current.min,z.min)),date:z.minDate,saves:cashGapOptionalSaves(walk.events,z.minDate,walk.uncertain)};
   }
   return {walk:walk,gap:gap,gapDate:gapDate,need:need,leave:leave,near:near,reserve:reserve,reserveShort:reserveShort,ordinary:ordinary,rec:rec,hard:hard,uncertain:walk.uncertain||[],temp:temp,firstNeed:current.firstNeed,minDate:current.minDate,scopeEnd:scope.end,scopeFx:scope.pack.fxGap,later:later};
 }
@@ -6455,11 +6456,7 @@ function cashGapTermProposal(until,temp,defaultRec){
   if(!cashGapHasGap(regular.min)&&!searchActive)return Object.assign(base,{status:temp?'restore':'unneeded',limit:actualOrdinary,later:cashGapRecalcLater(full,until,Math.max(ordinary,actualOrdinary))});
   var zero=cashGapWalk({from:T,until:until,v:0},c);
   if(cashGapHasGap(zero.min))return Object.assign(base,{status:'hard',deficit:cashGapNeed(zero.min),date:zero.minDate});
-  var lo=0,hi=Math.max(0,Math.floor(temp?Math.max(ordinary,old):ordinary)),best=0;
-  while(lo<=hi){
-    var mid=Math.floor((lo+hi)/2),sim=cashGapWalk({from:T,until:until,v:mid},c);
-    if(!cashGapHasGap(sim.min)){best=mid;lo=mid+1}else hi=mid-1;
-  }
+  var best=cashGapMaxSafe(c,until,temp?Math.max(ordinary,old):ordinary);
   if(searchActive&&!cashGapHasGap(regular.min)&&best<=actualOrdinary)return Object.assign(base,{status:'restore',limit:actualOrdinary,later:cashGapRecalcLater(full,until,Math.max(ordinary,actualOrdinary))});
   // The initial suggested date keeps the recommendation already shown in the
   // card, if it is still within the safe prefix. A different date uses its own cap.
@@ -6786,10 +6783,7 @@ function dayLimitKnown(d){
 function dayLimitAt(d){
   var h=S.planDayHistory||{};
   if(!(d<T)){
-    if(cashGapTempActive()){
-      var from=S.dayLimitTemp.from||T;
-      if(d>=from&&d<=S.dayLimitTemp.until)return Math.max(0,+S.dayLimitTemp.v||0);
-    }
+    if(cashGapTempActive(d))return Math.max(0,+S.dayLimitTemp.v||0);
     return planInfo().v;
   }
   if(Object.prototype.hasOwnProperty.call(h,d))return h[d];
@@ -7036,9 +7030,7 @@ function planHistFillGaps(h,approx,sources){
 }
 /* Остаток на сегодня / план на завтра — одни формулы для простой и полной главной. */
 function homeTempLimitAt(d){
-  if(!cashGapTempActive())return null;
-  var t=S.dayLimitTemp;
-  return d>=(t.from||T)&&d<=t.until?Math.max(0,+t.v||0):null;
+  return cashGapTempActive(d)?Math.max(0,+S.dayLimitTemp.v||0):null;
 }
 function homeTodayLeft(pd,spent){
   spent=Math.max(0,+spent||0);
@@ -7062,7 +7054,10 @@ function homeTomorrowBudget(pd){
   var daysLeft=pd.days-1;if(daysLeft<1)return null;
   var tsp=Math.max(0,cashPlanSpent(T,T)),freeRest=pd.val*pd.days-tsp;
   var available=Math.min(bal,freeRest/daysLeft);
-  return Math.max(0,temp!==null?Math.min(available,temp):available);
+  // A full-mode manual plan without scheduled income caps the next day's actual tile.
+  // The payout-cycle redistribution estimate keeps its own budget.
+  var manual=!S.simple&&!(S.incomes||[]).length&&planInfo().src==='manual'?+S.dayLimit:0;
+  return Math.max(0,temp!==null?Math.min(available,temp):manual>0?Math.min(available,manual):available);
 }
 function vupsenFinanceRead(){
   if(typeof loadCorrupt!=='undefined'&&loadCorrupt)return {ok:false,reason:'corrupt'};
